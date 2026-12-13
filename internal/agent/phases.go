@@ -111,16 +111,19 @@ func (a *Agent) planPhase(ctx context.Context, t task.Task, analysis Analysis, d
 // action". The loop decides what an empty list means, because only the loop knows "done".
 func (r *taskRun) actionPhase() (Action, error) {
 	a := r.a
-	vars := a.baseVariables(r.t)
+	vars := r.baseVars()
 	vars["analysis"] = describeAnalysis(r.analysis)
 	vars["plan"] = describePlan(r.plan)
-	vars["history"] = renderRounds(r.journal) + r.mem.render()
+	// The kept reads come first: they only grow at their end, so they extend the prefix the round
+	// before already sent. The rounds, whose older entries shrink, and the notes, rewritten every
+	// round, come after them.
+	vars["history"] = strings.TrimPrefix(r.mem.renderReads(), "\n") + renderRounds(r.journal) + r.mem.renderNotes()
 	// The rounds are given what the analysis was: the brief, and the last turns of the
 	// conversation, which {{history}} no longer carries here.
 	vars["recall"] = r.analysis.brief
-	vars["dialogue"] = a.recentDialogue(r.t)
 	vars["attempt"] = fmt.Sprint(r.round)
 	vars["max_attempts"] = fmt.Sprint(a.cfg.Agent.MaxRetries + 1)
+	vars["anchor"] = r.turnAnchor()
 
 	text, err := a.ask(llm.WithJSONSchema(r.ctx, actionSchema), a.cfg.Prompts.Execute, vars, "execute")
 	if err != nil {
@@ -231,8 +234,9 @@ func (a *Agent) askWith(
 	}
 	// The pictures the person attached are shown to every round that carries their message.
 	shots = append(shots, llm.AttachedImages(a.cfg.Agent.WorkspaceDir, user)...)
+	stable, run := stablePart(phase, p.User, vars, user)
 	messages = append(messages, llm.Message{Role: "user", Content: user, Images: shots,
-		Stable: stablePart(phase, p.User, vars, user)})
+		Stable: stable, RunStable: run})
 	messages = append(messages, extra...)
 
 	start := time.Now()
@@ -334,6 +338,13 @@ func (a *Agent) describeCommandRules() string {
 	return sb.String()
 }
 
+// noGateRules is what describeAutoRules says of a project that declares no gate yet.
+const noGateRules = "- This project declares NO gate yet (looked for .motita/anchor, a Makefile with check or test, " +
+	"go.mod, package.json lint/typecheck/test, Cargo.toml, pyproject.toml), so a claim of done will be REFUSED.\n" +
+	"- Declare it: find how the project checks itself (README, CI workflow, package.json scripts, Makefile) " +
+	"and write those commands, one per line, in .motita/anchor. Run them yourself before claiming done.\n" +
+	"- A gate declared during the run is put to the user before its PASS is accepted.\n"
+
 // describeAutoRules names the gate the PROJECT declares, which is what kind=auto runs. The model
 // is told the exact commands, because the difference between a run that finishes and one that
 // spends its attempts is whether it ran those same commands itself before claiming done.
@@ -341,12 +352,7 @@ func (a *Agent) describeAutoRules() string {
 	checks := anchor.New(a.cfg.Anchor, a.cfg.Agent.WorkspaceDir, nil).Planned()
 	var sb strings.Builder
 	if len(checks) == 0 {
-		sb.WriteString("- This project declares NO gate yet (looked for .motita/anchor, a Makefile with check or test, " +
-			"go.mod, package.json lint/typecheck/test, Cargo.toml, pyproject.toml), so a claim of done will be REFUSED.\n" +
-			"- Declare it: find how the project checks itself (README, CI workflow, package.json scripts, Makefile) " +
-			"and write those commands, one per line, in .motita/anchor. Run them yourself before claiming done.\n" +
-			"- A gate declared during the run is put to the user before its PASS is accepted.\n")
-		return sb.String()
+		return noGateRules
 	}
 	sb.WriteString("- The project's own gate runs after you claim done, in the project directory. " +
 		"Each of these must pass:\n")
@@ -389,18 +395,41 @@ func (a *Agent) secretsNote() string { return describeSecrets(a.sandbox.SecretNa
 // a PASS over fewer is refused even when the tests were deleted before the task began.
 func (a *Agent) SetTestsFloor(n int) { a.gateTests = n }
 
-// stableVars are the variables of the execution prompt that do not change between the rounds of a
-// run: what the sandbox has, what the anchor checks, the desktop and the workspace.
-var stableVars = map[string]bool{"tools": true, "rules": true, "desktop": true, "workspace": true}
+// stableVars are the variables of the execution prompt that do not change between the runs of a
+// session: what the sandbox has, what the anchor checks, the desktop, the MCP servers and the
+// workspace. The prompt up to the first variable not in this set is the same in every round of
+// every run.
+var stableVars = map[string]bool{"tools": true, "rules": true, "desktop": true, "mcp": true, "workspace": true}
+
+// roundVars are the variables of the execution prompt that change from one round to the next. Every
+// other one is the same in every round of a run (the task, the analysis, the plan, the brief), so
+// the prompt up to the first of these is the part a run's rounds share.
+var roundVars = map[string]bool{"history": true, "attempt": true, "max_attempts": true, "anchor": true}
 
 // stablePart is how many leading bytes of user, the rendered user prompt of phase, are the same in
-// every round of the run, for the provider's prompt cache (see llm.Message.Stable). Only the
-// execution rounds repeat a prompt; the other phases run once and are not marked.
-func stablePart(phase, tpl string, vars map[string]string, user string) int {
-	if phase != "execute" {
-		return 0
+// every run, and how many are the same in every round of this run, for the provider's prompt
+// cache (see llm.Message.Stable and RunStable). The analysis, the criteria audit and the synthesis
+// run once a run, so only their instructions, the same in every run, are marked; the plan is too
+// short to be worth a mark.
+func stablePart(phase, tpl string, vars map[string]string, user string) (stable, run int) {
+	switch phase {
+	case "execute":
+	case "analyze", "audit", "synthesize":
+		return renderedPrefix(tpl, stableVars, vars, user), 0
+	default:
+		return 0, 0
 	}
-	head, _ := template.Render(template.StablePrefix(tpl, stableVars), vars)
+	inRun := map[string]bool{}
+	for k := range vars {
+		inRun[k] = !roundVars[k]
+	}
+	return renderedPrefix(tpl, stableVars, vars, user), renderedPrefix(tpl, inRun, vars, user)
+}
+
+// renderedPrefix is how many leading bytes of user are tpl up to its first variable outside
+// stable, rendered with vars; 0 when that does not render to the start of user.
+func renderedPrefix(tpl string, stable map[string]bool, vars map[string]string, user string) int {
+	head, _ := template.Render(template.StablePrefix(tpl, stable), vars)
 	if !strings.HasPrefix(user, head) {
 		return 0
 	}

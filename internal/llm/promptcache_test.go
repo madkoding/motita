@@ -172,6 +172,21 @@ func TestQwenMarksSystemStableStartAndLastTurn(t *testing.T) {
 	}
 }
 
+// TestQwenMarksTheRunStableStart (G2): the run-stable boundary of the first turn is marked too.
+func TestQwenMarksTheRunStableStart(t *testing.T) {
+	in := []Message{{Role: "user", Content: "INSTRUCTIONS task round", Stable: len("INSTRUCTIONS "),
+		RunStable: len("INSTRUCTIONS task ")}}
+	out := toOpenAIMessages(in)
+	markQwenCache(out, in)
+	p := out[0].Content.([]map[string]any)
+	if len(p) != 3 || p[1]["text"] != "task " {
+		t.Fatalf("stable starts = %v", p)
+	}
+	if !marked(p[0]) || !marked(p[1]) || !marked(p[2]) {
+		t.Errorf("every part must be marked (the last as the last turn): %v", p)
+	}
+}
+
 func TestMarkQwenCacheEdges(t *testing.T) {
 	img := []Image{{MediaType: "image/png", Data: []byte{1}}}
 	in := []Message{

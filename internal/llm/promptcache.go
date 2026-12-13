@@ -21,8 +21,9 @@ import (
 //     a hash of the model and the leading system messages, so every call of a run shares it.
 //   - Qwen on DashScope has an EXPLICIT cache (`cache_control` on content parts, 10 % of the price
 //     on a hit against 20 % for the implicit one, and a hit that is not best-effort) on the models
-//     listed in qwenExplicitModels. The marks go on the system prompt, the stable start of the
-//     task (Message.Stable) and the last turn, so a tool loop re-reads its history from cache.
+//     listed in qwenExplicitModels. The marks go on the system prompt, the stable starts of the
+//     task (Message.Stable and RunStable) and the last turn, so a tool loop re-reads its history
+//     from cache.
 //   - Gemini (2.5 and later) and DeepSeek cache implicitly; they need nothing but the order, which
 //     gemini.go and responses.go keep by sending only the LEADING system messages as the system
 //     prompt: a later one (the per-turn context brief) stays where it is in the conversation
@@ -105,8 +106,9 @@ func (c *Client) explicitQwenCache() bool {
 }
 
 // markQwenCache puts the explicit cache marks on a converted conversation (out mirrors in):
-// the leading system message, the stable start of the first turn that has one, and the last
-// turn with text. DashScope keeps the last four marks; this places three at most.
+// the leading system message, the stable starts of the first turn that has one (Stable and
+// RunStable), and the last turn with text. DashScope keeps the last four marks; this places four
+// at most.
 func markQwenCache(out []openAIMessage, in []Message) {
 	if len(in) > 0 && in[0].Role == "system" {
 		out[0].Content = markLast(asParts(out[0].Content))
@@ -115,12 +117,8 @@ func markQwenCache(out []openAIMessage, in []Message) {
 		if m.Stable <= 0 || m.Stable >= len(m.Content) || len(m.Images) > 0 {
 			continue
 		}
-		head, tail := m.Content[:m.Stable], m.Content[m.Stable:]
-		if strings.TrimSpace(head) != "" && strings.TrimSpace(tail) != "" {
-			out[i].Content = []map[string]any{
-				{"type": "text", "text": head, "cache_control": ephemeral},
-				{"type": "text", "text": tail},
-			}
+		if parts := stableSplit(m); len(parts) > 1 {
+			out[i].Content = markedParts(parts)
 		}
 		break
 	}

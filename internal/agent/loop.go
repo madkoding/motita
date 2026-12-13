@@ -66,6 +66,34 @@ type taskRun struct {
 	recent   []string
 	maxSteps int
 	round    int
+	// base is the run's template variables, worked out once: see baseVars.
+	base map[string]string
+	// planStep is the index, from 1, of the plan step the last reply said it worked on; 0 before
+	// any did.
+	planStep int
+}
+
+// baseVars is a copy of the variables every template of this run starts from. They are worked
+// out on the first call and kept: the anchor's rules (which read the project's manifests), the
+// project's lessons and the conversation do not change between the rounds of a run, and working
+// them out again for every round cost time and could move the prompt's cached start.
+func (r *taskRun) baseVars() map[string]string {
+	switch {
+	case r.base == nil:
+		r.base = r.a.baseVariables(r.t)
+		r.base["dialogue"] = r.a.recentDialogue(r.t)
+	case r.base["rules"] == noGateRules:
+		// The rules tell a project with no gate to declare one; once the run has, the rounds
+		// after it are told the gate it declared instead of being told again that none exists.
+		r.base["rules"] = r.a.describeRules()
+	default:
+		// Worked out already, and the same for the rest of the run.
+	}
+	vars := make(map[string]string, len(r.base))
+	for k, v := range r.base {
+		vars[k] = v
+	}
+	return vars
 }
 
 // loop is the 9-step loop itself.
@@ -84,7 +112,7 @@ func (a *Agent) loop(ctx context.Context, t task.Task, depth int) TaskResult {
 	// [2] Extract context and success criteria: the statement of the validation
 	// rules shown to the LLM is built here, so it knows what it will be measured
 	// against.
-	rules := a.describeRules()
+	rules := r.baseVars()["rules"]
 
 	// [3] Analysis.
 	a.report("analysing the task...")
@@ -516,6 +544,7 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 	if !usable {
 		return TaskResult{}, false
 	}
+	r.notePlanStep(action.Step)
 
 	// [7] Run in the sandbox.
 	runOutput, runErr := r.runActions(action)
@@ -706,7 +735,9 @@ func (r *taskRun) runActions(action Action) (string, error) {
 // continues from it instead of proposing the same first step again.
 func (r *taskRun) progress(action Action, runOutput string, runErr error) (res TaskResult, done bool) {
 	a := r.a
-	detail := "Actions:\n" + commandList(action) + "\nOutput:\n" + truncateMiddle(runOutput, roundDetailOutput)
+	// A read the prompt keeps whole under WHAT YOU HAVE ALREADY READ is not repeated here.
+	shown := r.mem.elide(runOutput, r.round)
+	detail := "Actions:\n" + commandList(action) + "\nOutput:\n" + truncateMiddle(shown, roundDetailOutput)
 	if runErr != nil {
 		detail += "\nExecution error: " + runErr.Error()
 	}

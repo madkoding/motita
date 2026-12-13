@@ -50,6 +50,11 @@ type Message struct {
 	// instructions before the task and its history. A provider with an explicit prompt cache
 	// (Anthropic) is told it may keep them; the others cache a repeated prefix on their own.
 	Stable int
+	// RunStable, when it is past Stable, is a second such boundary: Stable is then what every run
+	// shares (the instructions) and RunStable what every call of THIS run shares (the instructions,
+	// then the task and what was decided about it). Each is marked, so a new run reads the first
+	// from the cache and the next call of the same run reads both.
+	RunStable int
 }
 
 // Client talks to the configured provider.

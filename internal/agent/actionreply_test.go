@@ -17,7 +17,7 @@ func TestActionSchemaDescribesAction(t *testing.T) {
 	if err := json.Unmarshal(actionSchema, &schema); err != nil {
 		t.Fatalf("the schema is not JSON: %v", err)
 	}
-	for _, field := range []string{"reasoning", "actions", "final_action", "notes", "done"} {
+	for _, field := range []string{"reasoning", "actions", "final_action", "notes", "step", "done"} {
 		if _, ok := schema.Properties[field]; !ok {
 			t.Errorf("the schema does not name %q", field)
 		}

@@ -80,8 +80,10 @@ this machine or a private network address.
 
 Anthropic requests use the prompt cache: the first system message (tools and base
 instructions, or the tool list when there is no system prompt) is marked as a cache
-anchor, an execution round marks its stable instructions, and a conversation with tools
-marks its last block. A mark whose prefix is below the model's cache minimum (512 to 4096
+anchor, an execution round marks its stable instructions and, apart, the end of what
+every round of the run shares (the task, analysis and plan, before the history), the
+analysis, criteria audit and synthesis mark their instructions (which come before the task
+and the output), and a conversation with tools marks its last block. A mark whose prefix is below the model's cache minimum (512 to 4096
 tokens by family) is not placed, and never more than four go in one request; the usage
 reports `cache_read` and `cache_write`.
 
@@ -2330,7 +2332,9 @@ question or ask about a compile flag. An assignment in front of a command
 
 `{{task}}` `{{workspace}}` `{{origin}}` `{{attempt}}` `{{max_attempts}}`
 `{{rules}}` `{{analysis}}` `{{plan}}` `{{history}}` `{{recall}}` `{{dialogue}}` `{{model}}`
-`{{provider}}` `{{context_*}}`
+`{{provider}}` `{{context_*}}`, and in the execution prompt `{{anchor}}`: the closing
+reminder of each round (the request in one line, what done means and the plan step the run
+is on, from the optional `"step"` of the last reply).
 
 If a template uses a variable with no value, **a warning is logged** and the
 variable is left visible: the model is never handed a prompt with silent holes.
