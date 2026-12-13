@@ -53,14 +53,43 @@ func TestRefineTakesTheModelsKind(t *testing.T) {
 	}
 }
 
-func TestRefineKeepsAGoAheadTheModelReadsAsATask(t *testing.T) {
-	d := Refine(context.Background(), Classify("dale"), answer(`{"kind":"task"}`, nil))
-	if d.Kind != KindTask || d.Source != SourceModel || d.Reason != ReasonGoAhead {
-		t.Errorf("Refine = %+v", d)
+// TestRefineDoesNotAskWhenTheRulesAreSure: a go-ahead, a problem report and a report that says it
+// does not follow what happens keep the rules' reading, and the model is not asked (G4): "dale"
+// read as a plan by the model left the approved plan unrun.
+func TestRefineDoesNotAskWhenTheRulesAreSure(t *testing.T) {
+	called := false
+	spy := func(context.Context, string, string) (string, error) {
+		called = true
+		return `{"kind":"plan"}`, nil
 	}
-	d = Refine(context.Background(), Classify("dale"), answer(`{"kind":"plan"}`, nil))
-	if d.Kind != KindPlan || d.Reason != "model" {
-		t.Errorf("a go-ahead the model reads as a plan: %+v", d)
+	for _, tc := range []struct{ text, reason string }{
+		{"dale", ReasonGoAhead},
+		{"ok, do it", ReasonGoAhead},
+		{"the tests are failing", ReasonProblem},
+		{"the build is broken and I don't understand", ReasonUnderstand},
+	} {
+		rules := Classify(tc.text)
+		if rules.Reason != tc.reason {
+			t.Fatalf("%q: Classify = %+v, want reason %q", tc.text, rules, tc.reason)
+		}
+		if d := Refine(context.Background(), rules, spy); d != rules {
+			t.Errorf("%q: Refine = %+v, want the rules' %+v", tc.text, d, rules)
+		}
+	}
+	if called {
+		t.Error("the model was asked about a message the rules were sure of")
+	}
+}
+
+// TestRefineKeepsAGoAheadTheModelContradicts: a go-ahead that does reach the model (one not
+// decided by the rules) stays a task whatever the model answers.
+func TestRefineKeepsAGoAheadTheModelContradicts(t *testing.T) {
+	in := Decision{KindTask, "dale", SourceDefault, ReasonGoAhead}
+	for _, kind := range []string{KindPlan, KindTask} {
+		d := Refine(context.Background(), in, answer(`{"kind":"`+kind+`"}`, nil))
+		if d.Kind != KindTask || d.Source != SourceModel || d.Reason != ReasonGoAhead {
+			t.Errorf("model %s: Refine = %+v", kind, d)
+		}
 	}
 }
 
@@ -89,14 +118,20 @@ func TestRefineKeepsTheRulesGuessWhenTheModelFails(t *testing.T) {
 	}
 }
 
-// TestCorpusGoesThroughTheModel: every corpus message is the model's to decide, even where the
-// rules are sure (the model's answer is taken over theirs), and where the model fails the rules
-// still place it right.
+// TestCorpusGoesThroughTheModel: every corpus message the rules are not sure of is the model's to
+// decide (its answer is taken over theirs), the rest keep the rules' reading, and where the model
+// fails the rules still place it right.
 func TestCorpusGoesThroughTheModel(t *testing.T) {
 	flip := map[string]string{KindPlan: KindTask, KindTask: KindPlan}
 	for _, c := range readCorpus(t) {
 		rules := Classify(c.text)
 		d := Refine(context.Background(), rules, answer(`{"kind":"`+flip[c.kind]+`"}`, nil))
+		if sure(rules) {
+			if d != rules {
+				t.Errorf("%q: the model overrode a sure rule: %+v", c.text, d)
+			}
+			continue
+		}
 		if d.Kind != flip[c.kind] || d.Source != SourceModel {
 			t.Errorf("%q: the model did not decide: %+v", c.text, d)
 		}

@@ -721,8 +721,9 @@ func (r *AppRunner) countReviewIters(turn int) int {
 	return r.reviewIters
 }
 
-// CompleteIntent is auto mode's model call: one completion, no tools, for the message the rules
-// could not route. It runs on the model the models block gives small calls (summary), the
+// CompleteIntent is auto mode's model call: one completion, no tools, for a message the rules are
+// not sure of (intent.Refine skips it for a go-ahead or a problem report); the gateway also uses it
+// for its other small calls. It runs on the model the models block gives small calls (summary), the
 // session's own when it gives none.
 func (r *AppRunner) CompleteIntent(ctx context.Context, system, user string) (string, error) {
 	_, engine, err := r.engineFor(config.TaskSummary)

@@ -96,15 +96,18 @@ type Completer func(ctx context.Context, system, user string) (string, error)
 
 // Refine asks the model whether the message wants a plan or a task, and the model decides: word
 // lists cannot follow every way people ask (reported from real use: "auto mode should ask the
-// cheap model, not decide it with ordinary ifs"). Every message that does not name its mode is
+// cheap model, not decide it with ordinary ifs"). A message the rules read with a sure reason (see
+// sureReasons) is not asked about: the call costs up to ModelTimeout before the turn starts, and
+// the model could only agree or be wrong. Every other message that does not name its mode is
 // asked about, whatever the rules guessed. The rules' guess in d is what is kept when there is no
 // model or the call fails (an error, a timeout, a resting Gate, an answer that is not one of the
 // two kinds), as SourceFallback. An explicit /plan or /task, or an empty message, is never asked.
 //
-// A go-ahead the model also reads as a task keeps ReasonGoAhead, so the plan on the table is the
-// one carried out.
+// A go-ahead stays a go-ahead whatever the model answers, so the plan on the table is the one
+// carried out (sureReasons keeps the rules' go-ahead from reaching the model at all; the check
+// below guards a caller that hands one in under another source).
 func Refine(ctx context.Context, d Decision, complete Completer) Decision {
-	if d.Source == SourceExplicit || complete == nil || strings.TrimSpace(d.Prompt) == "" {
+	if d.Source == SourceExplicit || complete == nil || strings.TrimSpace(d.Prompt) == "" || sure(d) {
 		return d
 	}
 	ctx, cancel := context.WithTimeout(ctx, ModelTimeout)
@@ -115,11 +118,20 @@ func Refine(ctx context.Context, d Decision, complete Completer) Decision {
 		d.Source = SourceFallback
 		return d
 	}
-	reason := "model"
-	if kind == KindTask && d.Reason == ReasonGoAhead {
-		reason = ReasonGoAhead
+	if d.Reason == ReasonGoAhead {
+		return Decision{KindTask, d.Prompt, SourceModel, ReasonGoAhead}
 	}
-	return Decision{kind, d.Prompt, SourceModel, reason}
+	return Decision{kind, d.Prompt, SourceModel, "model"}
+}
+
+// sureReasons are the rules' reasons that leave nothing for the model to decide: a go-ahead
+// matches a whole message from a closed list, and a problem report (or one that says it does not
+// follow what happens) is only read when no order and no sign of a plan turned up.
+var sureReasons = map[string]bool{ReasonGoAhead: true, ReasonProblem: true, ReasonUnderstand: true}
+
+// sure says the rules decided d with one of the sureReasons.
+func sure(d Decision) bool {
+	return d.Source == SourceHeuristic && sureReasons[d.Reason]
 }
 
 // modelKind reads the model's answer: the JSON object it was asked for, found inside whatever
