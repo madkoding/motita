@@ -66,6 +66,9 @@ type taskRun struct {
 	round    int
 	// base is the run's template variables, worked out once: see baseVars.
 	base map[string]string
+	// planStep is the index, from 1, of the plan step the last reply said it worked on; 0 before
+	// any did.
+	planStep int
 }
 
 // baseVars is a copy of the variables every template of this run starts from. They are worked
@@ -538,6 +541,7 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 	if !usable {
 		return TaskResult{}, false
 	}
+	r.notePlanStep(action.Step)
 
 	// [7] Run in the sandbox.
 	runOutput, runErr := r.runActions(action)

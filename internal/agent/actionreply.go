@@ -43,6 +43,7 @@ var actionSchema = json.RawMessage(`{
       }
     },
     "notes": {"type": "string"},
+    "step": {"type": "integer"},
     "done": {"type": "boolean"}
   },
   "required": ["reasoning", "actions", "done"]

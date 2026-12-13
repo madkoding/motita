@@ -2332,7 +2332,9 @@ question or ask about a compile flag. An assignment in front of a command
 
 `{{task}}` `{{workspace}}` `{{origin}}` `{{attempt}}` `{{max_attempts}}`
 `{{rules}}` `{{analysis}}` `{{plan}}` `{{history}}` `{{recall}}` `{{dialogue}}` `{{model}}`
-`{{provider}}` `{{context_*}}`
+`{{provider}}` `{{context_*}}`, and in the execution prompt `{{anchor}}`: the closing
+reminder of each round (the request in one line, what done means and the plan step the run
+is on, from the optional `"step"` of the last reply).
 
 If a template uses a variable with no value, **a warning is logged** and the
 variable is left visible: the model is never handed a prompt with silent holes.

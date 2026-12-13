@@ -82,8 +82,10 @@ Return a JSON object with this exact shape:
 ],
 "final_action": {"description": "commit, submission or save planned", "command": "exact command or empty"},
 "notes": "short running summary: what is decided, what is done, what is left",
+"step": 1,
 "done": false
 }
+"step" is the number of the PLAN step these actions work on; leave it out when there is no plan.
 Every action carries a "description": a short phrase, 3 to 8 words, in the language the user writes in,
 saying what the action is for in plain words ("Reading the folder's files", "Running the tests",
 "Fixing the date format"). It is what the user reads while the action runs; the command itself
@@ -254,4 +256,6 @@ Everything above is the same every round. What follows is what changes.
 
 ## THIS ROUND
 
+Where the work stands, in short; everything above is still the whole of it.
 - Round: {{attempt}}
+{{anchor}}

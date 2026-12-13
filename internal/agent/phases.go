@@ -113,6 +113,7 @@ func (r *taskRun) actionPhase() (Action, error) {
 	vars["recall"] = r.analysis.brief
 	vars["attempt"] = fmt.Sprint(r.round)
 	vars["max_attempts"] = fmt.Sprint(a.cfg.Agent.MaxRetries + 1)
+	vars["anchor"] = r.turnAnchor()
 
 	text, err := a.ask(llm.WithJSONSchema(r.ctx, actionSchema), a.cfg.Prompts.Execute, vars, "execute")
 	if err != nil {
@@ -393,7 +394,7 @@ var stableVars = map[string]bool{"tools": true, "rules": true, "desktop": true, 
 // roundVars are the variables of the execution prompt that change from one round to the next. Every
 // other one is the same in every round of a run (the task, the analysis, the plan, the brief), so
 // the prompt up to the first of these is the part a run's rounds share.
-var roundVars = map[string]bool{"history": true, "attempt": true, "max_attempts": true}
+var roundVars = map[string]bool{"history": true, "attempt": true, "max_attempts": true, "anchor": true}
 
 // stablePart is how many leading bytes of user, the rendered user prompt of phase, are the same in
 // every run, and how many are the same in every round of this run, for the provider's prompt
