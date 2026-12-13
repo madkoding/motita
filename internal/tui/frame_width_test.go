@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/madkoding/motita/internal/agent"
 )
 
 // The input box must stay on the same rows however the requests look. Text that the width
@@ -126,5 +128,50 @@ func TestGuardRowsExpandsTabsAndClipsColouredRows(t *testing.T) {
 	}
 	if visibleLen(rows[1]) != 10 || !strings.HasSuffix(rows[1], "\x1b[0m") {
 		t.Errorf("coloured row = %q", rows[1])
+	}
+}
+
+// TestWrapVisibleSplitsOnNewlines: a heredoc in the approval window carries raw newlines. Each one
+// starts a new row; kept inside a row, it moves the terminal's cursor and the frame drifts.
+func TestWrapVisibleSplitsOnNewlines(t *testing.T) {
+	rows := wrapVisible("cat <<EOF\nline one\n\nEOF", 40)
+	want := []string{"cat <<EOF", "line one", "", "EOF"}
+	if strings.Join(rows, "|") != strings.Join(want, "|") {
+		t.Errorf("rows = %q, want %q", rows, want)
+	}
+	for _, r := range wrapVisible(strings.Repeat("x", 12)+"\nyy", 5) {
+		if strings.ContainsRune(r, '\n') || visibleLen(r) > 5 {
+			t.Errorf("row %q must hold no newline and fit 5 columns", r)
+		}
+	}
+}
+
+// TestGuardRowsReplacesLineBreaks: a row that still carries a newline or a carriage return would
+// move the cursor mid-frame and desynchronise the row-by-row repaint.
+func TestGuardRowsReplacesLineBreaks(t *testing.T) {
+	rows := guardRows([]string{"a\nb\rc"}, 20)
+	if rows[0] != "a b c" {
+		t.Errorf("row = %q, want the breaks replaced by spaces", rows[0])
+	}
+}
+
+// TestAHeredocInTheApprovalWindowKeepsTheFrameShape: every row of the frame is one row on screen.
+func TestAHeredocInTheApprovalWindowKeepsTheFrameShape(t *testing.T) {
+	tu, _ := newKeyTUI("")
+	tu.Width, tu.Height = 100, 30
+	tu.confirm = &confirmState{req: agent.ApprovalRequest{Command: "cat > f <<'EOF'\nhello\nworld\nEOF"},
+		reply: make(chan bool, 1)}
+	lines, _ := tu.layout(100, 30)
+	if len(lines) != 30 {
+		t.Fatalf("the frame has %d rows, want 30", len(lines))
+	}
+	joined := strings.Join(lines, "\x00")
+	if strings.ContainsAny(joined, "\n\r") {
+		t.Errorf("no row may carry a raw line break:\n%q", joined)
+	}
+	for _, part := range []string{"hello", "world", "EOF"} {
+		if !strings.Contains(joined, part) {
+			t.Errorf("the heredoc line %q must be shown on its own row", part)
+		}
 	}
 }

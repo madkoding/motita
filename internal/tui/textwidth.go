@@ -455,8 +455,8 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
-// guardRows is the last line of defence before a frame is written: no row may hold a tab or
-// reach past `cols` columns.
+// guardRows is the last line of defence before a frame is written: no row may hold a tab, a line
+// break, or reach past `cols` columns.
 //
 // A row wider than the terminal is wrapped by the terminal onto a row of its own, and a tab
 // jumps to the next stop, which the width count cannot know. Either one makes the frame taller
@@ -467,6 +467,11 @@ func guardRows(lines []string, cols int) []string {
 	for i, l := range lines {
 		if strings.IndexByte(l, '\t') >= 0 {
 			l = strings.ReplaceAll(l, "\t", "    ")
+		}
+		if strings.ContainsAny(l, "\n\r") {
+			// A line break inside a row moves the cursor, and the frame no longer matches the
+			// rows the repaint diffs against.
+			l = strings.NewReplacer("\n", " ", "\r", " ").Replace(l)
 		}
 		if visibleLen(l) > cols {
 			l = clipVisible(l, cols)

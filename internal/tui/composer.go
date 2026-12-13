@@ -160,7 +160,17 @@ func (t *TUI) modeTitle() (string, string) {
 // It breaks mid-word: the input can receive a long path or a URL with no space in it, and
 // refusing to break would push the text out of its box. Escape sequences cost no columns, so
 // only visible runes are counted.
+//
+// A newline starts a new row. Left inside a row it moves the terminal's cursor mid-frame, which
+// is how a heredoc in the approval window shifted the frame and broke the row-by-row repaint.
 func wrapVisible(s string, width int) []string {
+	if strings.IndexByte(s, '\n') >= 0 {
+		var out []string
+		for _, part := range strings.Split(s, "\n") {
+			out = append(out, wrapVisible(part, width)...)
+		}
+		return out
+	}
 	if width < 1 {
 		width = 1
 	}
