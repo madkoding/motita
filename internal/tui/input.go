@@ -587,8 +587,10 @@ func (t *TUI) handleEscapeLive() (seq string, dispatch bool) {
 	// typing, and with Tab spoken for this is the key that does it. It only consumes the key
 	// when there was something to accept, so an arrow press with no popup open is still just an
 	// arrow press.
-	// Inside a draft the arrows move the caret; → at the end of the line still completes.
-	if t.moveCaret(s) {
+	//
+	// Inside a draft the arrows move the caret first, and the navigation keys act in place with
+	// the draft kept (see draftKey); → at the end of the line still completes.
+	if t.draftKey(s) {
 		return "", false
 	}
 	if s == keyRight && t.completeDraft() {
@@ -613,12 +615,8 @@ func (t *TUI) handleEscapeLive() (seq string, dispatch bool) {
 		return "", false
 	}
 
-	// With a draft, the navigation keys act where they are pressed and the draft stays.
-	if t.keepDraftOn(s) {
-		return "", false
-	}
-
-	// Otherwise the other arrows and the page keys are handled by the shortcut dispatcher.
+	// The other arrows and the page keys are handled by the shortcut dispatcher; with no draft to
+	// keep, the line is empty anyway.
 	t.draft = ""
 	return s, true
 }

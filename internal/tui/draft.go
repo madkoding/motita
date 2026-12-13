@@ -120,6 +120,12 @@ func (t *TUI) keepDraftOn(key string) bool {
 	return true
 }
 
+// draftKey answers an escape sequence that acts inside a draft: a caret move, or a navigation
+// key acted on in place. It reports whether it used the key.
+func (t *TUI) draftKey(seq string) bool {
+	return t.moveCaret(seq) || t.keepDraftOn(seq)
+}
+
 // holdDraft keeps the draft aside while the search takes the input, and restoreDraft gives it
 // back once the input is a message again.
 func (t *TUI) holdDraft() {
