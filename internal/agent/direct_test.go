@@ -290,3 +290,27 @@ func TestDirectRunShrinksOlderToolOutputs(t *testing.T) {
 		t.Error("only tool outputs are cut, not the task or the system prompt")
 	}
 }
+
+// A reply cut for repeating itself is asked again with a note, a bounded number of times, instead
+// of ending the turn as an engine that could not be reached.
+func TestDirectModeRetriesARepeatingReply(t *testing.T) {
+	cut := []llm.StreamChunk{{Event: llm.StreamError, Error: llm.ErrRepeating}}
+	e, s := directAgent(t, cut, []llm.StreamChunk{text("Hello!")})
+	r := runDirect(e, "hi")
+	if !r.Pass || r.Reply != "Hello!" || len(s.sent) != 2 {
+		t.Fatalf("result: %+v, turns %d", r, len(s.sent))
+	}
+	if last := s.sent[1][len(s.sent[1])-1]; last.Role != "user" || last.Content != directRepeatNote {
+		t.Errorf("the retry did not carry the note: %+v", last)
+	}
+
+	turns := make([][]llm.StreamChunk, directRepeatRetries+1)
+	for i := range turns {
+		turns[i] = cut
+	}
+	e2, s2 := directAgent(t, turns...)
+	r = runDirect(e2, "hi")
+	if r.Pass || !strings.Contains(r.Reason, "repeating") || len(s2.sent) != directRepeatRetries+1 {
+		t.Fatalf("result: %+v, turns %d", r, len(s2.sent))
+	}
+}

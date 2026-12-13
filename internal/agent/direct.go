@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -24,6 +25,14 @@ import (
 
 // directGateRetries is how many times a red gate is handed back before the run ends with it.
 const directGateRetries = 2
+
+// directRepeatRetries is how many replies cut for repeating themselves are asked again, with a
+// note, before the run ends on it.
+const directRepeatRetries = 2
+
+// directRepeatNote is what a reply cut for repeating itself is followed by.
+const directRepeatNote = "Your last reply was cut because it kept repeating the same text. " +
+	"Continue from where you were, briefly, without repeating yourself."
 
 // toolStreamer is what direct mode needs from an engine: a tool-calling stream. *llm.Client is one.
 type toolStreamer interface {
@@ -135,6 +144,8 @@ type directRun struct {
 	// workedSinceCheck says it called tools after the last one. See goalCheck.
 	goalChecks       int
 	workedSinceCheck bool
+	// repeats counts the replies cut for repeating themselves that were asked again.
+	repeats int
 }
 
 // direct runs a task in direct mode.
@@ -194,6 +205,9 @@ func (r *directRun) step() bool {
 	if cut {
 		return false
 	}
+	if r.retryRepeat(err) {
+		return false
+	}
 	if err != nil {
 		r.res.Reason = "could not reach the reasoning engine: " + err.Error()
 		r.a.report("%s", r.res.Reason)
@@ -209,6 +223,18 @@ func (r *directRun) step() bool {
 		return false
 	}
 	return r.answer(strings.TrimSpace(reply.Content))
+}
+
+// retryRepeat answers a reply cut for repeating itself: a short note and the turn asked again,
+// at most directRepeatRetries times. It used to end the whole turn as an unreachable engine.
+func (r *directRun) retryRepeat(err error) bool {
+	if !errors.Is(err, llm.ErrRepeating) || r.repeats >= directRepeatRetries {
+		return false
+	}
+	r.repeats++
+	r.a.log.Warn("the reply was cut for repeating itself; asking again", "try", r.repeats)
+	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: directRepeatNote})
+	return true
 }
 
 // The tool outputs a direct run keeps: the newest few up to roundDetailOutput, the next ones
