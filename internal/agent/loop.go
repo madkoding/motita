@@ -38,7 +38,10 @@ type taskRun struct {
 	baseline    string
 	baselineOK  bool
 	lastSources string
-	before      *runBaseline
+	// touched records that the sources differed from the baseline at some point of the run, even
+	// if a later round put them back: such a run is judged by the gate (see untouched).
+	touched bool
+	before  *runBaseline
 	// pinned is what a goal's closing round measures against instead of taking a new baseline.
 	pinned         *goalBaseline
 	readOnlyRounds int
@@ -581,8 +584,13 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 		return TaskResult{}, false
 	}
 
-	// [8] The model claims the task is done: validate with the anchor, always.
-	r.a.report("validating with anchor...")
+	// [8] The model claims the task is done: validate with the anchor, unless it changed nothing
+	// the project's own gate could judge (see untouched).
+	if r.untouched() {
+		r.a.report("%s", untouchedReason)
+	} else {
+		r.a.report("validating with anchor...")
+	}
 	validation := r.validate()
 	r.res.Validation = &validation
 
@@ -834,6 +842,7 @@ func (r *taskRun) progressNotes() string {
 	// long it has been reading, and that what it read is in front of it.
 	if cur, ok := r.mem.sources(r.a.cfg.Agent.WorkspaceDir); ok && cur != r.lastSources {
 		r.lastSources, r.readOnlyRounds = cur, 0
+		r.touched = r.touched || cur != r.baseline
 	} else {
 		r.readOnlyRounds++
 	}

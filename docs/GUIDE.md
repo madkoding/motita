@@ -126,6 +126,11 @@ not on its `PATH`. The same kind of task now finishes in about a minute.
   started from (`anchor.baseline`). A check that failed there too is reported as
   already failing; one that passed there is a breakage the run caused, and the rejection
   says so. A check you configured states the goal and is never excused this way.
+- **An answer does not wait for the gate.** A request that only needed reading (an
+  investigation, a question about the code) claims done over a tree it never changed. The
+  project's own gate is not run then: it judges a change, and there is none. A run that
+  changed a file at any point, a gate the run rewrote, and a check you configured are
+  still judged as before.
 
 ## It runs where nothing else runs
 
