@@ -77,7 +77,7 @@ func (r *taskRun) auditClaim(action Action) bool {
 	if !r.auditDue() {
 		return false
 	}
-	vars := a.baseVariables(r.t)
+	vars := r.baseVars()
 	vars["criteria"] = "- " + strings.Join(r.analysis.SuccessCrit, "\n- ")
 	notes := ""
 	if strings.TrimSpace(r.mem.notes) != "" {

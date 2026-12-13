@@ -101,14 +101,13 @@ func (a *Agent) planPhase(ctx context.Context, t task.Task, analysis Analysis, d
 // action". The loop decides what an empty list means, because only the loop knows "done".
 func (r *taskRun) actionPhase() (Action, error) {
 	a := r.a
-	vars := a.baseVariables(r.t)
+	vars := r.baseVars()
 	vars["analysis"] = describeAnalysis(r.analysis)
 	vars["plan"] = describePlan(r.plan)
 	vars["history"] = renderRounds(r.journal) + r.mem.render()
 	// The rounds are given what the analysis was: the brief, and the last turns of the
 	// conversation, which {{history}} no longer carries here.
 	vars["recall"] = r.analysis.brief
-	vars["dialogue"] = a.recentDialogue(r.t)
 	vars["attempt"] = fmt.Sprint(r.round)
 	vars["max_attempts"] = fmt.Sprint(a.cfg.Agent.MaxRetries + 1)
 
@@ -324,6 +323,13 @@ func (a *Agent) describeCommandRules() string {
 	return sb.String()
 }
 
+// noGateRules is what describeAutoRules says of a project that declares no gate yet.
+const noGateRules = "- This project declares NO gate yet (looked for .motita/anchor, a Makefile with check or test, " +
+	"go.mod, package.json lint/typecheck/test, Cargo.toml, pyproject.toml), so a claim of done will be REFUSED.\n" +
+	"- Declare it: find how the project checks itself (README, CI workflow, package.json scripts, Makefile) " +
+	"and write those commands, one per line, in .motita/anchor. Run them yourself before claiming done.\n" +
+	"- A gate declared during the run is put to the user before its PASS is accepted.\n"
+
 // describeAutoRules names the gate the PROJECT declares, which is what kind=auto runs. The model
 // is told the exact commands, because the difference between a run that finishes and one that
 // spends its attempts is whether it ran those same commands itself before claiming done.
@@ -331,12 +337,7 @@ func (a *Agent) describeAutoRules() string {
 	checks := anchor.New(a.cfg.Anchor, a.cfg.Agent.WorkspaceDir, nil).Planned()
 	var sb strings.Builder
 	if len(checks) == 0 {
-		sb.WriteString("- This project declares NO gate yet (looked for .motita/anchor, a Makefile with check or test, " +
-			"go.mod, package.json lint/typecheck/test, Cargo.toml, pyproject.toml), so a claim of done will be REFUSED.\n" +
-			"- Declare it: find how the project checks itself (README, CI workflow, package.json scripts, Makefile) " +
-			"and write those commands, one per line, in .motita/anchor. Run them yourself before claiming done.\n" +
-			"- A gate declared during the run is put to the user before its PASS is accepted.\n")
-		return sb.String()
+		return noGateRules
 	}
 	sb.WriteString("- The project's own gate runs after you claim done, in the project directory. " +
 		"Each of these must pass:\n")
