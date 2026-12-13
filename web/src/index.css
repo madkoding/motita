@@ -5621,3 +5621,38 @@ html .project-bar button.project-new-session {
 .pr-thread-row {
   text-decoration: none;
 }
+
+/* ─── Painting long conversations (audit W8, W9 — 2026-12-13) ──────────
+ * Each bubble and trail blurred what was behind it, which makes every one a compositing layer:
+ * scrolling a long conversation on a phone repainted dozens of blurred layers per frame, for a
+ * blur that barely shows behind a background already 75-90 % opaque. On touch screens the blur
+ * gives way to a slightly more opaque fill; the user's bubble keeps its tint over that fill.
+ *
+ * And a turn two or more turns above the newest one is laid out and painted only when it nears
+ * the screen (content-visibility): its text stays in the page, selectable and searchable, and
+ * the size it last had keeps the scroll from jumping. The newest two never skip, so the turn being
+ * written and the one the reader just read are always fully drawn. */
+@media (pointer: coarse) {
+  .msg,
+  .msg.user,
+  .msg.activity,
+  .activity-trail {
+    backdrop-filter: none;
+  }
+  .msg {
+    background: rgb(var(--bg-rgb) / 0.9);
+  }
+  .msg.user {
+    background:
+      linear-gradient(rgb(var(--accent-rgb) / 0.1), rgb(var(--accent-rgb) / 0.1)),
+      rgb(var(--bg-rgb) / 0.9);
+  }
+  .msg.activity,
+  .activity-trail {
+    background: rgb(var(--bg-rgb) / 0.88);
+  }
+}
+.turn:has(~ .turn ~ .turn) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}

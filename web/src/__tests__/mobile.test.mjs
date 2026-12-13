@@ -380,3 +380,18 @@ test("the header's second row on a phone is a slim line of small type", () => {
   assert.match(header, /max-sm:text-\[10px\]/);
   assert.match(header, /max-sm:py-1\.5/);
 });
+
+test("touch screens paint the conversation without a blur per bubble, and old turns skip layout", () => {
+  // Audit W8/W9 (2026-12-13): every bubble and trail was a blurred compositing layer, and every
+  // turn of a long conversation was laid out and painted.
+  const block = css.slice(css.indexOf("Painting long conversations"));
+  const coarse = block.slice(block.indexOf("@media (pointer: coarse)"));
+  assert.match(
+    coarse,
+    /\.msg,\s*\.msg\.user,\s*\.msg\.activity,\s*\.activity-trail\s*\{\s*backdrop-filter:\s*none;/,
+  );
+  assert.match(
+    block,
+    /\.turn:has\(~ \.turn ~ \.turn\)\s*\{\s*content-visibility:\s*auto;\s*contain-intrinsic-size:\s*auto \d+px;/,
+  );
+});
