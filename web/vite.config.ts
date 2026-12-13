@@ -61,8 +61,8 @@ export default defineConfig({
         name: "Motita",
         short_name: "Motita",
         description: "The Motita agent interface",
-        theme_color: "#0a0a0f",
-        background_color: "#0a0a0f",
+        theme_color: "#0f1012",
+        background_color: "#0f1012",
         display: "standalone",
         start_url: "/",
         icons: [

@@ -10,6 +10,8 @@ import {
   saveNextHint,
   loadUsageStyle,
   saveUsageStyle,
+  loadWallpaper,
+  saveWallpaper,
   type UsageStyle,
 } from "./uiPrefs";
 import { Row, Segmented } from "./SettingsControls";
@@ -20,7 +22,7 @@ export interface AppearanceSettingsProps {
   onLang: (s: LangSetting) => void;
 }
 
-// AppearanceSettings is how the page looks: language, font size and density.
+// AppearanceSettings is how the page looks: language, font size, density and the background image.
 export function AppearanceSettings({
   langSetting,
   langAvailable,
@@ -28,6 +30,7 @@ export function AppearanceSettings({
 }: AppearanceSettingsProps) {
   const [s, setS] = useState<UISettings>(() => initSettings());
   const [hint, setHint] = useState(() => loadNextHint());
+  const [wallpaper, setWallpaper] = useState(() => loadWallpaper());
   const [usageStyle, setUsageStyle] = useState(() => loadUsageStyle());
   const changeUsageStyle = useCallback((v: UsageStyle) => {
     setUsageStyle(v);
@@ -94,6 +97,28 @@ export function AppearanceSettings({
               { value: "compact", label: t("Compact") },
             ]}
           />
+        </Row>
+        <Row
+          id="settings-wallpaper"
+          label={t("Background image")}
+          hint={t(
+            "Draws the illustration behind the conversation. Only on this device.",
+          )}
+        >
+          <label class="settings-switch-hit">
+            <input
+              type="checkbox"
+              role="switch"
+              class="settings-switch"
+              aria-labelledby="settings-wallpaper"
+              checked={wallpaper}
+              onChange={(e) => {
+                const v = (e.target as HTMLInputElement).checked;
+                setWallpaper(v);
+                saveWallpaper(v);
+              }}
+            />
+          </label>
         </Row>
         <Row id="settings-usage-style" label={t("Provider usage")}>
           <Segmented<UsageStyle>

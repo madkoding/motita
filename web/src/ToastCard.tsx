@@ -89,7 +89,7 @@ export function ToastCard({ toast }: { toast: Toast }) {
     >
       <div
         class="toast-card frosted rounded-xl border px-4 py-3 flex items-start gap-3 max-w-md w-full pointer-events-auto"
-        style={`box-shadow: 0 20px 45px -10px rgba(0,0,0,0.75); border-color: ${toastTone(toast.type, "rgba(239,68,68,0.35)", "rgba(237,181,88,0.35)", "rgba(76,194,255,0.35)")}`}
+        style={`box-shadow: 0 20px 45px -10px rgba(0,0,0,0.75); border-color: ${toastTone(toast.type, "rgba(239,68,68,0.35)", "rgba(237,181,88,0.35)", "rgba(120,163,240,0.35)")}`}
       >
         <ToastIcon kind={toastIcon(toast.type, toast.update, updateInfo)} />
         <div class="flex-1 min-w-0">

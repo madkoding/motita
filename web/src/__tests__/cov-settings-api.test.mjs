@@ -104,7 +104,20 @@ test("the notification and CI toast switches default to on and survive broken st
   s.saveNextHint(true);
   assert.equal(s.loadNextHint(), true);
 
+  // The background image is opt-in, drawn through a data attribute on <html>.
+  assert.equal(s.loadWallpaper(), false);
+  s.saveWallpaper(true);
+  assert.equal(localStorage.getItem(s.WALLPAPER_KEY), "on");
+  assert.equal(document.documentElement.dataset.wallpaper, "on");
+  assert.equal(s.loadWallpaper(), true);
+  s.saveWallpaper(false);
+  assert.equal(s.loadWallpaper(), false);
+  assert.equal(document.documentElement.dataset.wallpaper, "off");
+
   brokenStorage(() => {
+    assert.equal(s.loadWallpaper(), false);
+    assert.doesNotThrow(() => s.saveWallpaper(true));
+    assert.equal(document.documentElement.dataset.wallpaper, "on");
     assert.equal(s.loadNextHint(), true);
     assert.doesNotThrow(() => s.saveNextHint(false));
     assert.equal(s.loadNotify(), true);

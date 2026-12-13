@@ -877,7 +877,7 @@ test("a warning has its triangle and amber, a success its tick, and both just go
     toast: { message: "Saved", type: "success", update: true },
   }));
   card = root.querySelector(".toast-card");
-  assert.match(card.getAttribute("style"), /rgba\(76, ?194, ?255, ?0.35\)/);
+  assert.match(card.getAttribute("style"), /rgba\(120, ?163, ?240, ?0.35\)/);
   assert.ok(card.querySelector("svg").classList.contains("text-accent"));
   assert.ok(!card.querySelector("svg").classList.contains("animate-pulse"));
   assert.ok(card.querySelector("p").classList.contains("text-[#e8e8ea]"));

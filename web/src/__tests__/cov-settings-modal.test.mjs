@@ -319,6 +319,17 @@ test("appearance: the language when the page offers it, and the font size and de
   hint.click();
   await settle();
   assert.equal(localStorage.getItem("motita.ui.nextHint"), "on");
+  // The background image is off until it is switched on, and the page follows the switch.
+  const wall = m.root.querySelector("[aria-labelledby=settings-wallpaper]");
+  assert.equal(wall.checked, false);
+  wall.click();
+  await settle();
+  assert.equal(localStorage.getItem("motita.ui.wallpaper"), "on");
+  assert.equal(document.documentElement.dataset.wallpaper, "on");
+  wall.click();
+  await settle();
+  assert.equal(localStorage.getItem("motita.ui.wallpaper"), "off");
+  assert.equal(document.documentElement.dataset.wallpaper, "off");
   // The sidebar's usage is bars until the gauge is picked, and the choice is announced.
   assert.equal(radio("settings-usage-style", "bars").checked, true);
   let heard = 0;
