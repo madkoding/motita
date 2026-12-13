@@ -112,7 +112,7 @@ func hex(s string) rune {
 	if v > unicode.MaxRune {
 		log.Fatalf("code point %s is past the last one Unicode defines", s)
 	}
-	return rune(v)
+	return rune(v) // #nosec G115 -- bounded by unicode.MaxRune just above.
 }
 
 // merge sorts the ranges and joins those that overlap or touch.

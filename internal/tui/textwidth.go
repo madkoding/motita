@@ -421,7 +421,7 @@ func EscapeControls(s string) string {
 			b.WriteRune(r)
 		case r < 0x20:
 			b.WriteByte('^')
-			b.WriteByte(byte(r) + '@')
+			b.WriteByte(byte(r) + '@') // #nosec G115 -- r is below 0x20 in this case, so it fits a byte.
 		case r == 0x7f:
 			b.WriteString("^?")
 		case r >= 0x80 && r < 0xa0:

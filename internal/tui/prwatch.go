@@ -57,6 +57,7 @@ var prAttemptNotices = map[string]string{
 
 // prStateNotices are the notices for the states that are news when a pull request reaches them,
 // each a format of the pull request's number.
+// #nosec G101 -- notice texts keyed by a CI state name, no credential.
 var prStateNotices = map[string]string{
 	"passed":   "PR #%d: the CI passed, you can go and merge it",
 	"base_red": "PR #%d: the CI also fails on the base branch, not caused by this change",
