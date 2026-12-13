@@ -9,16 +9,16 @@ import (
 // defaults used when the configuration is incomplete, and the two escape kinds
 // that a colour-only test never exercises.
 
-// TestInnerHasNoClampBecauseSizeAlreadyDoes: the floor lives in size(), so inner
-// can be computed directly. This test pins the relationship, so a future change to
-// either side is caught.
-func TestInnerHasNoClampBecauseSizeAlreadyDoes(t *testing.T) {
+// TestConversationWidthHasNoClampBecauseSizeAlreadyDoes: the floor lives in size(), so the
+// conversation width can be computed directly. This test pins the relationship, so a future
+// change to either side is caught.
+func TestConversationWidthHasNoClampBecauseSizeAlreadyDoes(t *testing.T) {
 	tui := &TUI{Width: 1}
-	if got, want := tui.inner(), tui.frameCols()-6; got != want {
-		t.Errorf("inner = %d, want %d", got, want)
+	if got, want := tui.conversationWidth(), tui.frameCols()-2*leftMargin; got != want {
+		t.Errorf("conversationWidth = %d, want %d", got, want)
 	}
-	if got := tui.inner(); got < 8 {
-		t.Errorf("inner = %d: size() must have floored the width before this point", got)
+	if got := tui.conversationWidth(); got < 8 {
+		t.Errorf("conversationWidth = %d: size() must have floored the width before this point", got)
 	}
 }
 

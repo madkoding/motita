@@ -828,7 +828,7 @@ func (t *TUI) maxScroll() int {
 // bodyLines is the conversation as it would be drawn with no trimming and no
 // scroll. It is the coordinate space the scroll offset moves through.
 func (t *TUI) bodyLines() []string {
-	return t.chatLines(t.inner())
+	return t.chatLines(t.conversationWidth())
 }
 
 // nextScreen switches between Task and Plan.

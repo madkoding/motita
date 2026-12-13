@@ -448,26 +448,11 @@ func envInt(name string) int {
 	return v
 }
 
-// inner is the number of columns strictly between the two border glyphs of the
-// conversation panel. Everything drawn inside it — the title rule, the message
-// cells — is padded to exactly this width, which is what keeps the right border
-// straight.
-//
-// The arithmetic works out as: left margin (2) + border (1) + padding (1) +
-// inner + padding (1) + border (1), so inner is the frame width minus six. No
-// clamp is needed: size() already floors the width at minWidth, which leaves
-// minWidth-1-6 = 37 columns here. A clamp would be unreachable code pretending to
-// be a safety net.
-func (t *TUI) inner() int {
-	return t.frameCols() - 6
-}
-
 // conversationWidth is what the conversation rows are padded to: the drawing area, minus the
 // margins on both sides, minus the one column kept free so a terminal never wraps the last one.
 //
-// inner() above is the width the FRAMED layout used, and it is four columns narrower than
-// this. The conversation is no longer boxed, so using it here left four blank columns at the
-// right of every row and clipped long lines earlier than necessary.
+// It is also the width the scroll range is measured at (bodyLines): measuring at any other
+// width wraps a different number of rows than the frame draws.
 func (t *TUI) conversationWidth() int {
 	// No floor is needed, and writing one would be a lie: frameCols comes from size(), which
 	// clamps the width to minWidth, and minWidth (44) is greater than twice leftMargin (4). The
