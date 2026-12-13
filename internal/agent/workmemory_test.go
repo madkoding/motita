@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -338,5 +340,38 @@ func TestTheRoundLogDoesNotRepeatAKeptRead(t *testing.T) {
 		"$ go test\nok\n[exit=0]\n"
 	if got != want {
 		t.Errorf("elide:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestAWriteDropsOnlyTheReadsItChanged (G7): after a write, a read of a file that still has the
+// content it was read with is kept; a read of the file that changed, of a file that is gone, and
+// every read that is not of one file are dropped.
+func TestAWriteDropsOnlyTheReadsItChanged(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var m workMemory
+	m.sync(dir)
+	m.remember("cat a.txt", 1, "a.txt")
+	m.remember("cat "+filepath.Join(dir, "c.txt"), 1, "c.txt")
+	m.remember("cat b.txt", 1, "b.txt")
+	m.remember("sed -n '1,5p' gone.txt", 1, "")
+	m.remember("grep -r txt .", 1, "a.txt b.txt")
+	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !m.sync(dir) {
+		t.Fatal("a file changed")
+	}
+	for cmd, kept := range map[string]bool{
+		"cat a.txt": true, "cat " + filepath.Join(dir, "c.txt"): true,
+		"cat b.txt": false, "sed -n '1,5p' gone.txt": false, "grep -r txt .": false,
+	} {
+		if _, ok := m.recall(cmd); ok != kept {
+			t.Errorf("%s: kept = %v, want %v", cmd, ok, kept)
+		}
 	}
 }

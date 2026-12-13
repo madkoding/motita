@@ -31,7 +31,8 @@ type roundRun struct {
 
 // runRound is runActions with the run's working memory. A read the run already holds, and
 // that nothing has invalidated, is answered from memory instead of being executed; a read
-// that ran is kept; a write forgets every kept read. mem == nil is the plain behaviour.
+// that ran is kept; a write forgets the kept reads it may have changed. mem == nil is the plain
+// behaviour.
 func (a *Agent) runRound(
 	ctx context.Context, actions []Command, prefix string, mem *workMemory, round int,
 ) (string, error) {

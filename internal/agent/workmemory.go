@@ -15,13 +15,17 @@ package agent
 //   - EVIDENCE. The output of a command that only READS is kept whole, keyed by the
 //     command, and shown to every later round under its own heading, outside the journal's
 //     compaction. A read that would return the same thing (nothing has been written since)
-//     is not run again: the model is told where the answer is. A write invalidates every
-//     kept read, because after it the files may say something else.
+//     is not run again: the model is told where the answer is. A write invalidates the kept
+//     reads whose answer may have changed: a read of one file while that file is unchanged
+//     stays, anything else (a grep, a listing) is dropped.
 //   - NOTES. The model may write down what it has decided and what is left. They are
 //     replaced whole each time, so they stay short, and they are shown every round.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -51,6 +55,9 @@ type readRecord struct {
 	// for lines already held be answered from memory instead of being run again.
 	path     string
 	from, to int
+	// sum is the hash of that file's content when it was read, "" when it is not a file read or
+	// the file could not be hashed: what tells a write elsewhere from a write to this file.
+	sum string
 }
 
 // workMemory is what a run remembers besides the journal. The zero value is empty and usable.
@@ -70,6 +77,8 @@ type workMemory struct {
 	unsynced bool
 	// verif is the last run of every check the run executed itself (see verify.go).
 	verif map[string]verifRecord
+	// dir is the working directory the last sync looked at, where a file read's path is resolved.
+	dir string
 	// installs is the last run of every dependency install by package manager (see unrunnable.go).
 	installs map[string]verifRecord
 	// executed and recalled count, for the round in progress, the commands that ran and the
@@ -156,7 +165,8 @@ func (m *workMemory) remember(command string, round int, output string) {
 	if path != "" && to != wholeFile && strings.Count(strings.TrimRight(output, "\n"), "\n")+1 < to-from+1 {
 		to = wholeFile
 	}
-	m.reads[key] = readRecord{round: round, output: output, command: command, path: path, from: from, to: to}
+	m.reads[key] = readRecord{round: round, output: output, command: command, path: path, from: from, to: to,
+		sum: fileSum(m.dir, path)}
 	m.order = append(m.order, key)
 }
 
@@ -170,8 +180,9 @@ func (m *workMemory) forget(key string) {
 	}
 }
 
-// sync compares the working tree with the one last seen and drops every kept read when it
-// differs, or when it cannot be told. It reports whether the reads were dropped.
+// sync compares the working tree with the one last seen and, when it differs or cannot be told,
+// drops every kept read whose answer may have changed (see invalidate). It reports whether the
+// tree differed.
 //
 // It replaces "this command LOOKS like a write, so forget everything": `npm install`, `go test`
 // and `git status` all look like writes, run in every long task, and changed none of the files
@@ -179,7 +190,7 @@ func (m *workMemory) forget(key string) {
 func (m *workMemory) sync(dir string) bool {
 	cur, src, ok := treeFingerprints(dir)
 	changed := !ok || !m.fpOK || cur != m.fp
-	m.fp, m.fpOK, m.src, m.unsynced = cur, ok, src, false
+	m.fp, m.fpOK, m.src, m.unsynced, m.dir = cur, ok, src, false, dir
 	if changed {
 		m.invalidate()
 	}
@@ -195,10 +206,34 @@ func (m *workMemory) sources(dir string) (string, bool) {
 	return treeFingerprint(dir, true)
 }
 
-// invalidate drops every kept read: something was written, so none of them can be trusted.
+// invalidate drops the kept reads that a write may have changed: every read that is not of one
+// file (a grep, a listing, a git log), and every file read whose file no longer has the content
+// it had when it was read. Measured: any write used to drop every read, and the model read again
+// files nobody had touched.
 func (m *workMemory) invalidate() {
-	m.reads = nil
-	m.order = nil
+	for _, key := range append([]string(nil), m.order...) {
+		rec := m.reads[key]
+		if rec.sum == "" || fileSum(m.dir, rec.path) != rec.sum {
+			m.forget(key)
+		}
+	}
+}
+
+// fileSum is the hash of the content of the file at path, relative to dir unless absolute, and ""
+// when there is no path or the file cannot be read.
+func fileSum(dir, path string) string {
+	if path == "" || dir == "" {
+		return ""
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // setNotes replaces the notes. Blank input leaves them as they were: a reply that carries no
