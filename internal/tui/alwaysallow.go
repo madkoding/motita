@@ -86,7 +86,7 @@ func (t *TUI) rememberLines(req agent.ApprovalRequest) {
 			if t.approvedLines == nil {
 				t.approvedLines = map[string]bool{}
 			}
-			t.approvedLines[it.Command] = true
+			t.approvedLines[policy.RepeatKey(it.Rule, it.Command)] = true
 		}
 	}
 }
@@ -97,7 +97,7 @@ func (t *TUI) linesApproved(req agent.ApprovalRequest) bool {
 		return false
 	}
 	for _, it := range req.Items() {
-		if !policy.Repeatable(it.Rule) || !t.approvedLines[it.Command] {
+		if !policy.Repeatable(it.Rule) || !t.approvedLines[policy.RepeatKey(it.Rule, it.Command)] {
 			return false
 		}
 	}
