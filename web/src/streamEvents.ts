@@ -39,6 +39,8 @@ export interface StreamPayload {
   pending_approval?: PendingApproval;
   agents?: unknown;
   text?: string;
+  // answer: the offset (in the page's string units) a piece of the answer is added at.
+  at?: number;
   result?: string;
   changes?: ChangeReport;
   artifacts?: { name: string; type: string; size: number }[];
@@ -306,10 +308,56 @@ function draftIdOr(
   return next();
 }
 
-// onAnswer: a snapshot of the answer being written, everything so far. It is shown where the
-// answer will be, growing as it arrives; an empty one clears it.
-function onAnswer({ rs }: StreamContext, payload: StreamPayload) {
-  const text: string = payload.text || "";
+// The answer being written, per conversation (keyed by its state setter, which never changes).
+//
+// Measured (2026-12-13): every snapshot was drawn at once, and each one parses the whole draft
+// again (markdown-it, DOMPurify, innerHTML): 2.5 ms at 2 KB, 8.4 ms at 20 KB, 20.7 ms at 50 KB on
+// a desktop, ten times a second. The text is now kept here as it arrives and drawn at most once
+// per draftDelay, which grows with the text, so a long answer costs a few percent of a frame budget
+// whatever its length; the first words show at once.
+interface Draft {
+  text: string;
+  timer: ReturnType<typeof setTimeout> | null;
+  shown: number;
+}
+const drafts = new WeakMap<object, Draft>();
+
+// DRAFT_MIN_MS is the least time between two draws of the draft.
+export const DRAFT_MIN_MS = 50;
+// DRAFT_MAX_MS is the most: the answer keeps visibly growing, however long it is.
+export const DRAFT_MAX_MS = 1000;
+
+// draftDelay is how long the draft waits between draws: a millisecond per 100 characters, so the
+// time spent parsing it stays near a twentieth of the time it is on screen.
+export function draftDelay(length: number): number {
+  return Math.min(
+    DRAFT_MAX_MS,
+    Math.max(DRAFT_MIN_MS, Math.round(length / 100)),
+  );
+}
+
+function draftOf(rs: RunState): Draft {
+  let d = drafts.get(rs.setMessages);
+  if (!d) {
+    d = { text: "", timer: null, shown: Number.NEGATIVE_INFINITY };
+    drafts.set(rs.setMessages, d);
+  }
+  return d;
+}
+
+// stopDraft forgets the draft's pending draw: the answer it would draw is gone or final.
+function stopDraft(d: Draft) {
+  if (d.timer) {
+    clearTimeout(d.timer);
+    d.timer = null;
+  }
+}
+
+// showDraft draws the draft as it is now, where the answer will be; an empty one clears it.
+function showDraft(rs: RunState, d: Draft) {
+  d.timer = null;
+  d.shown = Date.now();
+  const text = d.text;
   rs.setMessages((prev) => {
     const rest = withoutDraft(prev);
     if (!text) {
@@ -329,7 +377,47 @@ function onAnswer({ rs }: StreamContext, payload: StreamPayload) {
   });
 }
 
+// onAnswer: a piece of the answer being written. Without `at` it is the whole text so far (an
+// empty one clears it); with it, what to add to the text this page holds, which is `at` long. A
+// piece for a text this page does not hold is dropped: the gateway sends the whole text to a page
+// that joins, so it never needs one.
+function onAnswer({ rs }: StreamContext, payload: StreamPayload) {
+  const d = draftOf(rs);
+  const piece = payload.text || "";
+  if (typeof payload.at === "number") {
+    if (payload.at !== d.text.length) {
+      return;
+    }
+    d.text += piece;
+  } else {
+    d.text = piece;
+  }
+  if (!d.text) {
+    stopDraft(d);
+    showDraft(rs, d);
+    return;
+  }
+  if (d.timer) {
+    return;
+  }
+  const wait = d.shown + draftDelay(d.text.length) - Date.now();
+  if (wait <= 0) {
+    showDraft(rs, d);
+    return;
+  }
+  d.timer = setTimeout(() => showDraft(rs, d), wait);
+}
+
+// endDraft drops the draft's text and pending draw: the run ended, its answer is final.
+function endDraft(rs: RunState) {
+  const d = draftOf(rs);
+  stopDraft(d);
+  d.text = "";
+  d.shown = Number.NEGATIVE_INFINITY;
+}
+
 function onDone({ rs, finish }: StreamContext, payload: StreamPayload) {
+  endDraft(rs);
   rs.setActivity(null);
   const result = payload.result;
   rs.setMessages((prev) => {
@@ -404,6 +492,7 @@ function questionsOf(
 }
 
 function onError({ rs, finish }: StreamContext, payload: StreamPayload) {
+  endDraft(rs);
   rs.setActivity(null);
   const error = payload.error;
   rs.setMessages((prev) => {
