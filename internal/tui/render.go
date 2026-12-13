@@ -284,6 +284,7 @@ func (t *TUI) drawFrame() {
 	}
 
 	w, h := t.size()
+	t.repaintOnGeometryChange(w, h)
 	lines, prompt := t.layout(w, h)
 
 	var b strings.Builder
@@ -395,6 +396,21 @@ func (t *TUI) invalidateScreen() {
 	t.paintedScreen = false
 }
 
+// repaintOnGeometryChange wipes the screen when the frame is about to be drawn for a size other
+// than the last one. A width change alone keeps the row count, so the row diff would rewrite only
+// the rows whose text changed and leave the old frame's reflowed rows on screen (measured: 100 to
+// 80 columns rewrote 10 of 30 rows). Called with draw held.
+func (t *TUI) repaintOnGeometryChange(w, h int) {
+	if t.paintedW == w && t.paintedH == h {
+		return
+	}
+	if t.paintedScreen {
+		fmt.Fprint(t.Out, "\x1b[2J")
+		t.invalidateScreen()
+	}
+	t.paintedW, t.paintedH = w, h
+}
+
 // size returns the drawing area. An explicit Width/Height always wins (tests and
 // embedders set them); otherwise the conventional COLUMNS/LINES variables are
 // read — an interactive shell exports both and refreshes them on resize — and
@@ -418,7 +434,7 @@ func (t *TUI) size() (int, int) {
 	// moved to 60 columns and its child still read 100 from the environment, while
 	// `stty size` under the same conditions reported the truth.
 	if w <= 0 || h <= 0 {
-		if tw, th, ok := ttySize(); ok {
+		if tw, th, ok := t.cachedTTYSize(); ok {
 			if w <= 0 {
 				w = tw
 			}
@@ -904,7 +920,10 @@ func (t *TUI) bottomBar(w int) string {
 	joinRight := func(parts ...string) string {
 		return t.muted(strings.Join(nonEmpty(parts...), "  "+glyphMid+"  "))
 	}
-	right := joinRight(t.agentsLabel(), t.usageLabel(maxUsageProviders), t.contextLabel())
+	// The gauges are read once: they do not change while the line is fitted, and the context one
+	// asks the runner, which a gateway client may answer over the network.
+	agents, gauge := t.agentsLabel(), t.contextLabel()
+	right := joinRight(agents, t.usageLabel(maxUsageProviders), gauge)
 
 	// The available columns are the frame minus the ONE margin plainLine will add: the right
 	// edge is the last usable column, and nothing is reserved twice.
@@ -912,7 +931,7 @@ func (t *TUI) bottomBar(w int) string {
 
 	// Fewer providers are named before the usage goes altogether.
 	for n := maxUsageProviders - 1; n >= 0 && visibleLen(left)+1+visibleLen(right) > room; n-- {
-		right = joinRight(t.agentsLabel(), t.usageLabel(n), t.contextLabel())
+		right = joinRight(agents, t.usageLabel(n), gauge)
 	}
 
 	// Hints are dropped from the END until the line fits: the first ones are the most important.

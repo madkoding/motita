@@ -64,9 +64,17 @@ type Client struct {
 	mu     sync.Mutex
 	cfg    config.Config
 	hasCfg bool
+	// cfgFailed says the cached configuration is the default served because the gateway could not
+	// be read. It is kept like any other answer, so a gateway that is down is not asked again on
+	// every frame, and dropped when a turn ends.
+	cfgFailed bool
 	// maxSessions is the ceiling the last session list reported.
 	maxSessions int
 	snap        session.Snapshot
+	// hasSnap says snap holds an answer, a zero one included: a conversation with no figures yet
+	// is cached like any other, or a fresh session would be read again on every frame. It is
+	// dropped when a turn ends without figures, on a reset and on a switch.
+	hasSnap bool
 
 	approverMu sync.Mutex
 	approver   agent.Approver
@@ -154,8 +162,8 @@ func (c *Client) SwitchSession(_ context.Context, id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.session = id
-	c.snap = session.Snapshot{}
-	c.cfg, c.hasCfg = config.Config{}, false
+	c.snap, c.hasSnap = session.Snapshot{}, false
+	c.cfg, c.hasCfg, c.cfgFailed = config.Config{}, false, false
 	return nil
 }
 
@@ -254,21 +262,40 @@ func (c *Client) Config() config.Config {
 	}
 	c.mu.Unlock()
 
+	ctx, cancel := context.WithTimeout(context.Background(), repaintReadTimeout)
+	defer cancel()
 	var v configView
-	if err := c.getJSON(context.Background(), c.scoped("/config"), &v); err != nil {
-		return config.Default()
+	cfg, failed := config.Default(), true
+	if err := c.getJSON(ctx, c.scoped("/config"), &v); err == nil {
+		cfg, failed = configFromView(v), false
 	}
-	cfg := configFromView(v)
 	c.mu.Lock()
-	c.cfg, c.hasCfg = cfg, true
+	c.cfg, c.hasCfg, c.cfgFailed = cfg, true, failed
 	c.mu.Unlock()
 	return cfg
+}
+
+// repaintReadTimeout bounds the reads the repaint path can trigger (Config, ConversationSummary)
+// on a cache miss: the frame is drawn while they wait, so a gateway that does not answer must
+// not hang the interface. oneShotTimeout bounds the other context-free one-shot calls. Variables
+// so a test does not have to wait for real.
+var (
+	repaintReadTimeout = 3 * time.Second
+	oneShotTimeout     = 10 * time.Second
+)
+
+// oneShot is the context of a context-free one-shot call: bounded, so a gateway that stopped
+// answering cannot block the caller forever.
+func oneShot() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), oneShotTimeout)
 }
 
 // SetReasoning changes the level on the gateway and refreshes the cache, so /reasoning shows the
 // level it just set instead of the one from before.
 func (c *Client) SetReasoning(level string) {
-	_ = c.postJSON(context.Background(), c.scoped("/reasoning"), map[string]string{"level": level}, nil)
+	ctx, cancel := oneShot()
+	defer cancel()
+	_ = c.postJSON(ctx, c.scoped("/reasoning"), map[string]string{"level": level}, nil)
 	// The cache is dropped rather than patched: the gateway is the authority on what the level
 	// now is, and re-reading it is one request instead of a guess that can drift.
 	c.mu.Lock()
@@ -279,7 +306,9 @@ func (c *Client) SetReasoning(level string) {
 // SetLLM changes the provider and/or model on the gateway and refreshes the cache.
 // An empty argument means "leave unchanged" on the server side.
 func (c *Client) SetLLM(provider, model string) {
-	_ = c.do(context.Background(), http.MethodPatch, c.scoped("/config"), map[string]string{
+	ctx, cancel := oneShot()
+	defer cancel()
+	_ = c.do(ctx, http.MethodPatch, c.scoped("/config"), map[string]string{
 		"provider": provider,
 		"model":    model,
 	}, nil)
@@ -317,7 +346,9 @@ func (c *Client) SaveUILanguage(ctx context.Context, lang string) error {
 // UILanguage is the interface language SETTING (auto, en or es), or "" when the gateway cannot
 // be asked. It is the context-free form the terminal's runner interface uses.
 func (c *Client) UILanguage() string {
-	setting, _, err := c.FetchUILanguage(context.Background())
+	ctx, cancel := oneShot()
+	defer cancel()
+	setting, _, err := c.FetchUILanguage(ctx)
 	if err != nil {
 		return ""
 	}
@@ -326,7 +357,9 @@ func (c *Client) UILanguage() string {
 
 // SetUILanguage is SaveUILanguage in the context-free form the terminal's runner interface uses.
 func (c *Client) SetUILanguage(lang string) error {
-	return c.SaveUILanguage(context.Background(), lang)
+	ctx, cancel := oneShot()
+	defer cancel()
+	return c.SaveUILanguage(ctx, lang)
 }
 
 // SetWorkspace is a no-op on the remote client: the workspace is set by the
@@ -346,30 +379,49 @@ func (c *Client) GenerateTitle(_ context.Context, firstUserMessage string) strin
 // exists to satisfy the Service interface.
 func (c *Client) RestoreTranscript(turns []agent.DialogueTurn) { _ = turns }
 
-// ConversationSummary returns the session figures, from the cache when there are any.
+// ConversationSummary returns the session figures, from the cache when there is an answer.
 //
-// A zero Snapshot means no conversation has started, which the caller renders as no figure at all
-// rather than as a percentage of nothing - so a genuine zero is re-read rather than trusted.
+// Every answer is cached, a zero Snapshot (no conversation yet) and a failed read included: the
+// repaint path calls this on every frame, and re-reading a zero there was a request per frame.
+// The figures only change with a turn, whose end replaces or drops them.
 func (c *Client) ConversationSummary() session.Snapshot {
 	c.mu.Lock()
-	snap := c.snap
+	snap, ok := c.snap, c.hasSnap
 	c.mu.Unlock()
-	if snap.Window > 0 {
+	if ok {
 		return snap
 	}
 	return c.fetchSummary()
 }
 
-// fetchSummary reads the figures once and caches them.
+// fetchSummary reads the figures once and caches them, a failure as a zero Snapshot.
 func (c *Client) fetchSummary() session.Snapshot {
+	ctx, cancel := context.WithTimeout(context.Background(), repaintReadTimeout)
+	defer cancel()
 	var snap session.Snapshot
-	if err := c.getJSON(context.Background(), c.scoped(""), &snap); err != nil {
-		return session.Snapshot{}
+	if err := c.getJSON(ctx, c.scoped(""), &snap); err != nil {
+		snap = session.Snapshot{}
 	}
 	c.mu.Lock()
-	c.snap = snap
+	c.snap, c.hasSnap = snap, true
 	c.mu.Unlock()
 	return snap
+}
+
+// endOfTurn drops what a finished turn may have made stale in conversation sid: the figures when
+// the turn brought none (a failure or a stop), and a configuration that was only a fallback.
+func (c *Client) endOfTurn(sid string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.session != sid {
+		return
+	}
+	if err != nil {
+		c.snap, c.hasSnap = session.Snapshot{}, false
+	}
+	if c.cfgFailed {
+		c.cfg, c.hasCfg, c.cfgFailed = config.Config{}, false, false
+	}
 }
 
 // ConversationReport is a one-shot read, so it goes to the network.
@@ -381,7 +433,9 @@ func (c *Client) ConversationReport() string {
 	var out struct {
 		Text string `json:"text"`
 	}
-	if err := c.getJSON(context.Background(), c.scoped("/report"), &out); err != nil {
+	ctx, cancel := oneShot()
+	defer cancel()
+	if err := c.getJSON(ctx, c.scoped("/report"), &out); err != nil {
 		return errGatewayUnreachable + err.Error()
 	}
 	return out.Text
@@ -389,9 +443,11 @@ func (c *Client) ConversationReport() string {
 
 // ResetConversation clears the conversation on the gateway and drops the cached figures with it.
 func (c *Client) ResetConversation() {
-	_ = c.postJSON(context.Background(), c.scoped("/reset"), struct{}{}, nil)
+	ctx, cancel := oneShot()
+	defer cancel()
+	_ = c.postJSON(ctx, c.scoped("/reset"), struct{}{}, nil)
 	c.mu.Lock()
-	c.snap = session.Snapshot{}
+	c.snap, c.hasSnap = session.Snapshot{}, false
 	c.mu.Unlock()
 }
 
@@ -412,7 +468,9 @@ func (c *Client) TakePendingQuestions() ([]agent.AskItem, string) {
 		Items  []agent.AskItem `json:"items"`
 		Origin string          `json:"origin"`
 	}
-	if err := c.getJSON(context.Background(), c.scoped("/questions"), &out); err != nil {
+	ctx, cancel := oneShot()
+	defer cancel()
+	if err := c.getJSON(ctx, c.scoped("/questions"), &out); err != nil {
 		return nil, ""
 	}
 	return out.Items, out.Origin
@@ -453,6 +511,15 @@ func (c *Client) RunTask(ctx context.Context, task string, progress func(string,
 // - the POST, a reconnection, an approval answer - goes to that conversation, whatever the client
 // is switched to meanwhile. rest is the endpoint within it ("/task" or "/plan").
 func (c *Client) run(ctx context.Context, sid, rest string, body any, progress func(string, ...any)) (string, error) {
+	result, err := c.followRun(ctx, sid, rest, body, progress)
+	c.endOfTurn(sid, err)
+	return result, err
+}
+
+// followRun starts the run and follows it to its end; run is its caller.
+func (c *Client) followRun(
+	ctx context.Context, sid, rest string, body any, progress func(string, ...any),
+) (string, error) {
 	var payload bytes.Buffer
 	if err := json.NewEncoder(&payload).Encode(body); err != nil {
 		return "", fmt.Errorf("could not encode the request: %w", err)
@@ -762,7 +829,7 @@ func (rs *runStreamReader) done(data []byte) error {
 	// to another conversation meanwhile, whose status bar these figures are not.
 	rs.c.mu.Lock()
 	if rs.c.session == rs.sid {
-		rs.c.snap = d.Session
+		rs.c.snap, rs.c.hasSnap = d.Session, true
 	}
 	rs.c.mu.Unlock()
 	return nil

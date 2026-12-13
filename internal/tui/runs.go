@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/config"
@@ -425,30 +426,109 @@ func (t *TUI) runPlanAs(ctx context.Context, prompt, shown string) {
 // runModels lists the catalogue inside the panel: the report comes back as text
 // and becomes part of the conversation, so it scrolls with everything else and is
 // never written over the frame.
+//
+// The catalogue is read off the input loop, bounded by modelsTimeout: behind a gateway it is a
+// network call, and waiting for it in place froze the spinner and left Escape unread. With no
+// turn in flight it is a turn of its own, which Escape stops; during a turn it is read beside it.
 func (t *TUI) runModels(ctx context.Context) {
+	if t.current != nil {
+		t.addMessage(AuthorSystem, t.tr("asking the provider for its catalogue..."))
+		t.offLoop(func() func() {
+			c, cancel := context.WithTimeout(ctx, modelsTimeout)
+			defer cancel()
+			report, err := t.Runner.RunModels(c)
+			return func() {
+				m := t.modelsMessage(report, err)
+				t.draw.Lock()
+				t.messages = append(t.messages, m)
+				t.draw.Unlock()
+				t.drawFrame()
+			}
+		})
+		return
+	}
 	t.beginTurn()
 	t.addMessage(AuthorSystem, t.tr("asking the provider for its catalogue..."))
 	pendingIdx := len(t.messages) - 1
 	t.advance()
 
-	report, err := t.Runner.RunModels(ctx)
+	runCtx, cancel := context.WithTimeout(ctx, modelsTimeout)
+	t.setCancel(cancel, runCtx)
+	done := make(chan runOutcome, 1)
+	go func() {
+		report, err := t.Runner.RunModels(runCtx)
+		done <- runOutcome{result: report, err: err}
+	}()
+	t.startTurn(runCtx, &turn{
+		done:       done,
+		leave:      cancel,
+		onProgress: func(string) {},
+		onDone: func(out runOutcome) {
+			t.clearCancel()
+			cancel()
+			t.messages[pendingIdx] = t.modelsMessage(out.result, out.err)
+			t.endTurn()
+		},
+	})
+}
+
+// modelsTimeout bounds how long the catalogue is waited for. A variable so a test need not wait.
+var modelsTimeout = time.Minute
+
+// modelsMessage is the conversation's block for a catalogue report, or for the reason there is none.
+func (t *TUI) modelsMessage(report string, err error) Message {
 	switch {
 	case err != nil:
-		t.messages[pendingIdx].Author = AuthorSystem
-		t.messages[pendingIdx].Text = t.trf("the catalogue could not be read: %v", err)
+		return Message{Author: AuthorSystem, Text: t.trf("the catalogue could not be read: %v", err)}
 	case strings.TrimSpace(report) == "":
-		t.messages[pendingIdx].Text = t.tr("the provider published no models.")
+		return Message{Author: AuthorSystem, Text: t.tr("the provider published no models.")}
 	default:
 		// A report is a block of labelled lines: it is shown as the model's answer, and drawn
 		// as written - re-flowing it as prose collapsed the column its values are aligned on and
 		// the indentation that marks the model in use. It ends with how to act on it.
-		t.messages[pendingIdx].Author = AuthorAgent
-		t.messages[pendingIdx].Preformatted = true
-		t.messages[pendingIdx].Text = strings.TrimRight(report, "\n") + "\n\n" +
-			t.tr("/models <id> switches to one of them for this session.")
+		return Message{Author: AuthorAgent, Preformatted: true, Text: strings.TrimRight(report, "\n") + "\n\n" +
+			t.tr("/models <id> switches to one of them for this session.")}
 	}
-	t.messages[pendingIdx].Pending = false
-	t.endTurn()
+}
+
+// sessionReport is /session. The report is read off the input loop: behind a gateway it is a
+// request, which the client bounds.
+func (t *TUI) sessionReport() {
+	t.offLoop(func() func() {
+		report := t.Runner.ConversationReport()
+		return func() { t.addPreformatted(AuthorSystem, report) }
+	})
+}
+
+// offLoopWait is how long a call moved off the input loop is waited for in place. A fast answer
+// (a local runner) is applied at once, exactly as before; a slow one is applied when it arrives.
+var offLoopWait = 150 * time.Millisecond
+
+// offLoop runs call on its own goroutine, and applies the function it returns on the input loop:
+// in place when it answers within offLoopWait, otherwise from the loop's select (see posted). call
+// must bound its own wait and must not touch the view; only the function it returns may.
+//
+// Without character mode there is no select to apply it from, and the line-mode loop reads nothing
+// while it waits anyway, so the answer is awaited in place.
+func (t *TUI) offLoop(call func() func()) {
+	res := make(chan func(), 1)
+	go func() { res <- call() }()
+	if !t.charMode {
+		(<-res)()
+		return
+	}
+	select {
+	case apply := <-res:
+		apply()
+	case <-time.After(offLoopWait):
+		go func() { t.postBox() <- <-res }()
+	}
+}
+
+// postBox is the channel offLoop hands late answers to the input loop through.
+func (t *TUI) postBox() chan func() {
+	t.postOnce.Do(func() { t.posted = make(chan func(), 8) })
+	return t.posted
 }
 
 // runConfig runs the setup wizard and applies what it wrote. It suspends the chat while the wizard

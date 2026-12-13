@@ -373,6 +373,7 @@ func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
 		}()
 	}
 	approvals := t.approvalChannel()
+	posted := t.postBox()
 	for {
 		var (
 			progress <-chan string
@@ -399,6 +400,8 @@ func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
 			t.endCurrent(ctx, out)
 		case <-tick:
 			t.advance()
+		case apply := <-posted:
+			apply()
 		}
 	}
 }

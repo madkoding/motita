@@ -194,6 +194,7 @@ func TestASignalRepaintsAtTheNewSize(t *testing.T) {
 	go func() {
 		defer painting.Done()
 		for range resized {
+			tu.refreshSize()
 			tu.drawFrame()
 		}
 	}()

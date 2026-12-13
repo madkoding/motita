@@ -190,15 +190,87 @@ func TestSetModelRefreshesTheCachedConfig(t *testing.T) {
 	}
 }
 
-// A zero Snapshot - no conversation has started - is re-read rather than trusted as a cache hit,
-// because a cached zero and an uncached zero are indistinguishable in a struct.
-func TestAZeroSummaryIsNotTreatedAsACacheHit(t *testing.T) {
+// A zero Snapshot - no conversation has started - is an answer like any other. Re-reading it was a
+// request per frame while a fresh session was open (T2).
+func TestAZeroSummaryIsCachedLikeAnyOther(t *testing.T) {
 	c, _, hits := clientFor(t, &fakeService{summary: session.Snapshot{}})
+	for i := 0; i < 10; i++ {
+		_ = c.ConversationSummary()
+	}
+	if got := requestsTo(t, hits); got != 1 {
+		t.Errorf("%d requests for 10 calls with no figures, want 1", got)
+	}
+}
+
+// A gateway that cannot be read is not asked again on every frame: the fallback is cached too, and
+// dropped when a turn ends so the next frame asks once more (T2).
+func TestAFailedReadIsCachedUntilTheTurnEnds(t *testing.T) {
+	var hits int
+	var mu sync.Mutex
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		http.Error(w, `{"error":"down"}`, http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(down.Close)
+	c := NewClient(down.URL, testToken)
+	for i := 0; i < 10; i++ {
+		_ = c.Config()
+		_ = c.ConversationSummary()
+	}
+	if hits != 2 {
+		t.Fatalf("%d requests for 20 calls to a gateway that is down, want 2", hits)
+	}
+
+	_, err := c.RunTask(context.Background(), "x", nil)
+	if err == nil {
+		t.Fatal("a run against a gateway that is down must fail")
+	}
+	mu.Lock()
+	before := hits
+	mu.Unlock()
+	_ = c.Config()
 	_ = c.ConversationSummary()
-	_ = c.ConversationSummary()
-	// Two calls, two reads: the second is NOT served from a cache holding a zero.
-	if got := requestsTo(t, hits); got != 2 {
-		t.Errorf("%d requests for 2 calls with no figures, want 2", got)
+	mu.Lock()
+	defer mu.Unlock()
+	if hits-before != 2 {
+		t.Errorf("%d requests after the turn ended, want 2: the failed reads were not dropped", hits-before)
+	}
+}
+
+// A gateway that accepts the connection and never answers must not hang the repaint path or the
+// one-shot calls (T2).
+func TestAGatewayThatDoesNotAnswerDoesNotHangTheClient(t *testing.T) {
+	release := make(chan struct{})
+	hung := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		<-release
+	}))
+	t.Cleanup(hung.Close)
+	t.Cleanup(func() { close(release) })
+
+	prevRepaint, prevOneShot := repaintReadTimeout, oneShotTimeout
+	repaintReadTimeout, oneShotTimeout = 50*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { repaintReadTimeout, oneShotTimeout = prevRepaint, prevOneShot })
+
+	c := NewClient(hung.URL, testToken)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = c.Config()
+		_ = c.ConversationSummary()
+		_ = c.ConversationReport()
+		_, _ = c.TakePendingQuestions()
+		_ = c.UILanguage()
+		_ = c.SetUILanguage("en")
+		c.SetReasoning("low")
+		c.SetLLM("", "m")
+		c.ResetConversation()
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a call to a gateway that never answers did not time out")
 	}
 }
 
