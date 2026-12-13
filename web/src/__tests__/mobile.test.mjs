@@ -344,15 +344,15 @@ test("the skill body is set at a reading size with bounded headings", () => {
   assert.match(modal, /line-clamp-2/);
 });
 
-test("the conversation is full width: its gutter is only as wide as the slim drawer tabs", () => {
+test("the conversation keeps a gutter a little wider than the slim drawer tabs, for their shadow", () => {
   assert.match(css, /\.term-tab \{[^}]*left: -26px;\s*width: 26px;/);
   assert.match(
     css,
-    /:is\(main, div\)\.chat-bg\.chat-bg \{\s*padding-right: 28px;/,
+    /:is\(main, div\)\.chat-bg\.chat-bg \{[^}]*padding-right: 36px;/,
   );
   assert.match(
     mediaBlocks(COARSE),
-    /:is\(main, div\)\.chat-bg\.chat-bg \{\s*padding-right: 32px;/,
+    /:is\(main, div\)\.chat-bg\.chat-bg \{\s*padding-right: 40px;/,
   );
 });
 

@@ -3874,11 +3874,13 @@ button.border-4 {
 /* `:is(main, div)` keeps the old `main.chat-bg.chat-bg` weight now that the conversation is a
  * div (a `main` cannot take role="log"); the waiting state is still a `main`. */
 :is(main, div).chat-bg.chat-bg {
-  padding-right: 28px;
+  /* The tab's width plus room for its shadow, so it never touches a card or the copy button
+   * (audit U4). */
+  padding-right: 36px;
 }
 @media (pointer: coarse) {
   :is(main, div).chat-bg.chat-bg {
-    padding-right: 32px;
+    padding-right: 40px;
   }
 }
 .msg.user,
