@@ -33,7 +33,7 @@ func TestSubtasksInheritTheParentsBrief(t *testing.T) {
 			fmt.Fprint(w, `{"choices":[{"message":{"content":"{\"plan\":[],\"subtasks\":[]}"}}]}`)
 		default:
 			fmt.Fprint(w, `{"choices":[{"message":{"content":"{\"reasoning\":\"r\",\"actions\":[{\"kind\":`+
-				`\"command\",\"command\":\"echo sub > sub.txt\"}],\"final_action\":{\"command\":\"\"}}"}}]}`)
+				`\"command\",\"command\":\"echo sub > sub.txt\"}],\"done\":true,\"final_action\":{\"command\":\"\"}}"}}]}`)
 		}
 	}))
 	defer srv.Close()
