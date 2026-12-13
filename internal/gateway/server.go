@@ -1022,22 +1022,47 @@ func (s *Server) routes() *http.ServeMux {
 }
 
 // page registers one page file at one exact pattern.
+//
+// How long a browser may keep it is webui.CachePolicy's call: the document and the service worker
+// are never kept (a client holding yesterday's copy after an upgrade runs code that no longer
+// exists), Vite's hashed bundles are kept for good (a new build has new names), and the rest is
+// kept but checked against its ETag. Text goes gzipped to a browser that takes it.
 func (s *Server) page(mux *http.ServeMux, pattern, name string) {
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		body, ctype, err := webui.Content(name)
+		f, err := webui.Serve(name)
 		if err != nil {
 			// The name comes from this file, never from the request, so an error here means the
 			// binary and the router disagree. A 404 is the honest answer to that.
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set(headerContentType, ctype)
-		// No caching. The page is part of the binary, so a client holding yesterday's copy
-		// after an upgrade is running code that no longer exists - and a stale page calling an
-		// API that moved is a failure nobody can explain.
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(body)
+		h := w.Header()
+		h.Set(headerContentType, f.Type)
+		h.Set("Cache-Control", f.Cache)
+		if f.Cache == webui.CacheNever {
+			writeBody(w, r, f)
+			return
+		}
+		h.Set("ETag", f.ETag)
+		if r.Header.Get("If-None-Match") == f.ETag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		writeBody(w, r, f)
 	})
+}
+
+// writeBody sends a page file, gzipped when it has a compressed copy and the browser takes one.
+func writeBody(w http.ResponseWriter, r *http.Request, f *webui.Served) {
+	body := f.Body
+	if f.Gzip != nil {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if webui.AcceptsGzip(r.Header.Get("Accept-Encoding")) {
+			w.Header().Set("Content-Encoding", "gzip")
+			body = f.Gzip
+		}
+	}
+	_, _ = w.Write(body)
 }
 
 // handleWebUISession exchanges the token for the browser's cookie.
