@@ -93,3 +93,36 @@ func TestTheASCIIFilterReachesTheInterface(t *testing.T) {
 		t.Error("the filter must not hide the terminal from the mouse code")
 	}
 }
+
+// TestSmoothMotionOnlyOnAModernTerminal: the braille spinner is handed to a terminal that reports
+// 256 colours, and kept from the Linux console and from a console on ASCII stand-ins, whose fonts
+// would draw every frame as a blank box.
+func TestSmoothMotionOnlyOnAModernTerminal(t *testing.T) {
+	os.Unsetenv("NO_COLOR")
+	os.Unsetenv("FORCE_COLOR")
+	os.Unsetenv("MOTITA_COLOR")
+	t.Setenv("COLORTERM", "")
+	for _, c := range []struct {
+		term, ascii string
+		want        bool
+	}{
+		{"xterm-256color", "", true},
+		{"linux", "", false},
+		{"xterm", "", false},
+		{"xterm-256color", "1", false},
+	} {
+		t.Setenv("TERM", c.term)
+		if c.ascii == "" {
+			os.Unsetenv("MOTITA_ASCII")
+		} else {
+			t.Setenv("MOTITA_ASCII", c.ascii)
+		}
+		tty := nullDevice(t)
+		ui := tui.New(nil)
+		ui.Out = tty
+		applyProfile(ui, tty)
+		if ui.SmoothMotion != c.want {
+			t.Errorf("TERM=%s MOTITA_ASCII=%q: SmoothMotion=%v, want %v", c.term, c.ascii, ui.SmoothMotion, c.want)
+		}
+	}
+}

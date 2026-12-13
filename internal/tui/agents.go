@@ -175,7 +175,7 @@ func (t *TUI) agentGlyph(a agent.AgentInfo) string {
 	case agent.AgentCancelled:
 		return t.muted(glyphCancelled)
 	default:
-		return t.color(colAccent, 0, spinner[t.spin%len(spinner)])
+		return t.color(colAccent, 0, t.spinFrame())
 	}
 }
 

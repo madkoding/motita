@@ -41,6 +41,19 @@ type turn struct {
 // spinInterval is how often the spinner moves while a turn runs.
 var spinInterval = 200 * time.Millisecond
 
+// smoothSpinInterval is the beat of the braille spinner. It has ten frames to the ASCII one's four,
+// so it moves faster for the turn to take about the same time; the repaint only rewrites the rows
+// that changed, so the quicker beat costs a few bytes.
+var smoothSpinInterval = 80 * time.Millisecond
+
+// spinEvery is how often this interface's spinner moves.
+func (t *TUI) spinEvery() time.Duration {
+	if t.SmoothMotion {
+		return smoothSpinInterval
+	}
+	return spinInterval
+}
+
 // startTurn hands a turn to whoever drives it.
 //
 // In character mode the input loop drives it, and this returns at once. Without character mode
@@ -61,7 +74,7 @@ func (t *TUI) startTurn(runCtx context.Context, tr *turn) {
 		tr.onDone(t.awaitRun(runCtx, tr.progress, tr.done, tr.onProgress))
 		return
 	}
-	tr.tick = time.NewTicker(spinInterval)
+	tr.tick = time.NewTicker(t.spinEvery())
 	t.current = tr
 }
 

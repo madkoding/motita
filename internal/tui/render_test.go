@@ -513,3 +513,55 @@ func TestTheMutedColourIsAValidSGRCode(t *testing.T) {
 		t.Errorf("the base palette = %q", got)
 	}
 }
+
+// TestSmoothMotionUsesTheBrailleSpinner: a capable terminal gets the ten braille frames at a
+// quicker beat, and every other one keeps the ASCII bar at the old pace.
+func TestSmoothMotionUsesTheBrailleSpinner(t *testing.T) {
+	tui := newFakeTUI("", &fakeRunner{})
+	tui.busy = true
+	tui.spin = 11
+	tui.SmoothMotion = true
+	if got := tui.boxTop(80); !strings.Contains(got, smoothSpinner[1]) {
+		t.Errorf("smooth motion must draw the braille frame, got %q", stripANSI(got))
+	}
+	if tui.spinEvery() != smoothSpinInterval {
+		t.Errorf("smooth motion must tick at %v, got %v", smoothSpinInterval, tui.spinEvery())
+	}
+	tui.SmoothMotion = false
+	if got := tui.boxTop(80); !strings.Contains(got, spinner[3]) {
+		t.Errorf("without smooth motion the ASCII frame stays, got %q", stripANSI(got))
+	}
+	if tui.spinEvery() != spinInterval {
+		t.Errorf("without smooth motion the beat stays %v, got %v", spinInterval, tui.spinEvery())
+	}
+}
+
+// TestOneBrandMarkAndACalmRunningAnswer: the top bar and the answer's header draw the same mark
+// (accent star, bold name), nothing is painted magenta any more, and an answer that is still
+// streaming keeps the base colour: only its spinner says it is moving.
+func TestOneBrandMarkAndACalmRunningAnswer(t *testing.T) {
+	tu, _ := newKeyTUI("")
+	tu.Width, tu.Height = 100, 24
+	tu.NoColor = false
+	tu.busy = true
+	tu.messages = append(tu.messages, Message{Author: AuthorAgent, Text: "still writing", Pending: true})
+	lines, _ := tu.layout(tu.Width, tu.Height)
+	frame := strings.Join(lines, "\n")
+	mark := tu.brandMark()
+	if strings.Count(frame, mark) < 2 {
+		t.Errorf("the top bar and the answer must carry the same brand mark %q", mark)
+	}
+	if strings.Contains(frame, "\x1b[35m") {
+		t.Error("the frame must not use the old magenta brand colour")
+	}
+	if strings.Contains(frame, "\x1b[33mstill writing") {
+		t.Error("a streaming answer must not be painted in the warning colour")
+	}
+	if !strings.Contains(frame, "\x1b[37mstill writing") {
+		t.Error("a streaming answer keeps the base colour")
+	}
+	tu.NoColor = true
+	if got := tu.brandMark(); got != glyphAgent+" motita" {
+		t.Errorf("without colour the mark is plain text, got %q", got)
+	}
+}
