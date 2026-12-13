@@ -497,3 +497,22 @@ func clipVisible(s string, cols int) string {
 	}
 	return b.String()
 }
+
+// clipStyled is clipLine for text that may carry colour: it measures only what is visible,
+// keeps escapes whole and closes any colour before the ellipsis, so a clipped row neither cuts
+// early (escape bytes are not columns) nor bleeds its colour into what is drawn after it.
+func clipStyled(s string, width int) string {
+	if strings.IndexByte(s, 0x1b) < 0 {
+		return clipLine(s, width)
+	}
+	if width <= 0 {
+		return ""
+	}
+	if visibleLen(s) <= width {
+		return s
+	}
+	if width == 1 {
+		return "…"
+	}
+	return clipVisible(s, width-1) + "…"
+}

@@ -719,7 +719,7 @@ func (t *TUI) cell(s string, available int) string {
 	// its width: the frame would gain a line, the layout would no longer fit the window, and
 	// the interface would scroll under itself.
 	room := available - leftMargin
-	s = clipLine(s, room)
+	s = clipStyled(s, room)
 	pad := room - visibleLen(s)
 	if pad < 0 {
 		pad = 0

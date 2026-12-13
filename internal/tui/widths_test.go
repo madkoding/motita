@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -53,5 +54,59 @@ func TestWideTableIsSortedAndDisjoint(t *testing.T) {
 		if i > 0 && r[0] <= wideTable[i-1][1] {
 			t.Fatalf("range %d (%#x) overlaps the previous one (..%#x)", i, r[0], wideTable[i-1][1])
 		}
+	}
+}
+
+var sgrPattern = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// sgrClosed reports whether the last colour switch in s is a reset, so nothing drawn after the
+// row inherits its colour.
+func sgrClosed(s string) bool {
+	all := sgrPattern.FindAllString(s, -1)
+	return len(all) == 0 || all[len(all)-1] == "\x1b[0m"
+}
+
+// TestColouredRowsAreClippedByWhatIsVisible (T12): the conversation cell, the approval window
+// and the question window clip text that carries colour. Clipping it as plain text counted the
+// escape bytes as columns, cut early, and could leave the colour switched on past the row.
+func TestColouredRowsAreClippedByWhatIsVisible(t *testing.T) {
+	tu, _ := newKeyTUI("")
+	tu.NoColor = false
+	long := strings.Repeat("x", 200)
+	const width = 40
+	for name, row := range map[string]string{
+		"cell":    tu.cell(tu.muted(long), width+leftMargin)[leftMargin:],
+		"confirm": tu.confirmLine(tu.muted(long), width)[leftMargin:],
+		"ask":     tu.askLine(tu.muted(long), width)[leftMargin:],
+	} {
+		if got := visibleLen(row); got != width {
+			t.Errorf("%s: %d visible columns, want %d: %q", name, got, width, row)
+		}
+		if !strings.HasSuffix(stripANSI(row), "\u2026") {
+			t.Errorf("%s: the cut is not marked with an ellipsis: %q", name, row)
+		}
+		if !sgrClosed(row) {
+			t.Errorf("%s: the row leaves a colour switched on: %q", name, row)
+		}
+	}
+}
+
+// TestClipStyledEdges: the widths at which nothing, or only the ellipsis, fits; and a line that
+// already fits is returned untouched, escapes included.
+func TestClipStyledEdges(t *testing.T) {
+	red := "\x1b[31mabcdef\x1b[0m"
+	for _, c := range []struct {
+		width int
+		want  string
+	}{
+		{0, ""}, {-1, ""}, {1, "\u2026"}, {6, red}, {9, red},
+		{4, "\x1b[31mabc\x1b[0m\u2026"},
+	} {
+		if got := clipStyled(red, c.width); got != c.want {
+			t.Errorf("clipStyled(%q, %d) = %q, want %q", red, c.width, got, c.want)
+		}
+	}
+	if got := clipStyled("ab   cdef", 6); got != "ab\u2026" {
+		t.Errorf("plain text keeps clipLine's behaviour, got %q", got)
 	}
 }
