@@ -420,6 +420,9 @@ function MessageItem({ m, auto }: { m: Message; auto?: boolean }) {
       class={`msg ${m.role}${choose(m.kind, " " + m.kind, "")}${empty}`}
       data-who={choose(answer, t("Agent"), undefined)}
       data-msg-id={m.id}
+      // The answer being written changes many times a second inside a live log: busy, a screen
+      // reader waits for the final answer instead of reading every draft again.
+      aria-busy={choose(m.draft, "true", undefined)}
     >
       <MessageBody m={m} auto={auto} />
       {m.changes && <ChangesCard changes={m.changes} />}

@@ -1070,6 +1070,15 @@ test("an answer can be read aloud, or stopped while it is the one being read", a
   const { root } = ctl;
   const btns = () => [...root.querySelectorAll(".speak-msg-btn")];
   assert.equal(btns().length, 2, "not on a draft");
+  // The draft is busy, so a screen reader waits for the final answer; the others are not.
+  assert.equal(
+    root.querySelector('[data-msg-id="3"]').getAttribute("aria-busy"),
+    "true",
+  );
+  assert.equal(
+    root.querySelector('[data-msg-id="2"]').getAttribute("aria-busy"),
+    null,
+  );
   const [first] = btns();
   assert.equal(first.getAttribute("aria-label"), "Read aloud");
   assert.equal(first.getAttribute("aria-pressed"), "false");
