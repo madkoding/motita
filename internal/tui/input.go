@@ -636,7 +636,7 @@ const (
 // setPaste asks the terminal to mark pastes, or to stop. Only the live reader understands the
 // marks, so the caller turns it on only while the terminal is in character mode.
 func (t *TUI) setPaste(on bool) {
-	if t.NoColor || !isTerminalOut(t.Out) {
+	if !takesModes(t.Out) {
 		return
 	}
 	s := pasteOff
