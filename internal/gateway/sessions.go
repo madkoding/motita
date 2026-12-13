@@ -18,6 +18,7 @@ import (
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/gitx"
 	"github.com/madkoding/motita/internal/intent"
+	"github.com/madkoding/motita/internal/policy"
 )
 
 // deleteStopTimeout is how long a deletion waits for a cancelled run to finish
@@ -165,6 +166,11 @@ type conversation struct {
 	// give the same answer again; the pill in the interface says it is on and takes it back.
 	// Guarded by stateMu.
 	autoApprove bool
+	// approvedLines are the exact lines the person approved once in this session under a rule
+	// whose yes may answer the same line again (policy.Repeatable): `go test ./...` on a platform
+	// without Landlock is asked the first time, not at every turn. Kept in memory only, so a
+	// restart asks again. Guarded by stateMu.
+	approvedLines map[string]bool
 
 	// merged marks a session whose work has already been integrated back into
 	// the project. A merged session is read-only: it still appears in the list,
@@ -204,6 +210,32 @@ func (c *conversation) autoApproving() bool {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	return c.autoApprove
+}
+
+// rememberLines keeps the lines of an approved question that may be answered again by that yes.
+func (c *conversation) rememberLines(items []agent.BatchItem) {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	for _, it := range items {
+		if policy.Repeatable(it.Rule) {
+			if c.approvedLines == nil {
+				c.approvedLines = map[string]bool{}
+			}
+			c.approvedLines[it.Command] = true
+		}
+	}
+}
+
+// linesApproved says every line of a question was approved, as written, earlier in this session.
+func (c *conversation) linesApproved(items []agent.BatchItem) bool {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	for _, it := range items {
+		if !policy.Repeatable(it.Rule) || !c.approvedLines[it.Command] {
+			return false
+		}
+	}
+	return len(items) > 0
 }
 
 // pendingApproval is one question waiting for a human answer.

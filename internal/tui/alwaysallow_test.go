@@ -155,3 +155,35 @@ func TestAlwaysIsNeverKeptForAChangedGateOrBudget(t *testing.T) {
 		}
 	}
 }
+
+// TestAYesToALocalLineIsNotAskedAgainThisSession: `go test ./...` said yes to once, where nothing
+// confines it, runs again in the same session without a window and the transcript says so. A push
+// said yes to, a different line, a budget question and a refused line are asked again.
+func TestAYesToALocalLineIsNotAskedAgainThisSession(t *testing.T) {
+	withApprovalsFile(t)
+	tui, _, _ := confirmTUI(t, "y\ny\nn\n", "go test")
+	test := agent.ApprovalRequest{Command: "go test ./...", Rule: "unconfined-run"}
+	if !askAndAnswer(t, tui, test) {
+		t.Fatal("y is a yes")
+	}
+	if !askAndAnswer(t, tui, agent.ApprovalRequest{Command: "git push", Rule: "external-effect"}) {
+		t.Fatal("y is a yes")
+	}
+	if !askAndAnswer(t, tui, test) {
+		t.Fatal("the same line runs without a window")
+	}
+	if !strings.Contains(transcript(tui), "approved earlier in this session, ran without asking] go test ./...") {
+		t.Fatalf("the transcript must say it ran without asking:\n%s", transcript(tui))
+	}
+	// The push is asked again, and this time refused.
+	if askAndAnswer(t, tui, agent.ApprovalRequest{Command: "git push", Rule: "external-effect"}) {
+		t.Fatal("a push is asked every time")
+	}
+	if tui.linesApproved(agent.ApprovalRequest{Command: "go test ./...", Rule: agent.BudgetRule}) {
+		t.Error("a budget question is never answered by the memory")
+	}
+	tui.rememberLines(agent.ApprovalRequest{Command: "x", Rule: agent.GateRule})
+	if tui.approvedLines["x"] {
+		t.Error("a gate question is never remembered")
+	}
+}

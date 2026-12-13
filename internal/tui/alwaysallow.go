@@ -6,6 +6,7 @@ import (
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/approvals"
 	"github.com/madkoding/motita/internal/config"
+	"github.com/madkoding/motita/internal/policy"
 )
 
 // approvalsPath is where the terminal keeps the shapes of command the person said to always
@@ -71,6 +72,36 @@ func (t *TUI) rememberApproval(req agent.ApprovalRequest) bool {
 		}
 	}
 	return kept
+}
+
+// rememberLines keeps the exact lines of an approved question whose yes may answer them again in
+// this session (policy.Repeatable): a build where nothing confines it is asked once, not at every
+// turn. The run loop is the only reader and writer, so it needs no lock; it is not written to disk.
+func (t *TUI) rememberLines(req agent.ApprovalRequest) {
+	if notACommand(req) {
+		return
+	}
+	for _, it := range req.Items() {
+		if policy.Repeatable(it.Rule) {
+			if t.approvedLines == nil {
+				t.approvedLines = map[string]bool{}
+			}
+			t.approvedLines[it.Command] = true
+		}
+	}
+}
+
+// linesApproved says every line of a question was said yes to, as written, earlier in this session.
+func (t *TUI) linesApproved(req agent.ApprovalRequest) bool {
+	if notACommand(req) {
+		return false
+	}
+	for _, it := range req.Items() {
+		if !policy.Repeatable(it.Rule) || !t.approvedLines[it.Command] {
+			return false
+		}
+	}
+	return true
 }
 
 // notACommand says whether a question is not about running a command: spending another step
