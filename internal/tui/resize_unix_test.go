@@ -426,14 +426,17 @@ func TestRunSttyCommandReadsTheTerminal(t *testing.T) {
 	if err != nil {
 		t.Skipf("could not allocate a pty with script: %v", err)
 	}
+	// Older `script` versions echo more around the answer, current util-linux prints only
+	// "24 70": the last two fields are the `stty size` answer either way. Requiring exactly
+	// four fields made this test skip on every modern system.
 	fields := strings.Fields(string(out))
-	if len(fields) != 4 {
-		t.Skipf("script did not report a size: %q", out)
+	if len(fields) < 2 {
+		t.Fatalf("script did not report a size: %q", out)
 	}
-	// The last two fields are the `stty size` answer, and they must parse as the pair
-	// the probe expects: rows first.
-	rows, rowsErr := strconv.Atoi(fields[2])
-	cols, colsErr := strconv.Atoi(fields[3])
+	fields = fields[len(fields)-2:]
+	// They must parse as the pair the probe expects: rows first.
+	rows, rowsErr := strconv.Atoi(fields[0])
+	cols, colsErr := strconv.Atoi(fields[1])
 	if rowsErr != nil || colsErr != nil {
 		t.Fatalf("stty answered %q, which does not parse", out)
 	}
@@ -443,10 +446,12 @@ func TestRunSttyCommandReadsTheTerminal(t *testing.T) {
 
 	// And the parse the probe applies to that answer, on the exact string the real
 	// command produced.
-	answer := fields[2] + " " + fields[3] + "\n"
-	prevRun := runStty
-	runStty = func(*os.File) (string, error) { return answer, nil }
-	defer func() { runStty = prevRun }()
+	// `go test` has no controlling terminal, so /dev/tty and its character-device check are
+	// stubbed too: without that the probe refused before it ever read the answer.
+	answer := fields[0] + " " + fields[1] + "\n"
+	restoreRun, restoreTTY := stubStty(t, answer, true)
+	defer restoreTTY()
+	defer restoreRun()
 
 	w, h, ok := askTerminalSize()
 	if !ok {
