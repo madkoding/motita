@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/madkoding/motita/internal/gitx"
 	"github.com/madkoding/motita/internal/llm"
 )
 
@@ -70,6 +71,22 @@ func (r *taskRun) auditDue() bool {
 	return len(r.analysis.SuccessCrit) >= r.a.auditMin() && r.ctx.Err() == nil
 }
 
+// gitDiffStat is gitx.DiffStat, as a variable so a test can make it fail.
+var gitDiffStat = gitx.DiffStat
+
+// evidence is what the run shows for itself, for the criteria audit and the synthesis: see
+// workLog.evidence. What changed since the task began is read from the baseline snapshot when the
+// run took one; without it the writes the run made are the record.
+func (r *taskRun) evidence(extra string) string {
+	diff := ""
+	if r.before != nil {
+		if out, err := gitDiffStat(r.ctx, r.before.dir, r.before.snap); err == nil {
+			diff = out
+		}
+	}
+	return r.workLog.evidence(r.mem.checkRecords(), diff, extra)
+}
+
 // auditClaim reads a claim of "done" against the success criteria and reports whether it was sent
 // back. It is spent at most maxAuditChallenges times per run, and not again once it passed.
 func (r *taskRun) auditClaim(action Action) bool {
@@ -85,7 +102,7 @@ func (r *taskRun) auditClaim(action Action) bool {
 	}
 	// A check that could not run is put in front of the audit by name: a criterion about tests or a
 	// build is not met by a run whose check never ran.
-	vars["output"] = r.workLog.text(notes + unvalidatedBlock(r.mem.blockedChecks()))
+	vars["output"] = r.evidence(notes + unvalidatedBlock(r.mem.blockedChecks()))
 
 	a.report("checking the result against what was asked...")
 	text, err := a.ask(r.ctx, a.cfg.Prompts.Audit, vars, "audit")

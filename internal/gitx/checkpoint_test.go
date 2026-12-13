@@ -191,3 +191,20 @@ func TestDropRefRemovesTheReference(t *testing.T) {
 	}
 	DropRef(context.Background(), dir, testRef) // already gone: no panic, no error
 }
+
+func TestDiffStatComparesTheTreeWithASnapshot(t *testing.T) {
+	dir := newRepo(t)
+	ctx := context.Background()
+	_, snap, err := Snapshot(ctx, dir, testRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "f.txt"), "changed\nmore\n")
+	got, err := DiffStat(ctx, dir, snap)
+	if err != nil || !strings.Contains(got, "f.txt") || !strings.Contains(got, "1 file changed") {
+		t.Errorf("DiffStat = %q, %v", got, err)
+	}
+	if _, err := DiffStat(ctx, dir, "0000000000000000000000000000000000000000"); err == nil {
+		t.Error("an unknown commit must fail")
+	}
+}

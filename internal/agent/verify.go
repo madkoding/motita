@@ -505,6 +505,23 @@ func (m *workMemory) openFailures() []verifRecord {
 	return out
 }
 
+// checkRecords are the last runs of the checks, oldest first, one record per command and round.
+func (m *workMemory) checkRecords() []verifRecord {
+	var out []verifRecord
+	seen := map[string]bool{}
+	for _, r := range m.verif {
+		k := fmt.Sprintf("%d\x00%s", r.round, r.command)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].round < out[j].round || (out[i].round == out[j].round && out[i].command < out[j].command)
+	})
+	return out
+}
+
 // failedInRound are the checks that failed in this very round, for the note the model reads next.
 func (m *workMemory) failedInRound(round int) []verifRecord {
 	var out []verifRecord

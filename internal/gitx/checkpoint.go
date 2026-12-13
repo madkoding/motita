@@ -108,3 +108,9 @@ func ownsRepo(ctx context.Context, dir string) bool {
 func DropRef(ctx context.Context, dir, ref string) {
 	_, _ = execute(ctx, dir, "update-ref", "-d", ref)
 }
+
+// DiffStat is `git diff --stat` of the working tree against a commit, such as a Snapshot: what the
+// tracked files gained and lost since then. Files that are still untracked are not in it.
+func DiffStat(ctx context.Context, dir, commit string) (string, error) {
+	return execute(ctx, dir, "diff", "--stat", "--no-color", commit, "--")
+}
