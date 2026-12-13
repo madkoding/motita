@@ -73,6 +73,9 @@ type Schedule struct {
 	Kind string `json:"kind"`
 	// SessionID is the conversation the turn lands in.
 	SessionID string `json:"session_id"`
+	// RunSessionID is the conversation of the task's own that a gateway made for its firings (a
+	// thread of SessionID's project), empty until the first firing made one.
+	RunSessionID string `json:"run_session_id,omitempty"`
 	// Every is the cadence.
 	Every Duration `json:"every"`
 	// Enabled is the pause switch. A disabled task is never due.

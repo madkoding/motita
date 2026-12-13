@@ -26,17 +26,20 @@ import (
 // same fields - but the decision stays explicit so that adding a field to the record does
 // not publish it.
 type scheduleView struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Task        string `json:"task"`
-	Kind        string `json:"kind"`
-	SessionID   string `json:"session_id"`
-	Every       string `json:"every"`
-	Enabled     bool   `json:"enabled"`
-	Created     string `json:"created"`
-	LastRun     string `json:"last_run,omitempty"`
-	LastOutcome string `json:"last_outcome,omitempty"`
-	RunCount    int    `json:"run_count"`
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Task      string `json:"task"`
+	Kind      string `json:"kind"`
+	SessionID string `json:"session_id"`
+	// RunSessionID is where the firings run, when that is a conversation of the task's own (see
+	// firingConversation); empty while they run in SessionID.
+	RunSessionID string `json:"run_session_id,omitempty"`
+	Every        string `json:"every"`
+	Enabled      bool   `json:"enabled"`
+	Created      string `json:"created"`
+	LastRun      string `json:"last_run,omitempty"`
+	LastOutcome  string `json:"last_outcome,omitempty"`
+	RunCount     int    `json:"run_count"`
 	// NextRun is computed HERE so a front end can say "next at 14:00" without a second
 	// implementation of the cadence arithmetic, which is how two answers to the same
 	// question start disagreeing.
@@ -46,17 +49,18 @@ type scheduleView struct {
 // viewOfSchedule reduces one record to what may leave the process.
 func viewOfSchedule(s schedule.Schedule, now time.Time) scheduleView {
 	v := scheduleView{
-		ID:          s.ID,
-		Title:       s.Title,
-		Task:        s.Task,
-		Kind:        s.Kind,
-		SessionID:   s.SessionID,
-		Every:       time.Duration(s.Every).String(),
-		Enabled:     s.Enabled,
-		Created:     s.Created.Format(time.RFC3339),
-		LastOutcome: s.LastOutcome,
-		RunCount:    s.RunCount,
-		NextRun:     s.Next(now).Format(time.RFC3339),
+		ID:           s.ID,
+		Title:        s.Title,
+		Task:         s.Task,
+		Kind:         s.Kind,
+		SessionID:    s.SessionID,
+		RunSessionID: s.RunSessionID,
+		Every:        time.Duration(s.Every).String(),
+		Enabled:      s.Enabled,
+		Created:      s.Created.Format(time.RFC3339),
+		LastOutcome:  s.LastOutcome,
+		RunCount:     s.RunCount,
+		NextRun:      s.Next(now).Format(time.RFC3339),
 	}
 	if !s.LastRun.IsZero() {
 		v.LastRun = s.LastRun.Format(time.RFC3339)
@@ -274,6 +278,10 @@ func (s *Server) applyScheduleTiming(w http.ResponseWriter, rec *schedule.Schedu
 			writeError(w, http.StatusNotFound, fmt.Sprintf("there is no session %q to fire into", body.SessionID))
 			return false
 		}
+		if body.SessionID != rec.SessionID {
+			// The thread the firings ran in belongs to the old session's project.
+			rec.RunSessionID = ""
+		}
 		rec.SessionID = body.SessionID
 	}
 	if body.Enabled != nil {
@@ -441,7 +449,7 @@ func (s *Server) startScheduler() {
 }
 
 // schedulerFirer is what a scheduled firing MEANS on a gateway: one agent turn in the task's
-// own conversation, joined to its end so the record can carry the outcome.
+// conversation (see firingConversation), joined to its end so the record can carry the outcome.
 //
 // It is a method rather than a closure inside startScheduler so a test can drive one pass with
 // schedule.Watcher.FireDue and no ticker at all - the arithmetic of WHAT is due belongs to the
@@ -451,7 +459,7 @@ func (s *Server) schedulerFirer() schedule.Firer {
 		if isAutopilotID(sc.ID) {
 			return s.runAutopilot(ctx, sc.ID)
 		}
-		c := s.conversationOf(sc.SessionID)
+		c := s.firingConversation(sc)
 		if c == nil {
 			// Recorded rather than repaired: creating a conversation for a task whose
 			// session was deleted would put a run in a place the user never opened. The
@@ -460,12 +468,67 @@ func (s *Server) schedulerFirer() schedule.Firer {
 		}
 		rn, ok := s.startDetachedRun(c, sc.Task, sc.Kind, "", s.unattendedApprover(sc.ID))
 		if !ok {
-			return "", fmt.Errorf("%s (session %q)", c.refusalOfRun(), sc.SessionID)
+			return "", fmt.Errorf("%s (session %q)", c.refusalOfRun(), c.id)
 		}
 		<-rn.done
 		return describeRun(rn)
 	}
 }
+
+// firingConversation is the conversation a firing of sc runs in, nil when the task's session is
+// gone.
+//
+// Every firing used to land in the task's session: an hourly task piled its turns into the
+// conversation the person works in, found it busy whenever they were typing, and filled its
+// context with reports nobody asked it to keep. A task of a project's session now runs in a thread
+// of its own, opened on its first firing like any thread (a session of the project, in a worktree
+// of its own where there is a repository) and found again by the id kept on the record, so its
+// firings stay together under the task's title, one after another, out of the person's way. A
+// thread that was integrated is done with, so the next firing opens another. A session that is
+// no project's has no threads, and a gateway that cannot make sessions has only the one: their
+// firings still run in the task's session.
+func (s *Server) firingConversation(sc schedule.Schedule) *conversation {
+	if c := s.conversationOf(sc.RunSessionID); c != nil && !c.isMerged() {
+		return c
+	}
+	home := s.conversationOf(sc.SessionID)
+	if home == nil {
+		return nil
+	}
+	if th := s.scheduleThread(home, sc); th != nil {
+		return th
+	}
+	return home
+}
+
+// scheduleThread opens the thread a task's firings run in, as a thread of home's project, and
+// keeps its id on the task's record. It answers nil when home is no project's or no session can be
+// made.
+func (s *Server) scheduleThread(home *conversation, sc schedule.Schedule) *conversation {
+	home.stateMu.Lock()
+	pid := home.projectID
+	home.stateMu.Unlock()
+	project := s.projectOf(pid)
+	if project == nil {
+		return nil
+	}
+	th, err := s.createSession()
+	if err != nil {
+		return nil
+	}
+	th.setTitle(ScheduledThreadPrefix + sc.Title)
+	s.placeAndSave(th, pid, project, nil, s.joinThread(th, pid, home.id, true))
+	// A task deleted meanwhile has nothing to keep it on; a store that failed costs the next firing
+	// a new thread, which is logged.
+	if _, err := s.schedules.Update(sc.ID, func(rec *schedule.Schedule) { rec.RunSessionID = th.id }); err != nil {
+		s.warn("could not keep the thread a scheduled task runs in", "id", sc.ID, "error", err.Error())
+	}
+	return th
+}
+
+// ScheduledThreadPrefix opens the title of the thread a scheduled task runs in, so it reads as
+// the task's and not as one the person opened.
+const ScheduledThreadPrefix = "Scheduled: "
 
 // firstLine keeps one line of a run's result for the record. A whole transcript in a
 // JSON field is a field nobody reads.
