@@ -630,8 +630,8 @@ test("the mode badge says what auto mode picked, and the menu sends the message 
   assert.ok(still);
   assert.equal(
     text(still),
-    "Task?",
-    "a guess the model did not make is marked unsure",
+    "Task · default",
+    "a guess the model did not make is marked unsure, in words",
   );
   assert.equal(still.dataset.unsure, "");
   assert.match(

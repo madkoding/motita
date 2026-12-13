@@ -339,6 +339,7 @@ const first: Record<string, string> = {
   "Skill library": "Biblioteca de skills",
   "Starting upgrade…": "Iniciando la actualización…",
   Task: "Tarea",
+  "{mode} · default": "{mode} · por defecto",
   "Task mode: make changes and prove them with your check":
     "Modo tarea: hace cambios y los prueba con tu verificación",
   "Task started": "Tarea iniciada",

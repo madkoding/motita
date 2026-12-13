@@ -501,7 +501,7 @@ export function RunPlanBar({ head }: { head: Message }) {
 // ModeBadge says which mode auto mode picked for a turn, and why when the turn says. When the
 // message can be sent again (no run is working) the badge is the switch itself: one tap runs it
 // in the other mode, the same as the input's menu. A bare default (no rule and no model placed the
-// message) is marked with a "?", since that guess is the one most worth a look.
+// message) is marked "· default", since that guess is the one most worth a look.
 export function ModeBadge({
   mode,
   why = "",
@@ -512,8 +512,9 @@ export function ModeBadge({
   onSwitch?: () => void;
 }) {
   const unsure = unsureWhy(why);
-  const label =
-    choose(mode === "plan", t("Plan"), t("Task")) + choose(unsure, "?", "");
+  const base = choose(mode === "plan", t("Plan"), t("Task"));
+  // Spelled out (audit U7): a bare "?" meant nothing on a phone, where the title never shows.
+  const label = choose(unsure, tf("{mode} · default", { mode: base }), base);
   const picked = choose(
     why !== "",
     tf("Auto mode picked it: {why}", {
