@@ -51,7 +51,7 @@ this machine and this code.
 - Tools: shell runs one command line in the working directory; write_file and edit_file change
   files exactly as given (prefer them to heredocs or sed); recall and remember reach the person's
   memory, the procedures and this project's lessons.
-- Several independent calls can go in one turn; they run in order.
+- Several independent calls can go in one turn; they run as one round, reads side by side.
 - Stay in the working directory. A command the policy asks about waits for the person's approval;
   a refused or declined command is final: choose another way, do not repeat it.
 - Never fake a check (no stand-in executables, no edited test scripts) and never say a check
@@ -216,8 +216,8 @@ func (r *directRun) step() bool {
 	r.msgs = append(r.msgs, llm.Message{Role: "assistant", Content: reply.Content, ToolCalls: reply.Calls})
 	if reply.WantsTools() {
 		r.used, r.workedSinceCheck = true, true
-		for _, tc := range reply.Calls {
-			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: r.a.directRun(r.ctx, tc), ToolCallID: tc.ID})
+		for i, out := range r.a.directRunAll(r.ctx, reply.Calls) {
+			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: out, ToolCallID: reply.Calls[i].ID})
 		}
 		r.shrinkOutputs()
 		return false
@@ -332,13 +332,29 @@ func (a *Agent) directReply(ctx context.Context, msgs []llm.Message) (llm.Reply,
 
 // directRun runs one tool call as a round of one action and returns what it printed.
 func (a *Agent) directRun(ctx context.Context, tc llm.ToolCall) string {
-	c, err := directCommand(tc)
-	if err != nil {
-		return "Error: " + err.Error()
+	return a.directRunAll(ctx, []llm.ToolCall{tc})[0]
+}
+
+// directRunAll runs the tool calls of one reply as ONE round, so independent reads run side by
+// side and the commands that need approval are asked together, and returns each call's output in
+// the order of the calls. A call whose arguments cannot be read is answered without running.
+func (a *Agent) directRunAll(ctx context.Context, calls []llm.ToolCall) []string {
+	outs := make([]string, len(calls))
+	var actions []Command
+	var at []int
+	for i, tc := range calls {
+		c, err := directCommand(tc)
+		if err != nil {
+			outs[i] = "Error: " + err.Error()
+			continue
+		}
+		actions, at = append(actions, c), append(at, i)
 	}
-	out, runErr := a.runActions(ctx, []Command{c}, "")
-	if runErr != nil {
-		out += "\n" + runErr.Error()
+	if len(actions) == 0 {
+		return outs
 	}
-	return out
+	for j, out := range a.runEach(ctx, actions, "") {
+		outs[at[j]] = out
+	}
+	return outs
 }

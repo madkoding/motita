@@ -73,9 +73,11 @@ func (rr *roundRun) runReads(first int, batch []Command) {
 			"description", truncate(action.Description, 120), "parallel", len(batch))
 		a.clock.commands.Add(int64(r.took))
 		a.clock.commandRuns.Add(1)
+		before := rr.begin(first + i)
 		rr.record(action, r.output, r.truncated, r.exit, r.err)
 		if r.err != nil {
 			rr.lastErr = errRun(first+i, action.Command, r.err)
 		}
+		rr.end(first+i, before)
 	}
 }
