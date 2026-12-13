@@ -460,7 +460,7 @@ func TestSubmitFromTheModelsScreenRunsATask(t *testing.T) {
 	tu.screen = ScreenModels
 	tu.submit(context.Background(), "fix it")
 	if tu.screen != ScreenTask || runner.lastTask != "fix it" {
-		t.Errorf("screen=%s task=%q", tu.screen, runner.lastTask)
+		t.Errorf("screen=%d task=%q", tu.screen, runner.lastTask)
 	}
 }
 

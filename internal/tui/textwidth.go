@@ -433,24 +433,6 @@ func EscapeControls(s string) string {
 	return b.String()
 }
 
-// stripANSI removes every escape sequence, for no-colour mode.
-//
-// A line with no ESC byte is already stripped, so it is returned as-is instead of being copied
-// rune by rune through the state machine.
-func stripANSI(s string) string {
-	if strings.IndexByte(s, 0x1b) < 0 {
-		return s
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	scanEscapes(s, func(r rune, isEscape bool) {
-		if !isEscape {
-			b.WriteRune(r)
-		}
-	})
-	return b.String()
-}
-
 // guardRows is the last line of defence before a frame is written: no row may hold a tab or
 // reach past `cols` columns.
 //

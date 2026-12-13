@@ -586,7 +586,7 @@ func TestTheFrameHoldsItsShapeWhileScrolled(t *testing.T) {
 		if width >= 80 && !strings.Contains(body, "5 lines up") {
 			t.Errorf("width %d: the scrolled offset must be on the status bar:\n%s", width, body)
 		}
-		if !strings.Contains(body, tu.screen.String()) {
+		if mode, _ := tu.modeTitle(); !strings.Contains(body, mode) {
 			t.Errorf("width %d: the active mode must survive on the status bar:\n%s", width, body)
 		}
 		// The input box is above the footer, and the footer is last and says the view is lifted:

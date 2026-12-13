@@ -572,7 +572,7 @@ func TestTheInputIsClearedAfterAMessageIsSent(t *testing.T) {
 		t.Errorf("the draft must be empty after sending, got %q", tu.draft)
 	}
 	// And the drawn field must be empty too: the text moved to the thread, it is not shown twice.
-	field := stripANSI(strings.Join(tu.composerLines(), "\n"))
+	field := stripANSI(strings.Join(tu.composerLinesCapped(0), "\n"))
 	if strings.Contains(field, "a question") {
 		t.Errorf("the sent text is still drawn in the input:\n%s", field)
 	}

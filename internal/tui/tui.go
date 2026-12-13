@@ -70,25 +70,6 @@ const (
 	ScreenAuto
 )
 
-func (s Screen) String() string {
-	switch s {
-	case ScreenTask:
-		return "Task"
-	case ScreenPlan:
-		return "Plan"
-	case ScreenModels:
-		return "Models"
-	case ScreenConfig:
-		return "Config"
-	case ScreenAuto:
-		return "Auto"
-	default:
-		return "?"
-	}
-}
-
-var screenOrder = []Screen{ScreenTask, ScreenPlan, ScreenModels, ScreenConfig}
-
 // Message is one line in the conversation.
 type Message struct {
 	Author  Author
@@ -982,14 +963,6 @@ func (t *TUI) advance() {
 	t.draw.Unlock()
 	t.drawFrame()
 }
-
-// helpText is the help screen, generated from the command catalogue.
-//
-// It is built rather than written so the screen cannot drift from what the handler accepts:
-// the previous version was a second copy of the same list, and it had already gone out of
-// step — it advertised "/t task" while the handler and the popup knew "/task". A help screen
-// that documents a spelling nothing accepts is worse than no help at all.
-var helpText = buildHelp(i18n.EN)
 
 // helpSections names the catalogue's groups as the help screen titles them, in the order they are
 // shown. The group values themselves are shared with the browser interface, which colours by them,

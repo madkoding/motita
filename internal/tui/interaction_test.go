@@ -73,9 +73,6 @@ func TestAuthorAndScreenStrings(t *testing.T) {
 			t.Errorf("Author(%d).String() = %q, want %q", a, got, want)
 		}
 	}
-	if got := Screen(42).String(); got != "?" {
-		t.Errorf("Screen(42).String() = %q, want %q", got, "?")
-	}
 }
 
 // TestTabIsConsumedAndNeverBecomesInput: bufio only stops at a newline, so without

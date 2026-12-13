@@ -43,9 +43,6 @@ func TestAutoModeIsNamedInTheBoxAndTheHints(t *testing.T) {
 	if name, about := tui.modeTitle(); name != "Auto" || about == "" {
 		t.Errorf("modeTitle = %q, %q", name, about)
 	}
-	if ScreenAuto.String() != "Auto" {
-		t.Errorf("String() = %q", ScreenAuto.String())
-	}
 	nextModes := map[Screen]string{ScreenTask: "Plan mode", ScreenPlan: "Auto mode", ScreenAuto: "Task mode"}
 	for screen, next := range nextModes {
 		tui.screen = screen
