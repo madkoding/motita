@@ -50,6 +50,9 @@ export default defineConfig({
       injectManifest: {
         globPatterns: [
           "assets/index-*.{js,css}",
+          // The chunks the page preloads with the bundle (shared with the lazy dialogs).
+          // TestTheServiceWorkerPrecachesWhatThePageLoads fails when one is missing here.
+          "assets/{rolldown-runtime,preload-helper,jsxRuntime,defineProperty,errors}-*.js",
           "assets/i18n.es-*.js",
           "Sansation-*.woff2",
           "JetBrainsMonoNerdFont-{Regular,Bold}.woff2",

@@ -3,6 +3,7 @@ package webui
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -736,5 +737,32 @@ func TestTheServiceWorkerPrecachesOnlyTheShell(t *testing.T) {
 	const ceiling = 2 << 20
 	if total > ceiling {
 		t.Errorf("the precache is %d bytes, over the %d ceiling of the shell", total, ceiling)
+	}
+}
+
+// TestTheServiceWorkerPrecachesWhatThePageLoads: every script, preload and stylesheet the page
+// names is in the precache, or the installed app opens blank offline. Since the dialogs load on
+// first use (audit W7) the bundle shares a few chunks with them, named after their modules.
+func TestTheServiceWorkerPrecachesWhatThePageLoads(t *testing.T) {
+	sw, _, err := Content("/sw.js")
+	if err != nil {
+		t.Fatalf("the service worker is not served: %v", err)
+	}
+	cached := map[string]bool{}
+	for _, u := range precacheURLs(string(sw)) {
+		cached["/"+strings.TrimPrefix(u, "/")] = true
+	}
+	page, _, err := Content("/")
+	if err != nil {
+		t.Fatalf("the page is not served: %v", err)
+	}
+	named := regexp.MustCompile(`(?:src|href)="(/assets/[^"]+)"`).FindAllStringSubmatch(string(page), -1)
+	if len(named) == 0 {
+		t.Fatal("the page names no assets")
+	}
+	for _, m := range named {
+		if !cached[m[1]] {
+			t.Errorf("the page loads %s but the worker does not precache it", m[1])
+		}
 	}
 }
