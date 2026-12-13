@@ -537,6 +537,14 @@ func (t *TUI) chatLines(inner int) []string {
 		}
 		lines = append(lines, t.messageLines(m, inner)...)
 	}
+	// The notice is drawn under the conversation too: a resumed session, or an offer that
+	// arrived once the user had started, would otherwise never show it.
+	if t.Notice != "" {
+		lines = append(lines, t.cell("", inner))
+		for _, l := range wordWrap(t.tr(t.Notice), inner-leftMargin) {
+			lines = append(lines, t.cell(t.color(colSuccess, 0, l), inner))
+		}
+	}
 	return lines
 }
 

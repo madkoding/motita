@@ -140,8 +140,9 @@ type TUI struct {
 	// which drive the live editor through a pipe.
 	LiveInput bool
 
-	// Notice is shown at the top of the welcome screen until the first message: what just happened
-	// before the interface opened, such as a setup that was completed. Empty shows nothing.
+	// Notice is shown at the top of the welcome screen, or under the conversation when there is
+	// one, until the user's next message: what just happened before the interface opened, such as
+	// a setup that was completed. Empty shows nothing.
 	Notice string
 
 	// liveNotice is a line raised while the interface runs (a pull request's CI ended): shown in the
@@ -884,6 +885,10 @@ func (t *TUI) cycleReasoning() {
 func (t *TUI) addMessage(author Author, text string) {
 	t.draw.Lock()
 	t.messages = append(t.messages, Message{Author: author, Text: text})
+	if author == AuthorUser {
+		// The notice is news until the user's next message, which is when it has been read.
+		t.Notice = ""
+	}
 	t.draw.Unlock()
 	t.drawFrame()
 }

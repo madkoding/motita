@@ -461,18 +461,50 @@ func TestGitReposEmptyAndFailing(t *testing.T) {
 
 func TestGitNudge(t *testing.T) {
 	r := newGitRig(t, nil)
+	r.tu.Notice = "Setup complete."
 	r.tu.announceGit()
 	r.tu.announceGit()
-	if got := r.say(); strings.Count(got, "No git host is connected.") != 1 ||
-		!strings.Contains(got, "/git connects GitHub, GitLab or Bitbucket") {
-		t.Errorf("the nudge is said once:\n%s", got)
+	if got := r.tu.Notice; strings.Count(got, "No git host is connected.") != 1 ||
+		!strings.Contains(got, "/git connects GitHub, GitLab or Bitbucket") || !strings.HasPrefix(got, "Setup complete.\n") {
+		t.Errorf("the nudge is said once, after the notice already there:\n%s", got)
+	}
+	if len(r.tu.messages) != 0 {
+		t.Errorf("the nudge must not be a message, which would end the welcome screen: %v", r.say())
 	}
 
 	r = newGitRig(t, nil)
 	r.connect("gitlab", "good")
 	r.tu.announceGit()
-	if len(r.tu.messages) != 0 {
-		t.Errorf("a connected host silences the nudge: %v", r.say())
+	if r.tu.Notice != "" || len(r.tu.messages) != 0 {
+		t.Errorf("a connected host silences the nudge: %q %v", r.tu.Notice, r.say())
+	}
+}
+
+// TestTheGitNudgeKeepsTheWelcomeScreen: the nudge is one line of the first screen, and the guide
+// stays under it.
+func TestTheGitNudgeKeepsTheWelcomeScreen(t *testing.T) {
+	r := newGitRig(t, nil)
+	r.tu.announceGit()
+	screen := strings.Join(r.tu.chatLines(100), "\n")
+	for _, want := range []string{"No git host is connected.", "What should motita do?"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the first screen must show %q:\n%s", want, screen)
+		}
+	}
+}
+
+// TestTheNoticeIsShownWithAConversation: a notice raised over a conversation is drawn under it,
+// and the user's next message is what retires it.
+func TestTheNoticeIsShownWithAConversation(t *testing.T) {
+	tu, _ := newKeyTUI("", "an earlier answer")
+	tu.Notice = "motita 9.9 is available"
+	if body := strings.Join(tu.chatLines(100), "\n"); !strings.Contains(body, "motita 9.9 is available") ||
+		!strings.Contains(body, "an earlier answer") {
+		t.Errorf("the notice must be drawn with the conversation:\n%s", body)
+	}
+	tu.addMessage(AuthorUser, "next task")
+	if tu.Notice != "" || strings.Contains(strings.Join(tu.chatLines(100), "\n"), "9.9") {
+		t.Error("the user's next message retires the notice")
 	}
 }
 
@@ -483,12 +515,12 @@ func TestGitNudgeIsPartOfStartingTheInterface(t *testing.T) {
 	if code := r.tu.Run(context.Background()); code != ExitSuccess {
 		t.Fatalf("exit %d", code)
 	}
-	mustContain(t, r.say(), "No git host is connected.")
+	mustContain(t, r.tu.Notice, "No git host is connected.")
 
 	quiet := newGitRig(t, nil)
 	quiet.tu.In = strings.NewReader("/quit\n")
 	quiet.tu.Run(context.Background())
-	if strings.Contains(quiet.say(), "No git host") {
+	if strings.Contains(quiet.tu.Notice, "No git host") {
 		t.Error("a TUI built without the nudge stays quiet")
 	}
 }
