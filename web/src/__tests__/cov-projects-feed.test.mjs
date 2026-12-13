@@ -10,7 +10,7 @@ import { installDom, load, settle } from "./cov-settings-helpers.mjs";
 installDom("http://localhost/");
 
 const { useChangeFeed, FEED_FRESH_MS } = await load("useProjectFeed.ts");
-const { sessionFeed } = await load("poll.ts");
+const { sessionFeed, whenVisible } = await load("poll.ts");
 const { h, render } = await import("preact");
 
 // feedResponse is a stream whose frames the test pushes one by one.
@@ -223,4 +223,20 @@ test("a slow first connect and every reconnect read both lists", async (t) => {
   assert.equal(n, 2);
   assert.equal(reads, 4, "a reconnect reads both");
   await off();
+});
+
+// Audit W11: the settings polls skip their tick while the tab is hidden.
+test("whenVisible runs a tick only while the tab is on screen", () => {
+  let state = "hidden";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => state,
+  });
+  let runs = 0;
+  const tick = whenVisible(() => runs++);
+  tick();
+  assert.equal(runs, 0);
+  state = "visible";
+  tick();
+  assert.equal(runs, 1);
 });

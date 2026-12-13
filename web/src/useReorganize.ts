@@ -5,6 +5,7 @@ import { t } from "./i18n";
 import { HTTP_CONFLICT, JSON_HEADERS } from "./appConst";
 import type { Api } from "./memoryApi";
 import type { ReorgStatus } from "./memoryKinds";
+import { visible } from "./poll";
 
 const REORG_PATH = "/v1/memory/reorganize";
 
@@ -41,7 +42,15 @@ export function useReorganize(api: Api, reload: () => Promise<void>) {
       }
       setStatus(st);
       if (st.running) {
-        timer.current = setTimeout(() => void read(), REORG_POLL.ms);
+        // A hidden tab waits a beat more instead of asking (audit W11).
+        const tick = () => {
+          if (visible()) {
+            void read();
+            return;
+          }
+          timer.current = setTimeout(tick, REORG_POLL.ms);
+        };
+        timer.current = setTimeout(tick, REORG_POLL.ms);
         return;
       }
       if (st.report) {

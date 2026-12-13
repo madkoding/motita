@@ -18,6 +18,7 @@ import {
 } from "./evalsApi";
 import { type ProviderSettingsProps, failureText } from "./ProviderSettings";
 import { dangerBtn, primaryBtn, smallBtn } from "./SettingsControls";
+import { whenVisible } from "./poll";
 
 // How often a running check is asked how far it got, in milliseconds.
 export const EVAL_POLL = 2000;
@@ -88,7 +89,7 @@ export function EvalSettings({
     if (!running) {
       return undefined;
     }
-    const id = setInterval(reload, EVAL_POLL);
+    const id = setInterval(whenVisible(reload), EVAL_POLL);
     return () => clearInterval(id);
   }, [running, reload]);
   const act = useCallback(

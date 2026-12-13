@@ -476,6 +476,34 @@ test("a running reorganization shows its step and stops", async () => {
   await m.done();
 });
 
+// Audit W11: a hidden tab does not ask how a running reorganization goes; it asks again once seen.
+test("a hidden tab waits to read a running reorganization", async () => {
+  let state = "visible";
+  Object.defineProperty(W.document, "visibilityState", {
+    configurable: true,
+    get: () => state,
+  });
+  const g = gateway({
+    reorg: [
+      { running: true, progress: { step: "classify", done: 1, total: 2 } },
+    ],
+  });
+  const m = await mount(g);
+  await m.run((n) => n.openMemory());
+  state = "hidden";
+  await openReorg(m);
+  const reads = () =>
+    g.calls.filter((c) => c === "GET /v1/memory/reorganize").length;
+  const first = reads();
+  await settle();
+  assert.equal(reads(), first, "no read while the tab is hidden");
+  state = "visible";
+  await settle();
+  assert.ok(reads() > first, "the tab shown again reads it");
+  await m.run((n) => n.reorg.hide());
+  await m.done();
+});
+
 // F105: a read that was in flight when the window closed must not schedule another one, nor
 // reload the list under a window that is not there.
 test("closing the window while a read is in flight ends the polling", async () => {
