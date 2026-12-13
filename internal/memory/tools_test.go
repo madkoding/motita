@@ -210,3 +210,23 @@ func TestSavedLineReadsOnlyAWriteThatWorked(t *testing.T) {
 		}
 	}
 }
+
+// TestBriefExceptLeavesOutTheEntryTheTurnCarries: the skipped entry gives no passage and the brief
+// still carries up to briefHits of the others.
+func TestBriefExceptLeavesOutTheEntryTheTurnCarries(t *testing.T) {
+	v := Open(t.TempDir())
+	write(t, v, "app/Lessons.md", "# Lessons\n- ramen ramen: ramen needs broth")
+	for _, n := range []string{"A", "B", "C", "D", "E"} {
+		write(t, v, "notes/"+n+".md", "# "+n+"\nRamen note "+n+".")
+	}
+	if got, _ := v.Brief("ramen", 0); !strings.Contains(got, "app/Lessons.md") {
+		t.Fatalf("the lessons should answer the query when not skipped: %q", got)
+	}
+	got, n := v.BriefExcept("ramen", 0, "app/Lessons")
+	if n != briefHits || strings.Contains(got, "app/Lessons.md") {
+		t.Errorf("brief = %d %q", n, got)
+	}
+	if _, n := v.BriefExcept("ramen", 0, "nothing/Here"); n != briefHits {
+		t.Errorf("a skip that matches nothing still keeps %d passages, want %d", n, briefHits)
+	}
+}

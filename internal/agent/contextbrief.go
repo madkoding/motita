@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/madkoding/motita/internal/brief"
+	"github.com/madkoding/motita/internal/knowledge"
 	"github.com/madkoding/motita/internal/task"
 )
 
@@ -73,7 +74,10 @@ func (a *Agent) remembered(t task.Task) string {
 	if a.memory == nil {
 		return ""
 	}
-	block, n := a.memory.Brief(t.Description, brief.Budget)
+	// The project's lessons are in the prompt already ({{project}}); their mirror in the memory
+	// would put them there twice.
+	lessons, _ := knowledge.ProjectEntry(a.memory, a.cfg.Agent.WorkspaceDir)
+	block, n := a.memory.BriefExcept(t.Description, brief.Budget, lessons)
 	if n > 0 {
 		a.report("[recalled %d passages from memory]", n)
 	}
