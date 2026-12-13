@@ -698,6 +698,12 @@ approval, they are asked about **together**, before the round runs: one card wit
 answer for all (rule `batch`; "always allow" keeps each line's own shape). And a line the person
 approved is not asked about again when the run proposes it word for word **in the same turn**
 (`approved earlier in this turn: …`); a declined line, a different line and the next turn still ask.
+A yes to a line asked about because nothing confines it, or because a shell or a writer could not be
+read (rules `unconfined-run`, `unconfined-read`, `shell`, `writer-unclassified`), also answers that
+same line for the rest of the **session**, in the web and in the terminal
+(`approved (already approved in this session): …`): `go test ./...` on Windows or macOS is asked
+once, not at every turn. It is kept in memory only. A push, a download, a write outside the
+workspace or an unknown program is asked every time, because running it again is a second effect.
 
 **The interactive terminal.** `GET /v1/sessions/{id}/terminal?cols=N&rows=M` (a WebSocket) is
 the session's shell on a pseudo-terminal, for a command that asks for input, an editor or a REPL:
@@ -747,8 +753,9 @@ Three things keep a request from needing a second one:
   always plans apart.
 - **Assume first** (`agent.assume_first`, `MOTITA_AGENT_ASSUME_FIRST`, default `true`). When the
   analysis has a question and states what it would do, the agent does it and the report says what was
-  assumed. A request with two or more independent questions still stops the turn and asks them
-  together. `false` asks every time.
+  assumed. With two or more questions it goes on when every one of them has a default, and the
+  report lists each; a question with no default stops the turn and they are asked together.
+  `false` asks every time.
 - **Criteria audit** (`agent.criteria_audit`, `MOTITA_AGENT_CRITERIA_AUDIT`, default `true`). When the
   model claims the task is done, one short model call reads the claim against the success criteria
   the analysis wrote down ("done means ..."). A criterion the run never showed (a behaviour no check
@@ -2277,7 +2284,7 @@ The boundary cases are deliberate, and each one is a test:
 | `cd /elsewhere`, `pushd`, `git -C /elsewhere`, `make -C /elsewhere`   | asked     | the task works in its own directory; a line that walks out of it runs the rest against another tree               |
 | a program that is not installed (not on the sandbox `PATH`)           | asked     | the question says it is missing and offers the way forward: approve the install, or install it yourself and retry |
 | `python3 /opt/other/build.py`                                         | asked     | a script from outside — the policy cannot read it as yours                                                        |
-| `python3 -c '...'`                                                    | asked     | inline code is as opaque as a shell line                                                                          |
+| `python3 -c '...'`                                                    | asked     | inline code is not read the way a shell line is                                                                   |
 | `make`, `go build`, `npm test`                                        | silent    | the local toolchain                                                                                               |
 | `sed -n '1,300p' file`, `awk '{print $1}' file`                       | silent    | the line editors in their printing form, which is how a file gets read                                            |
 | `sed -i 's/a/b/' file` (file inside the workspace)                   | silent    | an in-place edit whose script only substitutes, deletes or prints: a write inside the workspace                   |
@@ -2313,8 +2320,11 @@ unquoted redirection target, which reads exactly like the comparison `$1 > out`)
 as known gaps in `internal/readonly/argument_rules_test.go` rather than papered over with a
 rule that guesses.
 
-A shell is opaque when it is handed a LINE — `sh -c 'ls'` and `sh -c 'rm -rf /'`
-have the same shape, and the policy cannot read code it is given as data. Handed a
+A shell handed a LINE is judged by that line, as if it had been written without the
+shell: `sh -c 'ls'` runs, `sh -c 'git push'` is asked and `sh -c 'rm -rf /'` is
+refused. It is opaque only when the policy cannot see through it: arguments after
+the line (they become `$0`, `$1`...), an option other than `-e -u -l -x -v`, or
+PowerShell/cmd.exe reading the lines. Handed a
 FILE, it is not: `sh scripts/deploy.sh` runs exactly what `./scripts/deploy.sh`
 runs, and the policy can see that the path resolves inside the workspace, so both
 are the project's own tooling. Only the options that trace or stop on errors

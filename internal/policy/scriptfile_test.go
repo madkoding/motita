@@ -17,7 +17,15 @@ func TestFewerQuestionsForWhatIsAlreadyAllowed(t *testing.T) {
 		{"zsh -eu run.sh", Allow, "project-script"},
 		{"bash scripts/check.sh /etc/hosts", Ask, "project-script-arg-outside"},
 		{"bash ../elsewhere.sh", Ask, "shell"},
-		{"bash -c 'ls'", Ask, "shell"},
+		{"bash -c 'ls'", Allow, "reader"},
+		{"bash -lc 'go test ./...'", Allow, "local-tool"},
+		{"sh -ec 'gofmt -l . && go vet ./...'", Allow, "local-tool"},
+		{"sh -c 'git push'", Ask, categoryExternalEffect},
+		{"sh -c 'echo $1' _ hi", Ask, "shell"},
+		{"bash -o pipefail -c 'ls'", Ask, "shell"},
+		{"bash -e -x -c 'ls'", Allow, "reader"},
+		{"sh -c", Ask, "shell"},
+		{"sh -c '  '", Ask, "shell"},
 		{"fish run.fish", Ask, "shell"},
 		{"sed -i 's/a/b/' main.go", Allow, "write-inside-workspace"},
 		{"sed -i 's/a/b/' /etc/hosts", Ask, "write-outside-workspace"},
@@ -45,6 +53,36 @@ func TestFewerQuestionsForWhatIsAlreadyAllowed(t *testing.T) {
 		d := testMode().DecideLine(c.line, dir)
 		if d.Verdict != c.want || d.Rule != c.rule {
 			t.Errorf("%q: got %s (%s), want %s (%s): %s", c.line, d.Verdict, d.Rule, c.want, c.rule, d.Reason)
+		}
+	}
+}
+
+// TestAShellLineIsJudgedInTheShellsGrammarOnly: where lines are read by PowerShell or cmd.exe, a
+// POSIX shell's -c line is not judged as theirs, so it stays a question.
+func TestAShellLineIsJudgedInTheShellsGrammarOnly(t *testing.T) {
+	dir := t.TempDir()
+	for _, m := range []Mode{{Enforce: true, PowerShell: true}, {Enforce: true, Cmd: true}} {
+		if d := m.DecideLine("bash -c 'ls'", dir); d.Verdict == Allow {
+			t.Errorf("%+v: bash -c 'ls' = %s (%s), want a question", m, d.Verdict, d.Reason)
+		}
+	}
+}
+
+// TestGhReadsRunAndItsWritesAreAsked: reading a pull request, its checks or an issue is the
+// task's own reading; creating, merging, commenting, the API and --web are still asked about.
+func TestGhReadsRunAndItsWritesAreAsked(t *testing.T) {
+	dir := t.TempDir()
+	m := Mode{Enforce: true}
+	for _, line := range []string{"gh pr view 12", "gh pr checks", "gh pr diff 3", "gh issue list",
+		"gh run view 99 --log", "gh repo view", "gh auth status", "gh release list"} {
+		if d := m.DecideLine(line, dir); d.Verdict != Allow || d.Rule != "reader" {
+			t.Errorf("%q = %s/%s (%s), want allow/reader", line, d.Verdict, d.Rule, d.Reason)
+		}
+	}
+	for _, line := range []string{"gh pr create", "gh pr merge 3", "gh issue comment 1 -b x", "gh api /user",
+		"gh pr view 12 --web", "gh pr view -w", "gh", "gh pr", "gh repo clone x"} {
+		if d := m.DecideLine(line, dir); d.Verdict == Allow {
+			t.Errorf("%q = %s (%s), want a question", line, d.Verdict, d.Reason)
 		}
 	}
 }
