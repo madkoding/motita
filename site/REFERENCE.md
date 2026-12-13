@@ -702,7 +702,10 @@ A yes to a line asked about because nothing confines it, or because a shell or a
 read (rules `unconfined-run`, `unconfined-read`, `shell`, `writer-unclassified`), also answers that
 same line for the rest of the **session**, in the web and in the terminal
 (`approved (already approved in this session): …`): `go test ./...` on Windows or macOS is asked
-once, not at every turn. It is kept in memory only. A push, a download, a write outside the
+once, not at every turn. For a local tool run where nothing confines it, the yes is to the tool and
+what it runs (`cargo test`, `npm run build`, `python3 -m pytest`, `python3 app.py`), so `cargo test
+-p core` later is not asked again; a line with quoting, chaining, options before its verb or a path
+outside the workspace is remembered as written. It is kept in memory only. A push, a download, a write outside the
 workspace or an unknown program is asked every time, because running it again is a second effect.
 
 **The interactive terminal.** `GET /v1/sessions/{id}/terminal?cols=N&rows=M` (a WebSocket) is
@@ -2284,7 +2287,10 @@ The boundary cases are deliberate, and each one is a test:
 | `cd /elsewhere`, `pushd`, `git -C /elsewhere`, `make -C /elsewhere`   | asked     | the task works in its own directory; a line that walks out of it runs the rest against another tree               |
 | a program that is not installed (not on the sandbox `PATH`)           | asked     | the question says it is missing and offers the way forward: approve the install, or install it yourself and retry |
 | `python3 /opt/other/build.py`                                         | asked     | a script from outside — the policy cannot read it as yours                                                        |
-| `python3 -c '...'`                                                    | asked     | inline code is not read the way a shell line is                                                                   |
+| `python3 -c 'import json, sys; print(json.load(sys.stdin))'`          | silent    | inline code read as only computing and reading the workspace: safe standard modules, files opened to read         |
+| `python3 -c 'import os; ...'`, `node -e '...'`                        | asked     | inline code that imports anything else, writes, or uses Python's ways round (`__`, `getattr`, `eval`)             |
+| `python3 -m pytest`, `python3 -m venv .venv`                          | silent    | the module is judged as what it runs; `python3 -m pip install` is pip and is asked                                |
+| `node --version`, `java -version`, `go version`                       | silent    | a tool asked only what it is prints and exits, also where nothing confines it                                     |
 | `make`, `go build`, `npm test`                                        | silent    | the local toolchain                                                                                               |
 | `sed -n '1,300p' file`, `awk '{print $1}' file`                       | silent    | the line editors in their printing form, which is how a file gets read                                            |
 | `sed -i 's/a/b/' file` (file inside the workspace)                   | silent    | an in-place edit whose script only substitutes, deletes or prints: a write inside the workspace                   |

@@ -11,8 +11,9 @@ import (
 )
 
 // TestAYesToALocalLineAnswersTheSameLineLater: `go test ./...` asked about where nothing confines
-// it is asked once in a session, not at every turn, and the run says so. A push said yes to is
-// asked again, and so is a line that only looks like the one approved.
+// it is asked once in a session, not at every turn, and the run says so; `go test ./... -run X`
+// runs the same tool and verb and is not asked either. A push said yes to is asked again, and so
+// is another verb of the same tool.
 func TestAYesToALocalLineAnswersTheSameLineLater(t *testing.T) {
 	var answers []bool
 	svc := &fakeService{}
@@ -21,6 +22,7 @@ func TestAYesToALocalLineAnswersTheSameLineLater(t *testing.T) {
 		{Command: "git push", Rule: "external-effect"},
 		{Command: "go test ./...", Rule: "unconfined-run"},
 		{Command: "go test ./... -run X", Rule: "unconfined-run"},
+		{Command: "go vet ./...", Rule: "unconfined-run"},
 		{Command: "git push", Rule: "external-effect"},
 		{Command: "x", Rule: agent.BatchRule, Batch: []agent.BatchItem{
 			{Command: "go test ./...", Rule: "unconfined-run"}, {Command: "git push", Rule: "external-effect"}}},
@@ -39,7 +41,7 @@ func TestAYesToALocalLineAnswersTheSameLineLater(t *testing.T) {
 	srv := newTestServer(t, svc)
 	br := startTask(t, srv)
 	var said []string
-	for _, want := range []string{"go test ./...", "git push", "go test ./... -run X", "git push", "x"} {
+	for _, want := range []string{"go test ./...", "git push", "go vet ./...", "git push", "x"} {
 		before, ask := eventsUntilApproval(t, br)
 		for _, e := range before {
 			if e.Event == EventProgress && strings.Contains(e.Data, "already approved in this session") {
@@ -53,10 +55,10 @@ func TestAYesToALocalLineAnswersTheSameLineLater(t *testing.T) {
 			fmt.Sprintf(`{"id":%q,"approve":true}`, ask.ID), testToken)
 	}
 	readEvents(t, br)
-	if len(said) != 1 || !strings.Contains(said[0], "go test ./...") {
+	if len(said) != 2 || !strings.Contains(said[0], "go test ./...") || !strings.Contains(said[1], "-run X") {
 		t.Errorf("said = %v", said)
 	}
-	if !slices.Equal(answers, []bool{true, true, true, true, true, true}) {
+	if !slices.Equal(answers, []bool{true, true, true, true, true, true, true}) {
 		t.Errorf("answers = %v", answers)
 	}
 }
