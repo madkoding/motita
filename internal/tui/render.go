@@ -966,6 +966,8 @@ func (t *TUI) contextLabel() string {
 // hintList is the keys that work right now, most important first.
 func (t *TUI) hintList() [][2]string {
 	switch {
+	case t.answeringConfirm() && !t.confirmShown():
+		return [][2]string{{"PgDn", "read the rest"}, {"n", "don't"}, {"Enter", "don't"}}
 	case t.answeringConfirm():
 		return [][2]string{{"y", "run it"}, {"n", "don't"}, {"Enter", "don't"}}
 	case t.asking():

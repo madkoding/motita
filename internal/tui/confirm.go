@@ -29,6 +29,12 @@ type confirmState struct {
 	// allowed marks a command whose shape the person already said "always" to here: the loop
 	// answers yes and records it, and no window opens.
 	allowed bool
+
+	// The window scrolls when the command is taller than the room it has. offset is the first
+	// row shown, page how many rows the last frame showed, width the width they were wrapped to,
+	// and seen how far down the rows have been shown so far. A yes is refused until seen covers
+	// every row: what is approved is the whole text, never the part that happened to fit.
+	offset, page, seen, width int
 }
 
 // answering reports whether the confirmation window is open.
@@ -41,27 +47,19 @@ func (t *TUI) confirmRows() int {
 	if !t.answeringConfirm() {
 		return 0
 	}
-	return len(t.confirmLines(0))
+	return len(t.confirmBody()) + 2
 }
 
-// confirmLines renders the window, capped to at most `max` rows (zero meaning no limit).
+// confirmBody is the window's scrollable part: the command, then the reason it is asked about.
 //
-// The line is drawn FIRST and in full, because it is the thing being decided. A window that
-// showed a truncated command would be asking the user to approve something they cannot read,
-// which is worse than not asking at all.
-func (t *TUI) confirmLines(max int) []string {
-	if !t.answeringConfirm() {
-		return nil
-	}
+// The command is WRAPPED rather than clipped: a long line is exactly the one worth reading to the
+// end, and the user is approving this text and not a summary of it.
+//
+// Its control characters are drawn VISIBLY (ESC as ^[): obeyed, they could hide part of the
+// command or redraw it as something else, and the user would approve text they never saw.
+func (t *TUI) confirmBody() []string {
 	width := t.bodyWidth()
 	var out []string
-
-	out = append(out, t.confirmLine(t.color(colAccent, colBase, t.tr("The agent wants to run:")), width))
-	// The command is WRAPPED rather than clipped: a long line is exactly the one worth reading
-	// to the end, and the user is approving this text and not a summary of it.
-	//
-	// Its control characters are drawn VISIBLY (ESC as ^[): obeyed, they could hide part of the
-	// command or redraw it as something else, and the user would approve text they never saw.
 	for _, l := range wrapVisible(EscapeControls(t.confirm.req.Command), width-4) {
 		out = append(out, t.confirmLine("  "+l, width))
 	}
@@ -70,14 +68,77 @@ func (t *TUI) confirmLines(max int) []string {
 			out = append(out, t.confirmLine("  "+t.muted(l), width))
 		}
 	}
-	out = append(out, t.confirmLine(t.muted(t.tr("y = yes, run it · a = always allow here · Enter or n = no")), width))
+	return out
+}
 
-	if max > 0 && len(out) > max {
-		// The cap keeps the LAST row, so the keys hint always survives the cut: the user has
-		// to be able to see how to get out of the window.
-		out = append(out[:max-1], out[len(out)-1])
+// confirmLines renders the window, capped to at most `limit` rows (zero meaning no limit).
+//
+// The line is drawn FIRST and in full when it fits, because it is the thing being decided. When
+// it does not, the window shows a page of it with a row that says how much is above and below,
+// and PgUp/PgDn move the page. Rows are never dropped silently: a command cut in the middle would
+// ask the user to approve a tail they cannot read, which is worse than not asking at all.
+func (t *TUI) confirmLines(limit int) []string {
+	if !t.answeringConfirm() {
+		return nil
+	}
+	c, width := t.confirm, t.bodyWidth()
+	body := t.confirmBody()
+	if c.width != width {
+		// A new width wraps the text into different rows, so what was seen is counted again.
+		c.width, c.offset, c.seen = width, 0, 0
+	}
+	page := len(body)
+	if limit > 0 && len(body)+2 > limit {
+		// The header, the row that counts what is hidden, and the keys take three rows.
+		page = min(max(limit-3, 0), len(body))
+	}
+	c.page = page
+	c.offset = min(c.offset, len(body)-page)
+	c.seen = max(c.seen, c.offset+page)
+
+	out := []string{t.confirmLine(t.color(colAccent, colBase, t.tr("The agent wants to run:")), width)}
+	out = append(out, body[c.offset:c.offset+page]...)
+	if page < len(body) {
+		out = append(out, t.confirmLine(t.color(colWarning, 0, t.trf(
+			"… %d rows above, %d below · PgUp/PgDn scroll", c.offset, len(body)-c.offset-page)), width))
+	}
+	out = append(out, t.confirmLine(t.muted(t.confirmKeys(c.seen >= len(body))), width))
+	if limit > 0 && len(out) > limit {
+		// Too short even for a page: the header goes first, and the keys are always kept, so the
+		// user can see how to get out of the window.
+		out = out[len(out)-limit:]
 	}
 	return out
+}
+
+// confirmKeys is the window's last row. Until every row of the command has been on screen, it
+// says that a yes is not taken yet and how to read the rest.
+func (t *TUI) confirmKeys(seenAll bool) string {
+	if !seenAll {
+		return t.tr("PgDn = read the rest (y needs the whole command) · Enter or n = no")
+	}
+	return t.tr("y = yes, run it · a = always allow here · Enter or n = no")
+}
+
+// confirmSeen reports whether every row of the window has been shown. It is read under the lock
+// the painter writes it under.
+func (t *TUI) confirmSeen() bool {
+	t.draw.Lock()
+	defer t.draw.Unlock()
+	return t.confirmShown()
+}
+
+// confirmShown is confirmSeen for a caller that already holds the lock: the painter.
+func (t *TUI) confirmShown() bool {
+	return t.confirm.seen >= len(t.confirmBody())
+}
+
+// scrollConfirm moves the window's page by delta rows; the next frame clamps it.
+func (t *TUI) scrollConfirm(delta int) {
+	t.draw.Lock()
+	t.confirm.offset = max(t.confirm.offset+delta, 0)
+	t.draw.Unlock()
+	t.drawFrame()
 }
 
 // confirmLine draws one window row with the interface margin.
@@ -183,10 +244,17 @@ func (t *TUI) handleConfirmLine(line string) {
 	switch line {
 	// The Spanish spellings are tolerated as well as the advertised keys: a Spanish typist
 	// reaches for them, and accepting an answer the hint did not name costs nothing.
+	//
+	// A yes is only taken once the whole command has been on screen; before that it is redrawn
+	// away like any other key, and the keys row says why.
 	case "s", "S", "y", "Y", "si", "sí", "yes": // spanish-fixture: accepted input, a Spanish typist reaches for these
-		t.decideConfirm(true)
+		t.decideIfSeen(t.decideConfirm)
 	case "a", "A", "always":
-		t.decideAlways()
+		t.decideIfSeen(func(bool) { t.decideAlways() })
+	case keyPgDn, keyDown:
+		t.scrollConfirm(t.confirmStep(line))
+	case keyPgUp, keyUp:
+		t.scrollConfirm(-t.confirmStep(line))
 	case "n", "N", "no", keyEsc, keyEnter:
 		// Enter is the CAUTIOUS answer, not the eager one. A stray Enter is far more likely
 		// than a considered one, and the action behind this window is the one the user
@@ -197,6 +265,28 @@ func (t *TUI) handleConfirmLine(line string) {
 		// the keys hint stays visible.
 		t.drawFrame()
 	}
+}
+
+// confirmStep is how far a scroll key moves the window: a page for the page keys, never less than
+// a row, and one row for the arrows. A page is exactly what the last frame showed, so paging down
+// never skips a row.
+func (t *TUI) confirmStep(key string) int {
+	if key == keyPgDn || key == keyPgUp {
+		t.draw.Lock()
+		defer t.draw.Unlock()
+		return max(t.confirm.page, 1)
+	}
+	return 1
+}
+
+// decideIfSeen answers yes through decide when every row of the window has been shown, and only
+// redraws otherwise.
+func (t *TUI) decideIfSeen(decide func(bool)) {
+	if !t.confirmSeen() {
+		t.drawFrame()
+		return
+	}
+	decide(true)
 }
 
 // decideConfirm closes the window with an answer: the decision is recorded in the conversation and
