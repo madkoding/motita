@@ -80,8 +80,9 @@ this machine or a private network address.
 
 Anthropic requests use the prompt cache: the first system message (tools and base
 instructions, or the tool list when there is no system prompt) is marked as a cache
-anchor, an execution round marks its stable instructions, and a conversation with tools
-marks its last block. A mark whose prefix is below the model's cache minimum (512 to 4096
+anchor, an execution round marks its stable instructions and, apart, the end of what
+every round of the run shares (the task, analysis and plan, before the history), and a
+conversation with tools marks its last block. A mark whose prefix is below the model's cache minimum (512 to 4096
 tokens by family) is not placed, and never more than four go in one request; the usage
 reports `cache_read` and `cache_write`.
 

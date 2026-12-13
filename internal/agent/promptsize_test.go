@@ -81,4 +81,12 @@ func TestRoundPromptSize(t *testing.T) {
 	if n := strings.Count(last, "file 11 line 0000:"); n != 1 {
 		t.Errorf("the read of round 11 is in the last prompt %d times, want once", n)
 	}
+	// The marks a provider with an explicit cache is given: the instructions, up to the task, and
+	// the run's part, up to the history.
+	instructions := strings.Index(last, "## TASK\n")
+	run := strings.Index(last, "## WHAT YOU HAVE ALREADY READ")
+	t.Logf("explicit marks: instructions %d bytes, run %d bytes", instructions, run)
+	if shared := commonPrefix(prompts[promptSizeRounds-2], last); shared < len(last)*4/5 || shared < run {
+		t.Errorf("round %d shares %d of %d bytes with the round before", promptSizeRounds, shared, len(last))
+	}
 }

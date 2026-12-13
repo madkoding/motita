@@ -164,7 +164,7 @@ func TestIsReadAndIsWrite(t *testing.T) {
 
 func TestWorkMemoryBounds(t *testing.T) {
 	var m workMemory
-	if m.render() != "" {
+	if m.renderReads()+m.renderNotes() != "" {
 		t.Error("an empty memory renders nothing")
 	}
 	m.setNotes("   ")
@@ -187,11 +187,12 @@ func TestWorkMemoryBounds(t *testing.T) {
 	if len(m.order) != 20 {
 		t.Errorf("order = %d entries", len(m.order))
 	}
-	if got := len(m.render()); got > evidenceTotal+notesMax+4000 {
+	if got := len(m.renderReads() + m.renderNotes()); got > evidenceTotal+notesMax+4000 {
 		t.Errorf("render = %d bytes: the kept reads must stay bounded", got)
 	}
-	if !strings.Contains(m.render(), "(round 99) $ cat f3") {
-		t.Error("the newest read must be shown first")
+	reads := m.renderReads()
+	if !strings.HasSuffix(strings.TrimSpace(reads), "$ cat f3\nagain") || strings.Contains(reads, "$ cat f0\n") {
+		t.Error("the newest read must be shown, last, and the oldest one dropped to fit")
 	}
 	m.invalidate()
 	if _, ok := m.recall("cat f3"); ok || len(m.order) != 0 {

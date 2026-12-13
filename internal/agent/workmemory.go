@@ -82,21 +82,29 @@ func readKey(command string) string {
 	return strings.Join(strings.Fields(command), " ")
 }
 
-// layout says which kept reads the prompt actually shows, and which of those are shown in full.
-// Newest first, each capped at evidenceEach, all capped at evidenceTotal. It is the single place
-// that decides this, because "what the model was shown" and "what may be answered from memory"
-// must be the same set: telling the model a read is "under WHAT YOU HAVE ALREADY READ" when the
-// prompt dropped it to fit is how a run ends up unable to see a file it is forbidden to re-read.
-func (m *workMemory) layout() (shown, whole map[string]bool) {
-	shown, whole = map[string]bool{}, map[string]bool{}
+// caps says which kept reads the prompt actually shows, and how many bytes of each: newest first,
+// each capped at evidenceEach, all capped at evidenceTotal. It is the single place that decides
+// this, because "what the model was shown" and "what may be answered from memory" must be the same
+// set: telling the model a read is "under WHAT YOU HAVE ALREADY READ" when the prompt dropped it to
+// fit is how a run ends up unable to see a file it is forbidden to re-read.
+func (m *workMemory) caps() map[string]int {
+	caps := map[string]int{}
 	left := evidenceTotal
 	for i := len(m.order) - 1; i >= 0 && left > 0; i-- {
 		key := m.order[i]
-		out := m.reads[key].output
 		limit := min(evidenceEach, left)
+		caps[key] = limit
+		left -= min(len(m.reads[key].output), limit)
+	}
+	return caps
+}
+
+// layout is caps as the reads shown, and those of them shown in full.
+func (m *workMemory) layout() (shown, whole map[string]bool) {
+	shown, whole = map[string]bool{}, map[string]bool{}
+	for key, limit := range m.caps() {
 		shown[key] = true
-		whole[key] = len(out) <= limit
-		left -= min(len(out), limit)
+		whole[key] = len(m.reads[key].output) <= limit
 	}
 	return shown, whole
 }
@@ -201,28 +209,36 @@ func (m *workMemory) setNotes(s string) {
 	}
 }
 
-// render is what the execute phase reads next to the journal. It is empty when there is
-// nothing to show, so a first round is unchanged.
-func (m *workMemory) render() string {
-	var b strings.Builder
-	if m.notes != "" {
-		b.WriteString("\n## YOUR NOTES\nWritten by you in earlier rounds. They are yours to keep " +
-			"current: send \"notes\" again to replace them.\n")
-		b.WriteString(m.notes)
-		b.WriteString("\n")
+// renderNotes is the model's notes for the execute phase, "" when it has written none.
+func (m *workMemory) renderNotes() string {
+	if m.notes == "" {
+		return ""
 	}
-	if len(m.order) > 0 {
-		b.WriteString("\n## WHAT YOU HAVE ALREADY READ\nThe full output of read-only commands run " +
-			"earlier and still valid: nothing has been changed since. It is HERE, so do not run " +
-			"these commands again - a repeat is not executed.\n")
-		left := evidenceTotal
-		for i := len(m.order) - 1; i >= 0 && left > 0; i-- {
-			key := m.order[i]
-			rec := m.reads[key]
-			out := truncateMiddle(rec.output, min(evidenceEach, left))
-			left -= len(out)
-			fmt.Fprintf(&b, "\n### (round %d) $ %s\n%s\n", rec.round, key, out)
+	return "\n## YOUR NOTES\nWritten by you in earlier rounds. They are yours to keep " +
+		"current: send \"notes\" again to replace them.\n" + m.notes + "\n"
+}
+
+// renderReads is the kept reads for the execute phase, "" when there are none, so a first round
+// is unchanged. They are listed OLDEST first: a new read is added at the end, so the reads of the
+// rounds before are the same bytes in the same place, which a provider that caches a repeated
+// prefix (OpenAI, Gemini, llama.cpp) reads again from its cache. Which ones fit is still decided
+// newest first (caps).
+func (m *workMemory) renderReads() string {
+	if len(m.order) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n## WHAT YOU HAVE ALREADY READ\nThe full output of read-only commands run " +
+		"earlier and still valid: nothing has been changed since. It is HERE, so do not run " +
+		"these commands again - a repeat is not executed.\n")
+	caps := m.caps()
+	for _, key := range m.order {
+		limit, shown := caps[key]
+		if !shown {
+			continue
 		}
+		rec := m.reads[key]
+		fmt.Fprintf(&b, "\n### (round %d) $ %s\n%s\n", rec.round, key, truncateMiddle(rec.output, limit))
 	}
 	return b.String()
 }

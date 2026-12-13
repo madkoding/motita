@@ -52,7 +52,7 @@ func anthropicTextConversation(messages []Message) (string, []map[string]any) {
 		if role != "assistant" {
 			role = "user"
 		}
-		blocks := anthropicBlocks(Message{Content: m.Content, Images: m.Images, Stable: m.Stable})
+		blocks := anthropicBlocks(Message{Content: m.Content, Images: m.Images, Stable: m.Stable, RunStable: m.RunStable})
 		conversation = append(conversation, map[string]any{"role": role, "content": blocks})
 	}
 	return system, conversation

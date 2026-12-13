@@ -249,6 +249,9 @@ Everything above is the same every round. What follows is what changes.
 
 - Working directory: {{workspace}}
 {{project}}
-- Round: {{attempt}}
 
 {{history}}
+
+## THIS ROUND
+
+- Round: {{attempt}}
