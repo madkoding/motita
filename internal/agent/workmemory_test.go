@@ -310,3 +310,32 @@ func TestAResumedRunStartsFromTheWorkItHadDone(t *testing.T) {
 		t.Errorf("a resumed run continues its own turn, got %d turns", n)
 	}
 }
+
+// TestTheRoundLogDoesNotRepeatAKeptRead (G1): a read the prompt shows whole under WHAT YOU HAVE
+// ALREADY READ is replaced in the round's output by a pointer to it; a read of another round, one
+// shown cut, one too short to be worth it and anything that is not a kept read stay as they were.
+func TestTheRoundLogDoesNotRepeatAKeptRead(t *testing.T) {
+	long := strings.Repeat("a line of the file\n", 20)
+	var m workMemory
+	m.remember("cat  a.txt", 2, long)
+	m.remember("cat b.txt", 1, long)
+	m.remember("cat c.txt", 2, "short\n")
+	m.remember("cat d.txt", 2, strings.TrimSuffix(long, "\n"))
+	m.remember("cat big.txt", 2, strings.Repeat("x", evidenceEach+1))
+	out := "$ cat  a.txt\n" + long + "[exit=0]\n" +
+		"$ cat b.txt\n" + long + "[exit=0]\n" +
+		"$ cat c.txt\nshort\n[exit=0]\n" +
+		"$ cat d.txt\n" + long + "[exit=0]\n" +
+		"$ cat big.txt\n" + strings.Repeat("x", evidenceEach+1) + "\n[exit=0]\n" +
+		"$ go test\nok\n[exit=0]\n"
+	got := m.elide(out, 2)
+	want := "$ cat  a.txt\n" + heldNote + "[exit=0]\n" +
+		"$ cat b.txt\n" + long + "[exit=0]\n" +
+		"$ cat c.txt\nshort\n[exit=0]\n" +
+		"$ cat d.txt\n" + heldNote + "[exit=0]\n" +
+		"$ cat big.txt\n" + strings.Repeat("x", evidenceEach+1) + "\n[exit=0]\n" +
+		"$ go test\nok\n[exit=0]\n"
+	if got != want {
+		t.Errorf("elide:\n%s\nwant:\n%s", got, want)
+	}
+}

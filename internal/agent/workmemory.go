@@ -44,6 +44,8 @@ const (
 type readRecord struct {
 	round  int
 	output string
+	// command is the line as it was written, which is how the round's output names it.
+	command string
 	// path and from..to say which lines of which file this read holds, when it was a plain
 	// file read (cat, sed -n 'A,Bp', head). They are what lets a DIFFERENT command that asks
 	// for lines already held be answered from memory instead of being run again.
@@ -146,7 +148,7 @@ func (m *workMemory) remember(command string, round int, output string) {
 	if path != "" && to != wholeFile && strings.Count(strings.TrimRight(output, "\n"), "\n")+1 < to-from+1 {
 		to = wholeFile
 	}
-	m.reads[key] = readRecord{round: round, output: output, path: path, from: from, to: to}
+	m.reads[key] = readRecord{round: round, output: output, command: command, path: path, from: from, to: to}
 	m.order = append(m.order, key)
 }
 
@@ -223,6 +225,31 @@ func (m *workMemory) render() string {
 		}
 	}
 	return b.String()
+}
+
+// heldNote stands in the round log for the output of a read the prompt keeps whole elsewhere.
+const heldNote = "[output kept under \"WHAT YOU HAVE ALREADY READ\" while nothing changes; " +
+	"if it is not there any more, read it again]\n"
+
+// elide is a round's output with the output of every read it made, and that the prompt shows
+// whole under WHAT YOU HAVE ALREADY READ, replaced by heldNote. Measured on a long task, the round
+// log carried each of those reads a second time, byte for byte: 49 KB of a 238 KB prompt by round
+// twelve.
+func (m *workMemory) elide(out string, round int) string {
+	_, whole := m.layout()
+	for _, key := range m.order {
+		rec := m.reads[key]
+		if rec.round != round || !whole[key] || len(rec.output) <= len(heldNote) {
+			continue
+		}
+		body := rec.output
+		if !strings.HasSuffix(body, "\n") {
+			body += "\n"
+		}
+		head := "$ " + rec.command + "\n"
+		out = strings.Replace(out, head+body+"[exit=0]\n", head+heldNote+"[exit=0]\n", 1)
+	}
+	return out
 }
 
 // plainSegments cuts a shell line into its commands at `;`, `&`, `|` and newlines outside quotes.

@@ -706,7 +706,9 @@ func (r *taskRun) runActions(action Action) (string, error) {
 // continues from it instead of proposing the same first step again.
 func (r *taskRun) progress(action Action, runOutput string, runErr error) (res TaskResult, done bool) {
 	a := r.a
-	detail := "Actions:\n" + commandList(action) + "\nOutput:\n" + truncateMiddle(runOutput, roundDetailOutput)
+	// A read the prompt keeps whole under WHAT YOU HAVE ALREADY READ is not repeated here.
+	shown := r.mem.elide(runOutput, r.round)
+	detail := "Actions:\n" + commandList(action) + "\nOutput:\n" + truncateMiddle(shown, roundDetailOutput)
 	if runErr != nil {
 		detail += "\nExecution error: " + runErr.Error()
 	}
