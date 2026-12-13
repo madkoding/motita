@@ -913,7 +913,10 @@ func (t *TUI) bottomBar(w int) string {
 	joinRight := func(parts ...string) string {
 		return t.muted(strings.Join(nonEmpty(parts...), "  "+glyphMid+"  "))
 	}
-	right := joinRight(t.agentsLabel(), t.usageLabel(maxUsageProviders), t.contextLabel())
+	// The gauges are read once: they do not change while the line is fitted, and the context one
+	// asks the runner, which a gateway client may answer over the network.
+	agents, gauge := t.agentsLabel(), t.contextLabel()
+	right := joinRight(agents, t.usageLabel(maxUsageProviders), gauge)
 
 	// The available columns are the frame minus the ONE margin plainLine will add: the right
 	// edge is the last usable column, and nothing is reserved twice.
@@ -921,7 +924,7 @@ func (t *TUI) bottomBar(w int) string {
 
 	// Fewer providers are named before the usage goes altogether.
 	for n := maxUsageProviders - 1; n >= 0 && visibleLen(left)+1+visibleLen(right) > room; n-- {
-		right = joinRight(t.agentsLabel(), t.usageLabel(n), t.contextLabel())
+		right = joinRight(agents, t.usageLabel(n), gauge)
 	}
 
 	// Hints are dropped from the END until the line fits: the first ones are the most important.
