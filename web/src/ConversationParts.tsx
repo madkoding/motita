@@ -7,7 +7,7 @@ import { useApp } from "./appStore";
 import { useTurn } from "./turnView";
 import { useDialog } from "./useDialog";
 import { useListener } from "./domHooks";
-import { ActionCount, ActionTrail } from "./ActionTrail";
+import { ActionCount, ActionTrail, useFold } from "./ActionTrail";
 import { BodyPortal } from "./BodyPortal";
 import { FloatingMenu } from "./FloatingMenu";
 import {
@@ -371,7 +371,7 @@ export function TurnTop({
   why?: string;
   steps: StepView[];
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, toggle] = useFold(liveHere);
   if (!head) {
     return choose(
       steps.length > 0,
@@ -384,7 +384,7 @@ export function TurnTop({
   }
   const actions = choose(
     steps.length > 0,
-    { count: steps.length, open, onToggle: () => setOpen((o) => !o) },
+    { count: steps.length, open, onToggle: toggle },
     undefined,
   );
   return (
@@ -585,7 +585,7 @@ export function Trail({
   liveHere: boolean;
 }) {
   return (
-    <ActionTrail count={steps.length}>
+    <ActionTrail count={steps.length} live={liveHere}>
       <TrailSteps steps={steps} liveHere={liveHere} />
     </ActionTrail>
   );

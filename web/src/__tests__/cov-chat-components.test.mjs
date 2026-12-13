@@ -714,6 +714,28 @@ test("the top of a turn counts its actions in the input's bar and opens them und
   await none.m.unmount();
 });
 
+test("a live turn shows its steps, folds them when it ends, and keeps the reader's choice", async () => {
+  const { useState } = await import("preact/hooks");
+  const head = { id: 1, role: "user", text: "go" };
+  const steps = [{ key: 1, kind: "command", text: "running: ls", exit: null }];
+  let setLive;
+  function Live() {
+    const [live, set] = useState(true);
+    setLive = set;
+    return h(P.TurnTop, { head, turn: 0, liveHere: live, mode: null, steps });
+  }
+  const top = await inTurn(h(Live, {}));
+  assert.ok(top.q(".turn-steps"), "open while the agent works");
+  await act(() => setLive(false));
+  assert.equal(top.q(".turn-steps"), null, "folded once the turn is over");
+  // The reader opens it: it stays open whatever the turn does next.
+  await act(() => top.q(".action-trail-toggle").click());
+  await act(() => setLive(true));
+  await act(() => setLive(false));
+  assert.ok(top.q(".turn-steps"), "the reader's choice holds");
+  await top.m.unmount();
+});
+
 test("the trail folds the steps behind a count and draws commands and progress", async () => {
   const steps = [
     { key: 1, kind: "command", text: "running: ls -la", exit: 0 },
@@ -741,8 +763,10 @@ test("the trail folds the steps behind a count and draws commands and progress",
   const live = await inTurn(
     h(P.Trail, { steps: steps.slice(1, 2), liveHere: true }),
   );
-  await act(() => live.q(".action-trail-toggle").click());
+  // While the turn is live the steps are open without a click, and the click folds them.
   assert.equal(text(live.q(".trail-step")), "makerunning");
+  await act(() => live.q(".action-trail-toggle").click());
+  assert.equal(live.q(".trail-step"), null);
   await live.m.unmount();
 });
 
