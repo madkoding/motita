@@ -221,7 +221,7 @@ func (c *conversation) rememberLines(items []agent.BatchItem) {
 			if c.approvedLines == nil {
 				c.approvedLines = map[string]bool{}
 			}
-			c.approvedLines[it.Command] = true
+			c.approvedLines[policy.RepeatKey(it.Rule, it.Command)] = true
 		}
 	}
 }
@@ -231,7 +231,7 @@ func (c *conversation) linesApproved(items []agent.BatchItem) bool {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	for _, it := range items {
-		if !policy.Repeatable(it.Rule) || !c.approvedLines[it.Command] {
+		if !policy.Repeatable(it.Rule) || !c.approvedLines[policy.RepeatKey(it.Rule, it.Command)] {
 			return false
 		}
 	}

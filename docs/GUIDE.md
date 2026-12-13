@@ -1220,7 +1220,10 @@ The subtle middle row is the whole design. `make`, `go build`, `npm test`,
 work and run **without a question** — because a policy that asks about those gets
 switched off in a week, and then it protects nothing. What gets asked about is
 what nobody can predict: an infrastructure tool, a binary nobody knows, an
-interpreter handed code inline, or a script from outside the workspace.
+interpreter handed code that does more than compute and read, or a script from
+outside the workspace. `python3 -c 'import json, sys; print(json.load(sys.stdin))'`
+runs; `python3 -m pytest` is judged as pytest and `python3 -m pip install` as pip;
+`node --version` and the like only print what the tool is, so they run too.
 
 A shell handed a line is judged by the line: `bash -lc 'go test ./...'` runs like
 `go test ./...`, `sh -c 'git push'` is asked like `git push`, and
