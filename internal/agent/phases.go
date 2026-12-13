@@ -396,11 +396,16 @@ var stableVars = map[string]bool{"tools": true, "rules": true, "desktop": true, 
 var roundVars = map[string]bool{"history": true, "attempt": true, "max_attempts": true}
 
 // stablePart is how many leading bytes of user, the rendered user prompt of phase, are the same in
-// every round of every run, and how many are the same in every round of this run, for the
-// provider's prompt cache (see llm.Message.Stable and RunStable). Only the execution rounds repeat
-// a prompt; the other phases run once and are not marked.
+// every run, and how many are the same in every round of this run, for the provider's prompt
+// cache (see llm.Message.Stable and RunStable). The analysis, the criteria audit and the synthesis
+// run once a run, so only their instructions, the same in every run, are marked; the plan is too
+// short to be worth a mark.
 func stablePart(phase, tpl string, vars map[string]string, user string) (stable, run int) {
-	if phase != "execute" {
+	switch phase {
+	case "execute":
+	case "analyze", "audit", "synthesize":
+		return renderedPrefix(tpl, stableVars, vars, user), 0
+	default:
 		return 0, 0
 	}
 	inRun := map[string]bool{}

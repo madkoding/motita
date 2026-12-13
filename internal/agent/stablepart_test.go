@@ -33,10 +33,33 @@ func TestTheRoundsMarkTheirStableStart(t *testing.T) {
 	if run <= n || !strings.HasPrefix(user[run:], "H") || strings.Contains(user[:run], "Round: 3") {
 		t.Errorf("the run's stable start must end at the history: %d (stable %d) %q", run, n, user[run:])
 	}
-	if s, r := stablePart("analyze", tpl, vars, user); s != 0 || r != 0 {
-		t.Error("a phase that runs once must not be marked")
+	if s, r := stablePart("plan", tpl, vars, user); s != 0 || r != 0 {
+		t.Error("the plan must not be marked")
 	}
 	if s, r := stablePart("execute", "{{tools}} x {{task}}", vars, "something else"); s != 0 || r != 0 {
 		t.Error("a prefix that is not the start of the prompt must not be marked")
+	}
+}
+
+// TestThePhasesThatRunOnceMarkTheirInstructions (G13): the analysis, the criteria audit and the
+// synthesis mark the instructions they share with every run, which come before the task and the
+// output, and nothing for the run.
+func TestThePhasesThatRunOnceMarkTheirInstructions(t *testing.T) {
+	vars := map[string]string{"rules": "RULES", "task": "THE-TASK", "output": "THE-OUTPUT", "criteria": "C",
+		"validation": "V", "history": "", "recall": "", "workspace": "/w", "project": "", "attempt": "1",
+		"max_attempts": "2"}
+	for phase, tpl := range map[string]string{
+		"analyze":    config.BaseAnalyzeTemplate.User,
+		"audit":      config.BaseAuditTemplate.User,
+		"synthesize": config.BaseSynthesizeTemplate.User,
+	} {
+		user, _ := template.Render(tpl, vars)
+		n, run := stablePart(phase, tpl, vars, user)
+		if n < len(user)/2 || run != 0 {
+			t.Errorf("%s: %d of %d bytes marked (run %d): the instructions are most of it", phase, n, len(user), run)
+		}
+		if strings.Contains(user[:n], "THE-TASK") || strings.Contains(user[:n], "THE-OUTPUT") {
+			t.Errorf("%s: the task or the output is inside the marked instructions", phase)
+		}
 	}
 }
