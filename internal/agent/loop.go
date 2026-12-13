@@ -145,6 +145,7 @@ func (a *Agent) loop(ctx context.Context, t task.Task, depth int) TaskResult {
 	// subtasks, and it used to end as "only 0 of 0 subtasks passed validation" - a failure
 	// for a task nobody ever tried.
 	if subs := nonBlank(r.plan.Subtasks); len(subs) > 0 {
+		ctx := withParentBrief(ctx, r.analysis.brief)
 		switch {
 		case depth >= a.cfg.Agent.SubtaskDepth:
 			// The limit is reached: the warning below, then the task runs as one.

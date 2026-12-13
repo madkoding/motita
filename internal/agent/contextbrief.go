@@ -19,12 +19,26 @@ const (
 // contextBrief is what a task is given beyond its request, as one block under one budget: the
 // plan the conversation pinned, earlier turns of this conversation retrieved from the archive, and
 // what the person's memory says about the task. Empty when there is none.
+//
+// A subtask is given its parent's brief (see withParentBrief) instead of looking it all up again:
+// the same request, the same conversation and the same memory, searched once per turn.
 func (a *Agent) contextBrief(ctx context.Context, t task.Task, depth int) string {
+	if b, ok := ctx.Value(parentBriefKey{}).(string); ok && depth > 0 {
+		return b
+	}
 	return brief.Compose(brief.Budget,
 		brief.Part{Title: "The plan this conversation follows (pinned)", Body: a.pinnedPlan(t)},
 		brief.Part{Title: "Earlier in this conversation", Body: a.archived(ctx, t, depth)},
 		brief.Part{Title: "The person's memory", Body: a.remembered(t)},
 	)
+}
+
+// parentBriefKey carries the brief a task's subtasks inherit.
+type parentBriefKey struct{}
+
+// withParentBrief is ctx carrying the brief the subtasks started under it inherit.
+func withParentBrief(ctx context.Context, b string) context.Context {
+	return context.WithValue(ctx, parentBriefKey{}, b)
 }
 
 // pinnedShare is the most of the brief the pinned plan may take: the rest is for the archive and
