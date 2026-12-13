@@ -118,6 +118,10 @@ stub(
 );
 
 const { default: App } = await load("App.tsx");
+// The dialogs are lazy parts (lazyPart.ts): their code is loaded here once, so each mount draws
+// them at once, as a page does once it has preloaded them.
+const { preloadParts } = await load("lazyPart.ts");
+await preloadParts();
 const { h, render } = await import("preact");
 const { useState } = await import("preact/hooks");
 const { act } = await import("preact/test-utils");
@@ -1344,4 +1348,16 @@ test("main draws the app into #root", async () => {
   assert.equal(text(rootEl.querySelector("header h1")), "Motita");
   await act(() => render(null, rootEl));
   rootEl.remove();
+});
+
+test("the dialogs' code is fetched once the page has settled", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const ctl = await mountApp();
+    const { PRELOAD_MS } = await load("App.tsx");
+    mock.timers.tick(PRELOAD_MS);
+    await ctl.done();
+  } finally {
+    mock.timers.reset();
+  }
 });

@@ -16,10 +16,7 @@ import type { SuggestionAnswers } from "./proposals";
 import "./report.css";
 import { copyText } from "./clipboard";
 import { t, useLang, type LangSetting } from "./i18n";
-import { SettingsModal } from "./Settings";
 import { isSignInFailure, SignInNotice } from "./SignInNotice";
-import { FolderBrowser } from "./FolderBrowser";
-import { GitConnectModal } from "./GitConnect";
 import { PRBar, usePullRequest, type PullRequest } from "./PullRequestBar";
 import { choose } from "./choose";
 import { modeOf, modeWhyOf } from "./appParse";
@@ -54,27 +51,64 @@ import {
   RunPlanBar,
   planOutcome,
 } from "./ConversationParts";
-import { EditProjectModal } from "./EditProjectModal";
-import { RepoGitPanel } from "./RepoGitPanel";
-import { GitActivityModal } from "./GitActivityModal";
-import { PullRequestsModal } from "./PullRequestsModal";
-import { NewProjectModal } from "./NewProjectModal";
-import { ModelSwitcherModal } from "./ModelSwitcherModal";
 import { ConfirmDeleteModal, ContextMenu } from "./ConfirmDeleteModal";
 import { Subtitles } from "./Subtitles";
 import { ProjectHintCard } from "./ProjectHintCard";
 import { ToastCard } from "./ToastCard";
-import { UpgradeModal } from "./UpgradeModal";
-import { SkillLibraryModal } from "./SkillLibraryModal";
-import { MemoryModal } from "./MemoryModal";
-import { ArtifactsModal } from "./ArtifactsModal";
-import { ScheduledTasksModal } from "./ScheduledTasksModal";
 import { useVisualViewport } from "./viewport";
 import { useHub } from "./appHub";
+import { lazyPart, preloadParts } from "./lazyPart";
 import { machineApi } from "./machinesApi";
 import { MachinesCtx, useMachineChoice, useMachines } from "./useMachines";
-import { ConnectMachineModal } from "./ConnectMachineModal";
 import { TurnTimingsLine } from "./TurnTimings";
+
+// The dialogs are loaded the first time they open (see lazyPart.ts): none is on screen when the
+// page opens, and in the main bundle they made it 734 KB (audit W7, 2026-12-13).
+const SettingsModal = lazyPart(() =>
+  import("./Settings").then((m) => m.SettingsModal),
+);
+const FolderBrowser = lazyPart(() =>
+  import("./FolderBrowser").then((m) => m.FolderBrowser),
+);
+const GitConnectModal = lazyPart(() =>
+  import("./GitConnect").then((m) => m.GitConnectModal),
+);
+const EditProjectModal = lazyPart(() =>
+  import("./EditProjectModal").then((m) => m.EditProjectModal),
+);
+const RepoGitPanel = lazyPart(() =>
+  import("./RepoGitPanel").then((m) => m.RepoGitPanel),
+);
+const GitActivityModal = lazyPart(() =>
+  import("./GitActivityModal").then((m) => m.GitActivityModal),
+);
+const PullRequestsModal = lazyPart(() =>
+  import("./PullRequestsModal").then((m) => m.PullRequestsModal),
+);
+const NewProjectModal = lazyPart(() =>
+  import("./NewProjectModal").then((m) => m.NewProjectModal),
+);
+const ModelSwitcherModal = lazyPart(() =>
+  import("./ModelSwitcherModal").then((m) => m.ModelSwitcherModal),
+);
+const UpgradeModal = lazyPart(() =>
+  import("./UpgradeModal").then((m) => m.UpgradeModal),
+);
+const SkillLibraryModal = lazyPart(() =>
+  import("./SkillLibraryModal").then((m) => m.SkillLibraryModal),
+);
+const MemoryModal = lazyPart(() =>
+  import("./MemoryModal").then((m) => m.MemoryModal),
+);
+const ArtifactsModal = lazyPart(() =>
+  import("./ArtifactsModal").then((m) => m.ArtifactsModal),
+);
+const ScheduledTasksModal = lazyPart(() =>
+  import("./ScheduledTasksModal").then((m) => m.ScheduledTasksModal),
+);
+const ConnectMachineModal = lazyPart(() =>
+  import("./ConnectMachineModal").then((m) => m.ConnectMachineModal),
+);
 
 // api is the one place a request is built. The cookie is sent automatically
 // by the browser; the X-Motita header is what tells the gateway a request was
@@ -933,9 +967,17 @@ function MachineApp({
   );
 }
 
+// PRELOAD_MS is how long after the page opens the dialogs' code is fetched, out of the way of the
+// first paint and of the conversation's own requests.
+export const PRELOAD_MS = 3000;
+
 export default function App() {
   // Every component under App re-renders when the language changes: App itself subscribes.
   useLang();
+  useEffect(() => {
+    const id = setTimeout(() => void preloadParts(), PRELOAD_MS);
+    return () => clearTimeout(id);
+  }, []);
   useVisualViewport();
   const [machine, setMachine] = useMachineChoice();
   const request = useMemo(() => machineApi(api, machine), [machine]);
