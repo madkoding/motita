@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // TestMaxScrollMeasuresAtTheDrawnWidth (T10): the scroll range must be counted in the same
@@ -108,5 +109,53 @@ func TestClipStyledEdges(t *testing.T) {
 	}
 	if got := clipStyled("ab   cdef", 6); got != "ab\u2026" {
 		t.Errorf("plain text keeps clipLine's behaviour, got %q", got)
+	}
+}
+
+// highlighted returns the pieces of out drawn in the match colour.
+func highlighted(tu *TUI, out string) []string {
+	mark := tu.color(0, colAccent, "X")
+	open := mark[:strings.Index(mark, "X")]
+	var got []string
+	for {
+		i := strings.Index(out, open)
+		if i < 0 {
+			return got
+		}
+		out = out[i+len(open):]
+		end := strings.Index(out, "\x1b[0m")
+		got = append(got, out[:end])
+		out = out[end:]
+	}
+}
+
+// TestHighlightFoldsRuneByRune (T15): the match is found on a case-folded copy, and its offsets
+// must point into the ORIGINAL text. strings.ToLower changes the byte length of some runes (the
+// Kelvin sign K is 3 bytes, its lower case k is 1; İ lowers to two runes), so its offsets cut the
+// original mid-rune or mark the wrong letters.
+func TestHighlightFoldsRuneByRune(t *testing.T) {
+	tu, _ := newKeyTUI("")
+	tu.NoColor = false
+	for _, c := range []struct {
+		line, query string
+		want        []string
+	}{
+		{"\u212a then ok", "ok", []string{"ok"}},
+		{"\u212aelvin ok", "k", []string{"\u212a", "k"}},
+		{"\u0130stanbul is far", "is", []string{"\u0130s", "is"}},
+		{"\u0130\u0130 then the end", "end", []string{"end"}},
+		{"Mixed CASE case", "case", []string{"CASE", "case"}},
+	} {
+		tu.query = c.query
+		out := tu.highlight(c.line, colMuted)
+		if !utf8.ValidString(out) {
+			t.Errorf("%q / %q: invalid UTF-8 in %q", c.line, c.query, out)
+		}
+		if got := stripANSI(out); got != c.line {
+			t.Errorf("%q / %q: the text changed to %q", c.line, c.query, got)
+		}
+		if got := highlighted(tu, out); strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("%q / %q: highlighted %q, want %q", c.line, c.query, got, c.want)
+		}
 	}
 }

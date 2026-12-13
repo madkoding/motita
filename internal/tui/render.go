@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/llm"
@@ -677,27 +679,45 @@ func (t *TUI) railLines(text string, inner int, fg, railCol int) []string {
 }
 
 // highlight marks every occurrence of the query inside a line, keeping the rest in the
-// surrounding colour. The search is case-insensitive, so the match is located on the
-// lowercased copy and the ORIGINAL text is emitted — colouring a lowercased copy would
-// silently rewrite what the user asked the agent.
+// surrounding colour. The search is case-insensitive, so the match is located on a case-folded
+// copy and the ORIGINAL text is emitted — colouring a lowercased copy would silently rewrite
+// what the user asked the agent.
+//
+// The fold is rune by rune and each folded rune remembers where it starts in the original.
+// strings.ToLower cannot be used for the offsets: it changes the byte length of some runes (the
+// Kelvin sign is three bytes, its lower case "k" one; İ lowers to two runes), so its offsets cut
+// the original mid-rune or mark the wrong letters.
 func (t *TUI) highlight(line string, fg int) string {
-	needle := strings.ToLower(t.query)
-	lower := strings.ToLower(line)
-	if needle == "" || !strings.Contains(lower, needle) {
+	needle := []rune(t.query)
+	for i, r := range needle {
+		needle[i] = unicode.ToLower(r)
+	}
+	var folded []rune
+	var starts []int
+	for i, r := range line {
+		folded = append(folded, unicode.ToLower(r))
+		starts = append(starts, i)
+	}
+	starts = append(starts, len(line))
+
+	var b strings.Builder
+	last := 0
+	i := 0
+	for len(needle) > 0 && i+len(needle) <= len(folded) {
+		if !slices.Equal(folded[i:i+len(needle)], needle) {
+			i++
+			continue
+		}
+		from, to := starts[i], starts[i+len(needle)]
+		b.WriteString(t.color(fg, 0, line[last:from]))
+		b.WriteString(t.color(0, colAccent, line[from:to]))
+		last = to
+		i += len(needle)
+	}
+	if last == 0 {
 		return t.color(fg, 0, line)
 	}
-	var b strings.Builder
-	for {
-		i := strings.Index(lower, needle)
-		if i < 0 {
-			b.WriteString(t.color(fg, 0, line))
-			break
-		}
-		b.WriteString(t.color(fg, 0, line[:i]))
-		b.WriteString(t.color(0, colAccent, line[i:i+len(needle)]))
-		line = line[i+len(needle):]
-		lower = lower[i+len(needle):]
-	}
+	b.WriteString(t.color(fg, 0, line[last:]))
 	return b.String()
 }
 
