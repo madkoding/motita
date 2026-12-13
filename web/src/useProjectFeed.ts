@@ -14,6 +14,7 @@ import { useEffect } from "preact/hooks";
 import { PROJECT_FEED_RETRY_MS } from "./appConst";
 import { readFrames } from "./useUpdates";
 import type { Api } from "./prApi";
+import { sessionFeed } from "./poll";
 
 export const EVENTS_URL = "/v1/events";
 export const PROJECT_EVENTS_URL = "/v1/projects/events";
@@ -62,6 +63,8 @@ export function useChangeFeed(
         const res = await api(url, { signal: ctrl.signal });
         if (res.ok && res.body) {
           both();
+          // Only the combined stream carries "sessions": the projects' own does not.
+          sessionFeed.live = url === EVENTS_URL;
           await readFrames(res.body.getReader(), onFrame);
         } else {
           url = nextUrl(res.status, url);
@@ -69,6 +72,7 @@ export function useChangeFeed(
       } catch {
         /* dropped: listen again below */
       }
+      sessionFeed.live = false;
       if (!ctrl.signal.aborted) {
         retry = setTimeout(follow, PROJECT_FEED_RETRY_MS);
       }
@@ -81,6 +85,7 @@ export function useChangeFeed(
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      sessionFeed.live = false;
       ctrl.abort();
       clearTimeout(retry);
       document.removeEventListener("visibilitychange", onVisible);

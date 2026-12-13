@@ -207,6 +207,25 @@ test("the list is read once signed in, kept current, and a lost computer is left
     const r = await useHost(f, { active: "desk0001" });
     assert.equal(r.result.current.view.self.name, "taller");
     assert.equal(ticks[0][1], hook.MACHINES_POLL_MS);
+    // The same list read again is the same object: the computers' readers do not draw again.
+    const machinesBefore = r.result.current;
+    await r.act(() => ticks[0][0]());
+    await flush();
+    assert.equal(
+      r.result.current,
+      machinesBefore,
+      "an unchanged list changes nothing",
+    );
+    // A hidden tab does not ask.
+    const asked = f.calls.length;
+    Object.defineProperty(document, "visibilityState", {
+      value: "hidden",
+      configurable: true,
+    });
+    await r.act(() => ticks[0][0]());
+    await flush();
+    assert.equal(f.calls.length, asked, "a hidden tab does not poll");
+    delete document.visibilityState;
     f.state.fail = { status: 500, body: {} };
     await r.act(() => ticks[0][0]());
     await flush();

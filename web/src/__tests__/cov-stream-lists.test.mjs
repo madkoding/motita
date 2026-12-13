@@ -7,6 +7,7 @@ import { installDom, source, renderHook, res } from "./cov-stream-helpers.mjs";
 installDom();
 const { useRunState } = await source("useRunState.ts");
 const { useSessionList, withSession } = await source("useSessionList.ts");
+const { sessionFeed } = await source("poll.ts");
 const { useSessionActions, nextAfterDelete } = await source(
   "useSessionActions.ts",
 );
@@ -261,9 +262,34 @@ test("the list is polled while anything runs, and the poll stops when nothing do
     await h.act(() => cur().rs.setRunning(true));
     mock.timers.tick(3000);
     assert.equal(gw.calls.length, 3);
+    // The change feed reports runs on its own: while it is followed the poll sits out.
+    sessionFeed.live = true;
+    mock.timers.tick(9000);
+    assert.equal(gw.calls.length, 3, "the feed stands in for the poll");
+    sessionFeed.live = false;
+    // A hidden tab does not poll either.
+    Object.defineProperty(document, "visibilityState", {
+      value: "hidden",
+      configurable: true,
+    });
+    mock.timers.tick(9000);
+    assert.equal(gw.calls.length, 3, "a hidden tab does not poll");
+    delete document.visibilityState;
+    mock.timers.tick(3000);
+    assert.equal(gw.calls.length, 4);
+    // An answer that holds the same list keeps the list on screen as it was.
+    const before = cur().lists.sessions;
+    await h.act(async () => {
+      await cur().lists.fetchSessions();
+    });
+    assert.equal(
+      cur().lists.sessions,
+      before,
+      "the same list is not a new one",
+    );
     await h.unmount();
     mock.timers.tick(9000);
-    assert.equal(gw.calls.length, 3, "unmounting stops it");
+    assert.equal(gw.calls.length, 5, "unmounting stops it");
   } finally {
     mock.timers.reset();
   }

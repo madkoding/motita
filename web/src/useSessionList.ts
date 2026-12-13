@@ -12,6 +12,7 @@ import {
   SIDEBAR_KEY,
 } from "./appConst";
 import { initialSidebarOpen, isPhone } from "./viewport";
+import { keepIfSame, sessionFeed, visible } from "./poll";
 
 // readCollapsed is the set of folded projects the browser remembers.
 function readCollapsed(): Set<string> {
@@ -160,7 +161,7 @@ export function useSessionList(api: Api, rs: RunState) {
       }
       const data = await res.json();
       const list: SessionInfo[] = data.sessions || [];
-      setSessions(list);
+      setSessions((prev) => keepIfSame(prev, list));
       // The gateway has now been asked, and it has answered. If it says the
       // conversation whose answer we already have is NOT running, the run slot
       // has been released - so the latch that was masking it has done its job
@@ -213,7 +214,13 @@ export function useSessionList(api: Api, rs: RunState) {
     if (!running && !anyRunning) {
       return undefined;
     }
-    const interval = setInterval(() => fetchSessions(), SESSIONS_POLL_MS);
+    // The change feed reports a run that starts or stops within its own tick, so the poll only
+    // stands in for it while it is down (or the gateway predates it), and never for a hidden tab.
+    const interval = setInterval(() => {
+      if (!sessionFeed.live && visible()) {
+        void fetchSessions();
+      }
+    }, SESSIONS_POLL_MS);
     return () => clearInterval(interval);
   }, [running, anyRunning, fetchSessions]);
 
@@ -223,7 +230,7 @@ export function useSessionList(api: Api, rs: RunState) {
       const res = await api("/v1/projects");
       const data = await res.json();
       const list: ProjectInfo[] = data.projects || [];
-      setProjects(list);
+      setProjects((prev) => keepIfSame(prev, list));
       return list;
     } catch {
       return [];

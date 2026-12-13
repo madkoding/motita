@@ -10,6 +10,7 @@ import { installDom, load, settle } from "./cov-settings-helpers.mjs";
 installDom("http://localhost/");
 
 const { useChangeFeed } = await load("useProjectFeed.ts");
+const { sessionFeed } = await load("poll.ts");
 const { h, render } = await import("preact");
 
 // feedResponse is a stream whose frames the test pushes one by one.
@@ -154,7 +155,16 @@ test("the sessions are read on their own event only, and both on connecting", as
   feed.push('id: 0\nevent: projects\ndata: {"changed":true}\n\n');
   await later();
   assert.deepEqual([projects, sessions], [2, 2]);
+  assert.equal(
+    sessionFeed.live,
+    true,
+    "the combined stream stands in for the session poll",
+  );
+  feed.end();
+  await later();
+  assert.equal(sessionFeed.live, false, "a dropped stream hands the poll back");
   await off();
+  assert.equal(sessionFeed.live, false);
 });
 
 test("a gateway without the combined stream is followed on the projects' own", async (t) => {
