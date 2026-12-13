@@ -31,11 +31,15 @@ func (t *TUI) readKey(ctx context.Context) (byte, bool) {
 		}
 		ch <- b
 	}()
-	select {
-	case b, ok := <-ch:
-		return b, ok
-	case <-ctx.Done():
-		return 0, false
+	for {
+		select {
+		case b, ok := <-ch:
+			return b, ok
+		case <-ctx.Done():
+			return 0, false
+		case <-t.woken():
+			t.applyPosted()
+		}
 	}
 }
 
@@ -123,24 +127,35 @@ func (t *TUI) readLine(ctx context.Context) (string, bool) {
 		rest, err := t.input().ReadString('\n')
 		ch <- lineResult{line: string(head) + rest, err: err}
 	}()
-	select {
-	case r := <-ch:
-		if r.err != nil {
-			return "", false
-		}
-		// ORDER MATTERS: the sequences are stripped FIRST.
-		//
-		// sanitiseLine removes every byte below 0x20, and the escape introducer is one of them.
-		// Running it first deleted the ESC and left the parameter bytes behind as ordinary text,
-		// so the message read "hello[C[D[A" — the sequence with its marker cut off, which no
-		// longer looks like a sequence to anything.
-		//
-		// The introducer is the only thing that says where a sequence starts, so it has to be
-		// read before it is erased.
-		return sanitiseLine(stripKeySequences(strings.TrimSpace(r.line))), true
-	case <-ctx.Done():
-		go func() { <-ch }()
+	r, ok := t.awaitLine(ctx, ch)
+	if !ok || r.err != nil {
 		return "", false
+	}
+	// ORDER MATTERS: the sequences are stripped FIRST.
+	//
+	// sanitiseLine removes every byte below 0x20, and the escape introducer is one of them.
+	// Running it first deleted the ESC and left the parameter bytes behind as ordinary text,
+	// so the message read "hello[C[D[A" — the sequence with its marker cut off, which no
+	// longer looks like a sequence to anything.
+	//
+	// The introducer is the only thing that says where a sequence starts, so it has to be
+	// read before it is erased.
+	return sanitiseLine(stripKeySequences(strings.TrimSpace(r.line))), true
+}
+
+// awaitLine waits for the rest of a line, applying what the goroutines beside the loop posted
+// while it waits. It reports false when ctx ended first.
+func (t *TUI) awaitLine(ctx context.Context, ch chan lineResult) (lineResult, bool) {
+	for {
+		select {
+		case r := <-ch:
+			return r, true
+		case <-ctx.Done():
+			go func() { <-ch }()
+			return lineResult{}, false
+		case <-t.woken():
+			t.applyPosted()
+		}
 	}
 }
 
@@ -391,6 +406,8 @@ func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
 			return r.b, true
 		case <-ctx.Done():
 			return 0, false
+		case <-t.woken():
+			t.applyPosted()
 		case p := <-progress:
 			t.current.onProgress(p)
 		case c := <-approvals:

@@ -277,6 +277,8 @@ type TUI struct {
 	// them (see coalesce). Both are guarded by draw.
 	holding int
 	dirty   bool
+	// posts is the work the goroutines beside the input loop hand to it (see viewowner.go).
+	posts viewPosts
 	// wrapped keeps the rows of the messages already laid out (see wrapcache.go).
 	wrapped wrapCache
 
@@ -309,6 +311,8 @@ func New(runner Runner) *TUI {
 // context is cancelled.
 func (t *TUI) Run(ctx context.Context) int {
 	t.loopCtx = ctx
+	// From here on the input loop is the only goroutine that changes or paints the view.
+	t.ownView()
 	t.drawFrame()
 
 	// The confirmation channel is installed before anything can run: a turn that proposes a
@@ -331,6 +335,9 @@ func (t *TUI) Run(ctx context.Context) int {
 	// that unwinds through here — because a cleanup attached to one of them is a cleanup that
 	// leaks on the others.
 	defer t.clearOnExit()
+	// What the goroutines beside the loop posted while it was ending (the upgrade offer of a
+	// session that lasted an instant) is applied on the way out, after they were waited for.
+	defer t.applyPosted()
 
 	// A resize repaints at the new geometry. The read below cannot be interrupted by
 	// a signal — the terminal is not in raw mode, so ReadByte blocks until a line
@@ -425,7 +432,7 @@ func (t *TUI) paintOnResize() func() {
 	go func() {
 		defer painting.Done()
 		for range resized {
-			t.drawFrame()
+			t.post(t.drawFrame) // painted by the input loop, which owns what the frame reads
 		}
 	}()
 	return func() {

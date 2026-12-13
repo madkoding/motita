@@ -83,8 +83,11 @@ func (t *TUI) watchPRs(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		if all, err := sw.ListSessions(ctx); err == nil {
-			t.notePRs(seen, all)
-			t.noteWorking(all)
+			// Applied by the input loop, which owns the view; seen is only ever touched there.
+			t.post(func() {
+				t.notePRs(seen, all)
+				t.noteWorking(all)
+			})
 		}
 		select {
 		case <-ctx.Done():
@@ -118,8 +121,8 @@ func (t *TUI) notePRs(seen map[string]prSeen, all []SessionInfo) {
 	}
 }
 
-// raiseNotice shows a line in the footer for a while. It is called from beside the input loop, so
-// the field is guarded by the painter's lock.
+// raiseNotice shows a line in the footer for a while. It runs on the input loop (watchPRs posts
+// it), and the field stays under the painter's lock for the readers that still take it.
 //
 // It also rings the terminal's bell: a notice that arrives while the terminal is in another tab or
 // window is exactly the one nobody is looking at, and the terminal turns the bell into a mark on the
@@ -133,14 +136,16 @@ func (t *TUI) raiseNotice(text string) {
 	fmt.Fprint(t.Out, "\a")
 	t.draw.Unlock()
 	time.AfterFunc(prNoticeFor, func() {
-		t.draw.Lock()
-		cleared := t.liveNotice == text
-		if cleared {
-			t.liveNotice = ""
-		}
-		t.draw.Unlock()
-		if cleared {
-			t.drawFrame()
-		}
+		t.post(func() {
+			t.draw.Lock()
+			cleared := t.liveNotice == text
+			if cleared {
+				t.liveNotice = ""
+			}
+			t.draw.Unlock()
+			if cleared {
+				t.drawFrame()
+			}
+		})
 	})
 }

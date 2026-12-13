@@ -101,6 +101,8 @@ func (t *TUI) awaitRun(ctx context.Context, progress <-chan string, done <-chan 
 			// snapshot of its agents: lost, the panel showed them running forever.
 			drainProgress(progress, onProgress)
 			return out
+		case <-t.woken():
+			t.applyPosted()
 		case <-ctx.Done():
 			// Waiting here is bounded: the runner watches this very context, and
 			// it sends exactly once into a buffered channel.
