@@ -282,6 +282,7 @@ func (t *TUI) drawFrame() {
 	}
 
 	w, h := t.size()
+	t.repaintOnGeometryChange(w, h)
 	lines, prompt := t.layout(w, h)
 
 	var b strings.Builder
@@ -393,6 +394,21 @@ func (t *TUI) invalidateScreen() {
 	t.paintedScreen = false
 }
 
+// repaintOnGeometryChange wipes the screen when the frame is about to be drawn for a size other
+// than the last one. A width change alone keeps the row count, so the row diff would rewrite only
+// the rows whose text changed and leave the old frame's reflowed rows on screen (measured: 100 to
+// 80 columns rewrote 10 of 30 rows). Called with draw held.
+func (t *TUI) repaintOnGeometryChange(w, h int) {
+	if t.paintedW == w && t.paintedH == h {
+		return
+	}
+	if t.paintedScreen {
+		fmt.Fprint(t.Out, "\x1b[2J")
+		t.invalidateScreen()
+	}
+	t.paintedW, t.paintedH = w, h
+}
+
 // size returns the drawing area. An explicit Width/Height always wins (tests and
 // embedders set them); otherwise the conventional COLUMNS/LINES variables are
 // read — an interactive shell exports both and refreshes them on resize — and
@@ -416,7 +432,7 @@ func (t *TUI) size() (int, int) {
 	// moved to 60 columns and its child still read 100 from the environment, while
 	// `stty size` under the same conditions reported the truth.
 	if w <= 0 || h <= 0 {
-		if tw, th, ok := ttySize(); ok {
+		if tw, th, ok := t.cachedTTYSize(); ok {
 			if w <= 0 {
 				w = tw
 			}

@@ -152,6 +152,10 @@ type TUI struct {
 	// environment": tests set them to make the layout deterministic, and an
 	// embedder can pin them to a fixed size.
 	Width, Height int
+	// term caches the terminal driver's size (see terminalsize.go).
+	term termSize
+	// paintedW and paintedH are the geometry the last frame was drawn for. Guarded by draw.
+	paintedW, paintedH int
 
 	// lastFrame is the rows as they were last written, and paintedScreen says whether anything
 	// has been written yet. Together they let a repaint write only what changed instead of the
@@ -418,6 +422,7 @@ func (t *TUI) paintOnResize() func() {
 	go func() {
 		defer painting.Done()
 		for range resized {
+			t.refreshSize()
 			t.drawFrame()
 		}
 	}()
