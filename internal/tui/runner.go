@@ -909,7 +909,8 @@ func (r *AppRunner) conversation(cfg config.Config, engine session.Summariser) *
 		r.runtimeNote = ""
 		r.applyRuntimeNote()
 	}
-	r.session.Summariser = engine
+	// A nil engine (SetPinnedPlan only wants the session) keeps the summariser already set.
+	r.session.SetSummariser(engine)
 	return r.session
 }
 

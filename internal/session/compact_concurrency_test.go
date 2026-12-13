@@ -113,3 +113,43 @@ func TestCompactionAndAppendsRunConcurrently(t *testing.T) {
 		t.Errorf("%d of the %d appended messages survived", seen, appends)
 	}
 }
+
+// SetSummariser ignores nil, also a nil pointer in the interface: an edit of the pinned plan asked
+// for the session with no engine, which left it without a summariser and every later compaction
+// failed with ErrNoSummariser (G11).
+func TestSetSummariserKeepsTheOneSetForNil(t *testing.T) {
+	sum := &stubSummariser{out: "the account"}
+	s := fullSession(sum)
+	var none *stubSummariser
+	s.SetSummariser(nil)
+	s.SetSummariser(none)
+	if err := s.Compact(context.Background()); err != nil {
+		t.Fatalf("compaction failed after a nil summariser was set: %v", err)
+	}
+	if sum.calls != 1 {
+		t.Errorf("the summariser was called %d times, want 1", sum.calls)
+	}
+}
+
+// SetSummariser takes the lock a compaction reads it under: run with -race, a compaction on one
+// goroutine and the summariser being replaced on another must not race (G11).
+func TestSetSummariserDuringCompactionDoesNotRace(t *testing.T) {
+	answer := funcSummariser(func(context.Context, []llm.Message) (string, error) { return "the account", nil })
+	s := fullSession(answer)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 50; i++ {
+			s.SetSummariser(answer)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		_ = s.Compact(context.Background())
+	}()
+	wg.Wait()
+	if s.Compactions() != 1 {
+		t.Errorf("compactions = %d, want 1", s.Compactions())
+	}
+}

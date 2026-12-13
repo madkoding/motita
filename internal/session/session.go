@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -45,7 +46,8 @@ type Session struct {
 	// A summary of the last exchange is useless: the user is still talking about it.
 	KeepRecent int
 
-	// Summariser performs the compaction, and Model is what the provider is told.
+	// Summariser performs the compaction, and Model is what the provider is told. Set it before
+	// the session is shared; once it is, use SetSummariser, which takes the lock.
 	Summariser Summariser
 	Model      string
 
@@ -291,11 +293,11 @@ func (s *Session) Compact(ctx context.Context) error {
 	if !s.NeedsCompaction() {
 		return nil
 	}
-	removed, carried, gen, err := s.compactionInput()
+	removed, carried, gen, sum, err := s.compactionInput()
 	if err != nil {
 		return err
 	}
-	summary, err := s.summarise(ctx, carried, removed)
+	summary, err := s.summarise(ctx, sum, carried, removed)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -338,9 +340,32 @@ func (s *Session) keptRequest(n int) []llm.Message {
 	return []llm.Message{request}
 }
 
+// SetSummariser replaces the summariser under the lock, so a compaction running on another
+// goroutine reads either the old one or the new one. A nil one (or a nil pointer in the
+// interface) is ignored: a caller that only wants the session, such as an edit of the pinned
+// plan, left it without a summariser and every later compaction failed with ErrNoSummariser.
+func (s *Session) SetSummariser(sum Summariser) {
+	if isNil(sum) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Summariser = sum
+}
+
+// isNil says whether sum holds nothing, including a nil pointer of a concrete type.
+func isNil(sum Summariser) bool {
+	if sum == nil {
+		return true
+	}
+	v := reflect.ValueOf(sum)
+	return v.Kind() == reflect.Pointer && v.IsNil()
+}
+
 // compactionInput copies, under the lock, what a compaction summarises: the messages before the
-// verbatim tail, the account already carried, and the compaction count it was read at.
-func (s *Session) compactionInput() ([]llm.Message, string, int, error) {
+// verbatim tail, the account already carried, the compaction count it was read at and the
+// summariser to ask.
+func (s *Session) compactionInput() ([]llm.Message, string, int, Summariser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	keep := s.KeepRecent
@@ -351,7 +376,7 @@ func (s *Session) compactionInput() ([]llm.Message, string, int, error) {
 		// Nothing to summarise yet: the window is smaller than the tail that must stay
 		// verbatim, which no amount of summarising can fix. Reporting it is better than
 		// looping.
-		return nil, "", 0, fmt.Errorf(
+		return nil, "", 0, nil, fmt.Errorf(
 			"the context is full but only %d messages are held, fewer than the %d kept verbatim",
 			len(s.messages), keep)
 	}
@@ -363,9 +388,9 @@ func (s *Session) compactionInput() ([]llm.Message, string, int, error) {
 	}
 	if s.Summariser == nil {
 		s.lastErr = ErrNoSummariser
-		return nil, "", 0, s.lastErr
+		return nil, "", 0, nil, s.lastErr
 	}
-	return append([]llm.Message(nil), s.messages[:cut]...), s.summary, s.compactions, nil
+	return append([]llm.Message(nil), s.messages[:cut]...), s.summary, s.compactions, s.Summariser, nil
 }
 
 // compactPrompt is what the summariser is asked. It is written as an instruction to a
@@ -398,8 +423,11 @@ not in the conversation.`
 // summarise asks for the account. The messages being removed are handed over as a
 // transcript, which is what the model can read without ambiguity.
 //
-// carried is the account already held, passed in rather than read: this runs without the lock.
-func (s *Session) summarise(ctx context.Context, carried string, removed []llm.Message) (string, error) {
+// sum and carried are the summariser and the account already held, passed in rather than read:
+// this runs without the lock.
+func (s *Session) summarise(
+	ctx context.Context, sum Summariser, carried string, removed []llm.Message,
+) (string, error) {
 	var b strings.Builder
 	if carried != "" {
 		// The account already carried is compacted together with what is being removed,
@@ -417,7 +445,7 @@ func (s *Session) summarise(ctx context.Context, carried string, removed []llm.M
 		{Role: "system", Content: compactPrompt},
 		{Role: "user", Content: b.String()},
 	}
-	out, err := s.Summariser.Complete(ctx, req)
+	out, err := sum.Complete(ctx, req)
 	if err != nil {
 		return "", fmt.Errorf("could not compact the context: %w", err)
 	}

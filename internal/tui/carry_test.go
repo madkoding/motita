@@ -8,6 +8,7 @@ import (
 
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/config"
+	"github.com/madkoding/motita/internal/llm"
 	"github.com/madkoding/motita/internal/session"
 )
 
@@ -194,5 +195,20 @@ func TestThePlanStateIsReadFromDisk(t *testing.T) {
 		if got := r.PinnedPlanState(); got != want {
 			t.Errorf("%s read as %q, want %q", raw, got, want)
 		}
+	}
+}
+
+// TestEditingThePlanKeepsTheSummariser: changing the pinned plan between turns asks for the session
+// with no engine, and that left it without a summariser, so the next compaction failed with
+// ErrNoSummariser (G11).
+func TestEditingThePlanKeepsTheSummariser(t *testing.T) {
+	cfg := config.Default()
+	r := newContextRunner(t, cfg)
+	r.SetContextID("conv-g11")
+	engine := &llm.Client{}
+	s := r.conversation(cfg, engine)
+	r.SetPinnedPlan("1. x\n2. y\n3. z")
+	if s.Summariser != engine {
+		t.Errorf("the summariser after a plan edit = %v, want the turn's engine", s.Summariser)
 	}
 }
