@@ -31,6 +31,9 @@ func (t *TUI) forge() gitforge.Store {
 
 // announceGit is the startup nudge. It reads the credential files only (no network), says
 // nothing when any host is connected, and speaks once per interface.
+//
+// It is a line of the notice, not a message: a message would end the welcome screen, and with it
+// the guide, the missing-key fix and any other notice the user opened the interface to.
 func (t *TUI) announceGit() {
 	if t.gitNudged {
 		return
@@ -41,7 +44,13 @@ func (t *TUI) announceGit() {
 			return
 		}
 	}
-	t.addMessage(AuthorSystem, t.tr(gitNudgeText))
+	nudge := t.tr(gitNudgeText)
+	t.draw.Lock()
+	if t.Notice != "" {
+		nudge = t.Notice + "\n" + nudge
+	}
+	t.Notice = nudge
+	t.draw.Unlock()
 }
 
 // runGit is /git: status, connect, disconnect and repos.

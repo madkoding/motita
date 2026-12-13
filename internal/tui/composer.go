@@ -55,12 +55,8 @@ func (t *TUI) inputBoxLines() []string {
 	outer := w - leftMargin - 1 // the same span as the rule above the conversation
 	inner := t.inputWidth()
 
-	text := t.composerLabel() + t.shownDraft()
-	wrapped := wrapVisible(text, inner)
-	if len(wrapped) > inputRows {
-		// Keep the END: the user is typing there, and the tail is what matters.
-		wrapped = wrapped[len(wrapped)-inputRows:]
-	}
+	// The rows that hold the caret: the END while typing there, since the tail is what matters.
+	wrapped, _, _ := t.inputView()
 
 	side := t.muted(glyphRail)
 	out := make([]string, 0, inputRows+2)
@@ -151,7 +147,17 @@ func (t *TUI) modeTitle() (string, string) {
 // It breaks mid-word: the input can receive a long path or a URL with no space in it, and
 // refusing to break would push the text out of its box. Escape sequences cost no columns, so
 // only visible runes are counted.
+//
+// A newline starts a new row. Left inside a row it moves the terminal's cursor mid-frame, which
+// is how a heredoc in the approval window shifted the frame and broke the row-by-row repaint.
 func wrapVisible(s string, width int) []string {
+	if strings.IndexByte(s, '\n') >= 0 {
+		var out []string
+		for _, part := range strings.Split(s, "\n") {
+			out = append(out, wrapVisible(part, width)...)
+		}
+		return out
+	}
 	if width < 1 {
 		width = 1
 	}
@@ -240,14 +246,9 @@ func (t *TUI) composerPrompt(rowsBelow int) string {
 	// at all. The user sees a cursor that is not where they are typing.
 	//
 	// It is derived from the same wrap the box draws with, so the two cannot disagree.
-	wrapped := wrapVisible(t.composerLabel()+t.shownDraft(), t.inputWidth())
-	row := len(wrapped) - 1
+	_, row, caretCol := t.inputView()
 	// The text starts after the margin, the box's side and the space beside it.
-	col := leftMargin + 2 + visibleLen(wrapped[row])
-	if row >= inputRows {
-		// The box shows only the last inputRows rows, so the cursor is on the last visible one.
-		row = inputRows - 1
-	}
+	col := leftMargin + 2 + caretCol
 	// rowsBelow counts the rows AFTER the cursor's row: everything the caller listed below the
 	// input, plus the box's own rows that come after it.
 	// rowsBelow is never negative: the caller counts at least the rule and the status bar below

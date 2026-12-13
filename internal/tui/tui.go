@@ -121,13 +121,16 @@ type TUI struct {
 	// which drive the live editor through a pipe.
 	LiveInput bool
 
-	// Notice is shown at the top of the welcome screen until the first message: what just happened
-	// before the interface opened, such as a setup that was completed. Empty shows nothing.
+	// Notice is shown at the top of the welcome screen, or under the conversation when there is
+	// one, until the user's next message: what just happened before the interface opened, such as
+	// a setup that was completed. Empty shows nothing.
 	Notice string
 
 	// liveNotice is a line raised while the interface runs (a pull request's CI ended): shown in the
 	// footer for a while. It is guarded by draw, like everything the painter reads.
 	liveNotice string
+	// noticeTimers take live notices down; Run stops them on the way out. Guarded by draw.
+	noticeTimers []*time.Timer
 
 	// Width and Height override the drawing area. Zero means "ask the
 	// environment": tests set them to make the layout deterministic, and an
@@ -245,6 +248,10 @@ type TUI struct {
 	// the editing, which is what makes a live completion popup possible: the candidate list
 	// has to know what has been typed so far.
 	draft string
+	// caret is where typing goes in the draft (see draft.go), and heldDraft is a draft kept
+	// aside while the search has the input.
+	caret     caret
+	heldDraft string
 	// scroll is how many rows the conversation is lifted above its newest line.
 	// Zero means "pinned to the bottom", which is where a chat belongs: new
 	// output arrives at the end. Raising it walks back through history, which is
@@ -371,6 +378,8 @@ func (t *TUI) Run(ctx context.Context) int {
 	}
 
 	// The CI of a session's pull request is followed by the gateway; the notices are raised here.
+	// Their timers are stopped after the watcher has ended (defers run in reverse).
+	defer t.stopNotices()
 	if _, ok := t.Runner.(SessionSwitcher); ok {
 		defer beside(ctx, t.watchPRs)()
 	}
@@ -887,6 +896,10 @@ func (t *TUI) cycleReasoning() {
 func (t *TUI) addMessage(author Author, text string) {
 	t.draw.Lock()
 	t.messages = append(t.messages, Message{Author: author, Text: text})
+	if author == AuthorUser {
+		// The notice is news until the user's next message, which is when it has been read.
+		t.Notice = ""
+	}
 	t.draw.Unlock()
 	t.drawFrame()
 }
@@ -1004,14 +1017,23 @@ func buildHelp(lang i18n.Lang) string {
 	b.WriteString(tr("Keys (no Enter needed)") + "\n")
 	for _, h := range [][2]string{
 		{"Enter", "send what you typed"},
-		{"Tab", "switch between Task and Plan"},
+		{"Tab", "switch mode: Task, Plan, Auto"},
 		{"/", "open the command list (↑↓ choose, → complete)"},
-		{"↑↓ PgUp PgDn", "scroll the conversation (also j/k, Ctrl+U/Ctrl+D)"},
-		{"g / G", "oldest / newest"},
+		{"↑↓ PgUp PgDn", "scroll the conversation (also Ctrl+U/Ctrl+D)"},
+		{"Home / End", "oldest / newest"},
+		{"← → Ctrl+A/E", "move in what you typed (Ctrl+W deletes a word)"},
 		{"Ctrl+F", "search the conversation (or /find)"},
 		{"Ctrl+G", "show or hide the run's agents (or /agents)"},
 		{"Esc", "close / stop the running task / back to the newest"},
 		{"Ctrl+C", "stop and quit"},
+	} {
+		b.WriteString("  " + pad(h[0], 16) + tr(h[1]) + "\n")
+	}
+	// The letter keys are read only as a whole line, so they are listed apart, with their Enter.
+	b.WriteString("\n" + tr("Typed alone, then Enter") + "\n")
+	for _, h := range [][2]string{
+		{"j / k", "one line newer / older"},
+		{"g / G", "oldest / newest"},
 	} {
 		b.WriteString("  " + pad(h[0], 16) + tr(h[1]) + "\n")
 	}

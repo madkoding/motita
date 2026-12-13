@@ -17,6 +17,16 @@ func IsTerminal(w interface{ Write([]byte) (int, error) }) bool { return termcap
 // isTerminalOut is the internal spelling used by the mouse code.
 func isTerminalOut(w interface{ Write([]byte) (int, error) }) bool { return IsTerminal(w) }
 
+// takesModes reports whether the terminal modes (bracketed paste, mouse reports) may be asked
+// of w: a terminal that interprets escapes, which a pipe, a file and TERM=dumb are not.
+//
+// It is NOT the colour decision. NO_COLOR asks for no colour, and a terminal without colour still
+// marks pastes and reports the wheel: deciding by colour turned a multi-line paste into several
+// messages for everyone who set NO_COLOR.
+func takesModes(w interface{ Write([]byte) (int, error) }) bool {
+	return termcap.Detect(os.LookupEnv, w).Escapes
+}
+
 // parseSmallInt reads a non-negative decimal without pulling in strconv on a hot path,
 // and without accepting signs or spaces that would let a malformed report through.
 func parseSmallInt(s string) (int, bool) {

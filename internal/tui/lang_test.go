@@ -152,6 +152,14 @@ func TestTheConfirmationSpeaksSpanish(t *testing.T) {
 		!strings.Contains(window, "s o y = sí") { // spanish-fixture: the Spanish window
 		t.Errorf("window:\n%s", window)
 	}
+	tui.confirm = &confirmState{req: agent.ApprovalRequest{Command: strings.Repeat("rm -rf build ", 200)},
+		reply: make(chan bool, 1)}
+	window = strings.Join(tui.confirmLines(6), "\n")
+	for _, want := range []string{"filas arriba", "leer el resto"} { // spanish-fixture: the paged window
+		if !strings.Contains(window, want) {
+			t.Errorf("paged window lacks %q:\n%s", want, window)
+		}
+	}
 	req := agent.ApprovalRequest{Command: " ls "}
 	got := confirmHintText(i18n.ES, req, true)
 	if got != "[aprobado por el usuario] ls" { // spanish-fixture: the Spanish record
