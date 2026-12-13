@@ -28,7 +28,7 @@ func TestTypingInAConfigViewDoesNotStartTheWizard(t *testing.T) {
 		t.Errorf("text typed after the setup must run as a task (called=%v task=%q)", runner.taskCalled, runner.lastTask)
 	}
 	if tui.screen != ScreenTask {
-		t.Errorf("the interface must be back in Task mode after the setup, got %s", tui.screen)
+		t.Errorf("the interface must be back in Task mode after the setup, got %d", tui.screen)
 	}
 }
 
@@ -92,7 +92,7 @@ func TestTheEmptyStateIsDrawnWithoutABorder(t *testing.T) {
 
 			body := stripANSI(strings.Join(tui.chatLines(tui.conversationWidth()), "\n"))
 			if strings.Contains(body, glyphTopLeft) || strings.Contains(body, glyphRail) {
-				t.Errorf("width %d, screen %s: the conversation must not be boxed: %q", w, s, body)
+				t.Errorf("width %d, screen %d: the conversation must not be boxed: %q", w, s, body)
 			}
 			// Every row stays inside the drawing area: the margin is spent before the text.
 			for _, l := range strings.Split(body, "\n") {

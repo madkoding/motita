@@ -256,14 +256,14 @@ func TestEmptyStatePerScreen(t *testing.T) {
 		{ScreenModels, "Press Enter to ask the provider"},
 		{ScreenConfig, "Press Enter to run the setup again"},
 	} {
-		t.Run(tc.screen.String(), func(t *testing.T) {
+		t.Run(tc.want, func(t *testing.T) {
 			tui := newFakeTUI("q\n", &fakeRunner{})
 			tui.screen = tc.screen
 			tui.Width, tui.Height = 80, 40
 			tui.Run(context.Background())
 			frame := stripANSI(lastFrame(t, tui))
 			if !strings.Contains(frame, tc.want) {
-				t.Errorf("the empty %s view must explain itself: %q", tc.screen, frame)
+				t.Errorf("the empty %d view must explain itself: %q", tc.screen, frame)
 			}
 		})
 	}
@@ -284,7 +284,7 @@ func TestTypingInAModelsViewDoesNotRerunIt(t *testing.T) {
 		t.Errorf("typed text in the models view must run as a task (called=%v task=%q)", runner.taskCalled, runner.lastTask)
 	}
 	if tui.screen != ScreenTask {
-		t.Errorf("running a task moves the view to Task, got %s", tui.screen)
+		t.Errorf("running a task moves the view to Task, got %d", tui.screen)
 	}
 }
 

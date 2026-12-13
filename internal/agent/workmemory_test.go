@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -164,7 +166,7 @@ func TestIsReadAndIsWrite(t *testing.T) {
 
 func TestWorkMemoryBounds(t *testing.T) {
 	var m workMemory
-	if m.render() != "" {
+	if m.renderReads()+m.renderNotes() != "" {
 		t.Error("an empty memory renders nothing")
 	}
 	m.setNotes("   ")
@@ -187,11 +189,12 @@ func TestWorkMemoryBounds(t *testing.T) {
 	if len(m.order) != 20 {
 		t.Errorf("order = %d entries", len(m.order))
 	}
-	if got := len(m.render()); got > evidenceTotal+notesMax+4000 {
+	if got := len(m.renderReads() + m.renderNotes()); got > evidenceTotal+notesMax+4000 {
 		t.Errorf("render = %d bytes: the kept reads must stay bounded", got)
 	}
-	if !strings.Contains(m.render(), "(round 99) $ cat f3") {
-		t.Error("the newest read must be shown first")
+	reads := m.renderReads()
+	if !strings.HasSuffix(strings.TrimSpace(reads), "$ cat f3\nagain") || strings.Contains(reads, "$ cat f0\n") {
+		t.Error("the newest read must be shown, last, and the oldest one dropped to fit")
 	}
 	m.invalidate()
 	if _, ok := m.recall("cat f3"); ok || len(m.order) != 0 {
@@ -308,5 +311,67 @@ func TestAResumedRunStartsFromTheWorkItHadDone(t *testing.T) {
 	}
 	if n := len(e.agent.Transcript()); n != 1 {
 		t.Errorf("a resumed run continues its own turn, got %d turns", n)
+	}
+}
+
+// TestTheRoundLogDoesNotRepeatAKeptRead (G1): a read the prompt shows whole under WHAT YOU HAVE
+// ALREADY READ is replaced in the round's output by a pointer to it; a read of another round, one
+// shown cut, one too short to be worth it and anything that is not a kept read stay as they were.
+func TestTheRoundLogDoesNotRepeatAKeptRead(t *testing.T) {
+	long := strings.Repeat("a line of the file\n", 20)
+	var m workMemory
+	m.remember("cat  a.txt", 2, long)
+	m.remember("cat b.txt", 1, long)
+	m.remember("cat c.txt", 2, "short\n")
+	m.remember("cat d.txt", 2, strings.TrimSuffix(long, "\n"))
+	m.remember("cat big.txt", 2, strings.Repeat("x", evidenceEach+1))
+	out := "$ cat  a.txt\n" + long + "[exit=0]\n" +
+		"$ cat b.txt\n" + long + "[exit=0]\n" +
+		"$ cat c.txt\nshort\n[exit=0]\n" +
+		"$ cat d.txt\n" + long + "[exit=0]\n" +
+		"$ cat big.txt\n" + strings.Repeat("x", evidenceEach+1) + "\n[exit=0]\n" +
+		"$ go test\nok\n[exit=0]\n"
+	got := m.elide(out, 2)
+	want := "$ cat  a.txt\n" + heldNote + "[exit=0]\n" +
+		"$ cat b.txt\n" + long + "[exit=0]\n" +
+		"$ cat c.txt\nshort\n[exit=0]\n" +
+		"$ cat d.txt\n" + heldNote + "[exit=0]\n" +
+		"$ cat big.txt\n" + strings.Repeat("x", evidenceEach+1) + "\n[exit=0]\n" +
+		"$ go test\nok\n[exit=0]\n"
+	if got != want {
+		t.Errorf("elide:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestAWriteDropsOnlyTheReadsItChanged (G7): after a write, a read of a file that still has the
+// content it was read with is kept; a read of the file that changed, of a file that is gone, and
+// every read that is not of one file are dropped.
+func TestAWriteDropsOnlyTheReadsItChanged(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var m workMemory
+	m.sync(dir)
+	m.remember("cat a.txt", 1, "a.txt")
+	m.remember("cat "+filepath.Join(dir, "c.txt"), 1, "c.txt")
+	m.remember("cat b.txt", 1, "b.txt")
+	m.remember("sed -n '1,5p' gone.txt", 1, "")
+	m.remember("grep -r txt .", 1, "a.txt b.txt")
+	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !m.sync(dir) {
+		t.Fatal("a file changed")
+	}
+	for cmd, kept := range map[string]bool{
+		"cat a.txt": true, "cat " + filepath.Join(dir, "c.txt"): true,
+		"cat b.txt": false, "sed -n '1,5p' gone.txt": false, "grep -r txt .": false,
+	} {
+		if _, ok := m.recall(cmd); ok != kept {
+			t.Errorf("%s: kept = %v, want %v", cmd, ok, kept)
+		}
 	}
 }

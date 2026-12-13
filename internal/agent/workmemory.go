@@ -15,13 +15,17 @@ package agent
 //   - EVIDENCE. The output of a command that only READS is kept whole, keyed by the
 //     command, and shown to every later round under its own heading, outside the journal's
 //     compaction. A read that would return the same thing (nothing has been written since)
-//     is not run again: the model is told where the answer is. A write invalidates every
-//     kept read, because after it the files may say something else.
+//     is not run again: the model is told where the answer is. A write invalidates the kept
+//     reads whose answer may have changed: a read of one file while that file is unchanged
+//     stays, anything else (a grep, a listing) is dropped.
 //   - NOTES. The model may write down what it has decided and what is left. They are
 //     replaced whole each time, so they stay short, and they are shown every round.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -44,11 +48,16 @@ const (
 type readRecord struct {
 	round  int
 	output string
+	// command is the line as it was written, which is how the round's output names it.
+	command string
 	// path and from..to say which lines of which file this read holds, when it was a plain
 	// file read (cat, sed -n 'A,Bp', head). They are what lets a DIFFERENT command that asks
 	// for lines already held be answered from memory instead of being run again.
 	path     string
 	from, to int
+	// sum is the hash of that file's content when it was read, "" when it is not a file read or
+	// the file could not be hashed: what tells a write elsewhere from a write to this file.
+	sum string
 }
 
 // workMemory is what a run remembers besides the journal. The zero value is empty and usable.
@@ -68,6 +77,8 @@ type workMemory struct {
 	unsynced bool
 	// verif is the last run of every check the run executed itself (see verify.go).
 	verif map[string]verifRecord
+	// dir is the working directory the last sync looked at, where a file read's path is resolved.
+	dir string
 	// installs is the last run of every dependency install by package manager (see unrunnable.go).
 	installs map[string]verifRecord
 	// executed and recalled count, for the round in progress, the commands that ran and the
@@ -80,21 +91,29 @@ func readKey(command string) string {
 	return strings.Join(strings.Fields(command), " ")
 }
 
-// layout says which kept reads the prompt actually shows, and which of those are shown in full.
-// Newest first, each capped at evidenceEach, all capped at evidenceTotal. It is the single place
-// that decides this, because "what the model was shown" and "what may be answered from memory"
-// must be the same set: telling the model a read is "under WHAT YOU HAVE ALREADY READ" when the
-// prompt dropped it to fit is how a run ends up unable to see a file it is forbidden to re-read.
-func (m *workMemory) layout() (shown, whole map[string]bool) {
-	shown, whole = map[string]bool{}, map[string]bool{}
+// caps says which kept reads the prompt actually shows, and how many bytes of each: newest first,
+// each capped at evidenceEach, all capped at evidenceTotal. It is the single place that decides
+// this, because "what the model was shown" and "what may be answered from memory" must be the same
+// set: telling the model a read is "under WHAT YOU HAVE ALREADY READ" when the prompt dropped it to
+// fit is how a run ends up unable to see a file it is forbidden to re-read.
+func (m *workMemory) caps() map[string]int {
+	caps := map[string]int{}
 	left := evidenceTotal
 	for i := len(m.order) - 1; i >= 0 && left > 0; i-- {
 		key := m.order[i]
-		out := m.reads[key].output
 		limit := min(evidenceEach, left)
+		caps[key] = limit
+		left -= min(len(m.reads[key].output), limit)
+	}
+	return caps
+}
+
+// layout is caps as the reads shown, and those of them shown in full.
+func (m *workMemory) layout() (shown, whole map[string]bool) {
+	shown, whole = map[string]bool{}, map[string]bool{}
+	for key, limit := range m.caps() {
 		shown[key] = true
-		whole[key] = len(out) <= limit
-		left -= min(len(out), limit)
+		whole[key] = len(m.reads[key].output) <= limit
 	}
 	return shown, whole
 }
@@ -146,7 +165,8 @@ func (m *workMemory) remember(command string, round int, output string) {
 	if path != "" && to != wholeFile && strings.Count(strings.TrimRight(output, "\n"), "\n")+1 < to-from+1 {
 		to = wholeFile
 	}
-	m.reads[key] = readRecord{round: round, output: output, path: path, from: from, to: to}
+	m.reads[key] = readRecord{round: round, output: output, command: command, path: path, from: from, to: to,
+		sum: fileSum(m.dir, path)}
 	m.order = append(m.order, key)
 }
 
@@ -160,8 +180,9 @@ func (m *workMemory) forget(key string) {
 	}
 }
 
-// sync compares the working tree with the one last seen and drops every kept read when it
-// differs, or when it cannot be told. It reports whether the reads were dropped.
+// sync compares the working tree with the one last seen and, when it differs or cannot be told,
+// drops every kept read whose answer may have changed (see invalidate). It reports whether the
+// tree differed.
 //
 // It replaces "this command LOOKS like a write, so forget everything": `npm install`, `go test`
 // and `git status` all look like writes, run in every long task, and changed none of the files
@@ -169,7 +190,7 @@ func (m *workMemory) forget(key string) {
 func (m *workMemory) sync(dir string) bool {
 	cur, src, ok := treeFingerprints(dir)
 	changed := !ok || !m.fpOK || cur != m.fp
-	m.fp, m.fpOK, m.src, m.unsynced = cur, ok, src, false
+	m.fp, m.fpOK, m.src, m.unsynced, m.dir = cur, ok, src, false, dir
 	if changed {
 		m.invalidate()
 	}
@@ -185,10 +206,34 @@ func (m *workMemory) sources(dir string) (string, bool) {
 	return treeFingerprint(dir, true)
 }
 
-// invalidate drops every kept read: something was written, so none of them can be trusted.
+// invalidate drops the kept reads that a write may have changed: every read that is not of one
+// file (a grep, a listing, a git log), and every file read whose file no longer has the content
+// it had when it was read. Measured: any write used to drop every read, and the model read again
+// files nobody had touched.
 func (m *workMemory) invalidate() {
-	m.reads = nil
-	m.order = nil
+	for _, key := range append([]string(nil), m.order...) {
+		rec := m.reads[key]
+		if rec.sum == "" || fileSum(m.dir, rec.path) != rec.sum {
+			m.forget(key)
+		}
+	}
+}
+
+// fileSum is the hash of the content of the file at path, relative to dir unless absolute, and ""
+// when there is no path or the file cannot be read.
+func fileSum(dir, path string) string {
+	if path == "" || dir == "" {
+		return ""
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // setNotes replaces the notes. Blank input leaves them as they were: a reply that carries no
@@ -199,30 +244,63 @@ func (m *workMemory) setNotes(s string) {
 	}
 }
 
-// render is what the execute phase reads next to the journal. It is empty when there is
-// nothing to show, so a first round is unchanged.
-func (m *workMemory) render() string {
-	var b strings.Builder
-	if m.notes != "" {
-		b.WriteString("\n## YOUR NOTES\nWritten by you in earlier rounds. They are yours to keep " +
-			"current: send \"notes\" again to replace them.\n")
-		b.WriteString(m.notes)
-		b.WriteString("\n")
+// renderNotes is the model's notes for the execute phase, "" when it has written none.
+func (m *workMemory) renderNotes() string {
+	if m.notes == "" {
+		return ""
 	}
-	if len(m.order) > 0 {
-		b.WriteString("\n## WHAT YOU HAVE ALREADY READ\nThe full output of read-only commands run " +
-			"earlier and still valid: nothing has been changed since. It is HERE, so do not run " +
-			"these commands again - a repeat is not executed.\n")
-		left := evidenceTotal
-		for i := len(m.order) - 1; i >= 0 && left > 0; i-- {
-			key := m.order[i]
-			rec := m.reads[key]
-			out := truncateMiddle(rec.output, min(evidenceEach, left))
-			left -= len(out)
-			fmt.Fprintf(&b, "\n### (round %d) $ %s\n%s\n", rec.round, key, out)
+	return "\n## YOUR NOTES\nWritten by you in earlier rounds. They are yours to keep " +
+		"current: send \"notes\" again to replace them.\n" + m.notes + "\n"
+}
+
+// renderReads is the kept reads for the execute phase, "" when there are none, so a first round
+// is unchanged. They are listed OLDEST first: a new read is added at the end, so the reads of the
+// rounds before are the same bytes in the same place, which a provider that caches a repeated
+// prefix (OpenAI, Gemini, llama.cpp) reads again from its cache. Which ones fit is still decided
+// newest first (caps).
+func (m *workMemory) renderReads() string {
+	if len(m.order) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n## WHAT YOU HAVE ALREADY READ\nThe full output of read-only commands run " +
+		"earlier and still valid: nothing has been changed since. It is HERE, so do not run " +
+		"these commands again - a repeat is not executed.\n")
+	caps := m.caps()
+	for _, key := range m.order {
+		limit, shown := caps[key]
+		if !shown {
+			continue
 		}
+		rec := m.reads[key]
+		fmt.Fprintf(&b, "\n### (round %d) $ %s\n%s\n", rec.round, key, truncateMiddle(rec.output, limit))
 	}
 	return b.String()
+}
+
+// heldNote stands in the round log for the output of a read the prompt keeps whole elsewhere.
+const heldNote = "[output kept under \"WHAT YOU HAVE ALREADY READ\" while nothing changes; " +
+	"if it is not there any more, read it again]\n"
+
+// elide is a round's output with the output of every read it made, and that the prompt shows
+// whole under WHAT YOU HAVE ALREADY READ, replaced by heldNote. Measured on a long task, the round
+// log carried each of those reads a second time, byte for byte: 49 KB of a 238 KB prompt by round
+// twelve.
+func (m *workMemory) elide(out string, round int) string {
+	_, whole := m.layout()
+	for _, key := range m.order {
+		rec := m.reads[key]
+		if rec.round != round || !whole[key] || len(rec.output) <= len(heldNote) {
+			continue
+		}
+		body := rec.output
+		if !strings.HasSuffix(body, "\n") {
+			body += "\n"
+		}
+		head := "$ " + rec.command + "\n"
+		out = strings.Replace(out, head+body+"[exit=0]\n", head+heldNote+"[exit=0]\n", 1)
+	}
+	return out
 }
 
 // plainSegments cuts a shell line into its commands at `;`, `&`, `|` and newlines outside quotes.

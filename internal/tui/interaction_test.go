@@ -73,9 +73,6 @@ func TestAuthorAndScreenStrings(t *testing.T) {
 			t.Errorf("Author(%d).String() = %q, want %q", a, got, want)
 		}
 	}
-	if got := Screen(42).String(); got != "?" {
-		t.Errorf("Screen(42).String() = %q, want %q", got, "?")
-	}
 }
 
 // TestTabIsConsumedAndNeverBecomesInput: bufio only stops at a newline, so without
@@ -277,7 +274,7 @@ func TestHelpListsTheCommands(t *testing.T) {
 	// content.
 	//
 	// The screen is still checked below: that SOMETHING of the help is on it.
-	for _, want := range []string{"switch between Task and Plan", "→ complete", "task", "plan", "models", "config",
+	for _, want := range []string{"switch mode: Task, Plan, Auto", "→ complete", "task", "plan", "models", "config",
 		"reasoning", "quit"} {
 		if !strings.Contains(helpText, want) {
 			t.Errorf("the help must mention %q:\n%s", want, helpText)

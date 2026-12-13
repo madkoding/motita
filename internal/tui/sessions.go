@@ -487,6 +487,10 @@ func (t *TUI) stopAndCancel(rc RunController, cancel context.CancelFunc) context
 // conversation keeps the account of the run - and it is why coming back to a session mid-turn
 // shows the work rather than only its latest line.
 func (t *TUI) addProgress(text string) {
+	// A snapshot of the answer is replaced by the next one; frozen, it would pile up.
+	if _, ok := answerSnapshot(text); ok {
+		return
+	}
 	if t.takeAgents(text) {
 		t.advance()
 		return

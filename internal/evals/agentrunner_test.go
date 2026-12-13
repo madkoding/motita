@@ -70,6 +70,7 @@ func fakeModel(t *testing.T, solve bool) *httptest.Server {
 				"reasoning":    "r",
 				"actions":      []map[string]string{{"kind": "command", "description": "d", "command": command}},
 				"final_action": map[string]string{"description": "none", "command": ""},
+				"done":         true,
 			})
 			reply(w, string(action))
 		}

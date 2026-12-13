@@ -689,10 +689,22 @@ func (a *Agent) validateClaim(ctx context.Context, before *runBaseline) anchor.R
 		return anchor.Result{Pass: true, Checks: []anchor.CheckLog{},
 			Reason: "read-only background agent: its answer is the result, and it changed nothing to validate"}
 	}
+	return a.judgeClaim(ctx, before, a.runGate(ctx))
+}
+
+// runGate runs the anchor's checks on the tree as it is. It reports nothing to the user, so it may
+// run beside the criteria audit (see gateBesideAudit).
+func (a *Agent) runGate(ctx context.Context) anchor.Result {
 	started := time.Now()
 	v := anchor.New(a.cfg.Anchor, a.cfg.Agent.WorkspaceDir, a.sandbox).
 		WithTools(a.cfg.Sandbox.ToolsDir, a.cfg.Sandbox.CheckTimeout).Validate(ctx)
 	a.clock.anchor.Add(int64(time.Since(started)))
+	return v
+}
+
+// judgeClaim turns what the gate found into the verdict on a claim: the baseline, the guard on a
+// rewritten gate, and the trees that have no gate.
+func (a *Agent) judgeClaim(ctx context.Context, before *runBaseline, v anchor.Result) anchor.Result {
 	// A background agent's tree with no gate to run has nothing to be measured against here; its
 	// branch is measured when the main agent merges it and claims done.
 	if a.isChild && !v.Pass && len(v.Checks) == 0 {

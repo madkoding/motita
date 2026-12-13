@@ -90,3 +90,24 @@ func TestAReadThatAsksOrIsHeldRunsOnItsOwn(t *testing.T) {
 		t.Errorf("a batch stops at the first action that is not a parallel read: %d", n)
 	}
 }
+
+// TestABatchOfReadsIsTimedByTheWallClock: reads that ran together are charged the time the batch
+// took, not the sum of their own times.
+func TestABatchOfReadsIsTimedByTheWallClock(t *testing.T) {
+	a := agentWith(t, false)
+	const pause = 40 * time.Millisecond
+	a.ExecCommand = func(context.Context, execx.Request) (string, bool, int, error) {
+		time.Sleep(pause)
+		return "x", false, 0, nil
+	}
+	_, _ = a.runActions(context.Background(), []Command{
+		{Command: "cat a"}, {Command: "cat b"}, {Command: "cat c"}, {Command: "cat d"},
+	}, "")
+	took := time.Duration(a.clock.commands.Load())
+	if took < pause || took >= 4*pause {
+		t.Errorf("four reads side by side were charged %v, want about %v", took, pause)
+	}
+	if a.clock.commandRuns.Load() != 4 {
+		t.Errorf("every read is still counted: %d", a.clock.commandRuns.Load())
+	}
+}

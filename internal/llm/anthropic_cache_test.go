@@ -224,3 +224,34 @@ func TestTheClientSpeaksHTTP2(t *testing.T) {
 		t.Error("the client's transport must attempt HTTP/2")
 	}
 }
+
+// TestAnthropicKeepsTheRunStableStartToo (G2): a turn with a run-stable boundary past its stable
+// one is sent as three blocks, the first two marked: the instructions every run shares, then the
+// task this run's rounds share. A boundary that is out of order or would leave a blank piece is not
+// cut.
+func TestAnthropicKeepsTheRunStableStartToo(t *testing.T) {
+	c, got := captureAnthropic(t, "claude-sonnet-5-5")
+	task := "## TASK\nthe same task in every round\n" + long
+	turn := Message{Role: "user", Content: long + task + "round 3", Stable: len(long), RunStable: len(long + task)}
+	if _, err := c.Complete(context.Background(), []Message{turn}); err != nil {
+		t.Fatal(err)
+	}
+	blocks := (*got)["messages"].([]any)[0].(map[string]any)["content"].([]any)
+	if len(blocks) != 3 || blocks[1].(map[string]any)["text"] != task {
+		t.Fatalf("the run's stable start must be its own block: %v", blocks)
+	}
+	if marks := cacheMarks(t, *got); len(marks) != 2 || marks[0] != "m0b0" || marks[1] != "m0b1" {
+		t.Errorf("both stable starts must be marked: %v", marks)
+	}
+	for _, m := range []Message{
+		{Content: "head task", Stable: 5, RunStable: 3},
+		{Content: "head    tail", Stable: 5, RunStable: 8},
+	} {
+		if parts := stableSplit(m); len(parts) != 2 {
+			t.Errorf("%q (%d, %d): got %q", m.Content, m.Stable, m.RunStable, parts)
+		}
+	}
+	if parts := stableSplit(Message{Content: "x task", RunStable: 2}); len(parts) != 2 || parts[0] != "x " {
+		t.Errorf("a run-stable boundary alone must still be cut: %q", parts)
+	}
+}

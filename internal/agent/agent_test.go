@@ -33,12 +33,16 @@ type fakeLLMServer struct {
 	actionsPerAttempt [][]string
 	// donePerAttempt states, for each round, what the model reports in "done". A short
 	// slice repeats its LAST value, so `[]bool{false}` means "never finished" and
-	// `[]bool{false, true}` means "finished on the second round". A nil slice omits the
-	// field entirely, which is what an older prompt would do.
+	// `[]bool{false, true}` means "finished on the second round". A nil slice reports
+	// true, unless omitDone is set.
 	donePerAttempt []bool
-	calls          int32
-	phases         []string
-	failOn         string // when not empty, that phase returns an HTTP error
+	// omitDone leaves "done" out of every reply, which is what an older prompt would do.
+	omitDone bool
+	// bareAfterScript makes the rounds past actionsPerAttempt propose nothing to run.
+	bareAfterScript bool
+	calls           int32
+	phases          []string
+	failOn          string // when not empty, that phase returns an HTTP error
 	// prompts records every execute-phase prompt, so a test can assert what the model
 	// was told about the rounds that came before.
 	prompts []string
@@ -129,7 +133,7 @@ func (s *fakeLLMServer) executeReply() []byte {
 	if idx < len(s.actionsPerAttempt) {
 		commands = s.actionsPerAttempt[idx]
 	}
-	if len(commands) == 0 {
+	if len(commands) == 0 && (!s.bareAfterScript || idx < len(s.actionsPerAttempt)) {
 		commands = []string{"true"}
 	}
 	actions := make([]map[string]string, 0, len(commands))
@@ -141,14 +145,14 @@ func (s *fakeLLMServer) executeReply() []byte {
 		"actions":      actions,
 		"final_action": map[string]string{"description": "none", "command": ""},
 	}
-	// The "done" field is only sent when the test set it, so a nil slice keeps
-	// testing the older shape a custom prompt would send.
-	if len(s.donePerAttempt) > 0 {
-		round := idx
-		if round >= len(s.donePerAttempt) {
-			round = len(s.donePerAttempt) - 1
-		}
+	// omitDone keeps testing the older shape a custom prompt would send.
+	switch {
+	case s.omitDone:
+	case len(s.donePerAttempt) > 0:
+		round := min(idx, len(s.donePerAttempt)-1)
 		response["done"] = s.donePerAttempt[round]
+	default:
+		response["done"] = true
 	}
 	// The response envelope is built with the content already serialised.
 	data, _ := json.Marshal(map[string]any{
@@ -492,7 +496,7 @@ func TestSubtasks(t *testing.T) {
 			fmt.Fprint(
 				w,
 				`{"choices":[{"message":{"content":"{\"reasoning\":\"r\",\"actions\":[{\"kind\":\"command\",\"command\":\"echo `+
-					`sub > sub.txt\"}],\"final_action\":{\"command\":\"\"}}"}}]}`,
+					`sub > sub.txt\"}],\"final_action\":{\"command\":\"\"},\"done\":true}"}}]}`,
 			)
 		}
 	}))

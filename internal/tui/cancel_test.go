@@ -226,14 +226,13 @@ func TestProgressSenderDropsLiveSnapshots(t *testing.T) {
 	}
 }
 
-// TestProgressSenderDropsAnswerSnapshots: the answer being written is not a line of this view; the
-// answer arrives whole when the run ends.
-func TestProgressSenderDropsAnswerSnapshots(t *testing.T) {
+// TestProgressSenderPassesAnswerSnapshots: the answer being written is shown growing in its block,
+// so its snapshots reach the turn.
+func TestProgressSenderPassesAnswerSnapshots(t *testing.T) {
 	progress := make(chan string, 2)
 	send := progressSender(context.Background(), progress)
 	send("%sthe answer so far", agent.AnswerPrefix)
-	send("running: ls")
-	if got := <-progress; got != "running: ls" {
-		t.Errorf("got %q: the answer snapshot must be dropped", got)
+	if got := <-progress; got != agent.AnswerPrefix+"the answer so far" {
+		t.Errorf("got %q: the answer snapshot must reach the turn", got)
 	}
 }

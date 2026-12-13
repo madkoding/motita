@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/madkoding/motita/internal/agent"
 )
 
 // sgr matches a colour (SGR) escape: ESC [ ... m. NO_COLOR governs colour, and
@@ -218,8 +220,8 @@ func TestTheKeysReachTheHandlerAndDoSomething(t *testing.T) {
 		{keyHome, func(x *TUI) bool { return x.scroll == x.maxScroll() }},
 		{keyEnd, func(x *TUI) bool { return x.scroll == 0 }},
 		{keyPgDn, func(x *TUI) bool { return x.scroll == 0 }},
-		{"j", func(x *TUI) bool { return x.scroll == 1 }},
-		{"k", func(x *TUI) bool { return x.scroll == 0 }},
+		{"k", func(x *TUI) bool { return x.scroll == 1 }}, // vim: k goes up, toward older lines
+		{"j", func(x *TUI) bool { return x.scroll == 0 }},
 		{"g", func(x *TUI) bool { return x.scroll == x.maxScroll() }},
 		{"G", func(x *TUI) bool { return x.scroll == 0 }},
 	} {
@@ -467,7 +469,7 @@ func TestTheFooterAdvertisesOnlyRealBindings(t *testing.T) {
 // TestTheHelpListsTheNavigationKeys: the help screen is where a user looks for a
 // binding they have forgotten, so the new keys belong there too.
 func TestTheHelpListsTheNavigationKeys(t *testing.T) {
-	for _, want := range []string{"scroll", "PgUp", "Esc", "Tab"} {
+	for _, want := range []string{"scroll", "PgUp", "Esc", "Tab", "Auto", "j / k", "then Enter", "Ctrl+W"} {
 		if !strings.Contains(helpText, want) {
 			t.Errorf("the help must document %q", want)
 		}
@@ -586,7 +588,7 @@ func TestTheFrameHoldsItsShapeWhileScrolled(t *testing.T) {
 		if width >= 80 && !strings.Contains(body, "5 lines up") {
 			t.Errorf("width %d: the scrolled offset must be on the status bar:\n%s", width, body)
 		}
-		if !strings.Contains(body, tu.screen.String()) {
+		if mode, _ := tu.modeTitle(); !strings.Contains(body, mode) {
 			t.Errorf("width %d: the active mode must survive on the status bar:\n%s", width, body)
 		}
 		// The input box is above the footer, and the footer is last and says the view is lifted:
@@ -718,7 +720,7 @@ func TestTheHelpKeepsItsColumns(t *testing.T) {
 
 	// Every documented line must survive with its indentation, not re-flowed into a
 	// paragraph.
-	for _, want := range []string{"  Tab             switch between Task and Plan", "  g / G           oldest / newest",
+	for _, want := range []string{"  Tab             switch mode: Task, Plan, Auto", "  g / G           oldest / newest",
 		"  Ctrl+F          search the conversation (or /find)"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("the help lost its alignment; %q is missing from:\n%s", want, frame)
@@ -846,5 +848,19 @@ func TestANewSessionCanBeStarted(t *testing.T) {
 	// it on screen would suggest the next answer can still see it.
 	if len(tu.messages) != 0 {
 		t.Errorf("the old conversation must be cleared from the view, got %d messages", len(tu.messages))
+	}
+}
+
+// TestTheApprovalFooterNamesAlways: the window takes "a" for always, so the footer says so.
+func TestTheApprovalFooterNamesAlways(t *testing.T) {
+	tu, _ := newKeyTUI("")
+	tu.confirm = &confirmState{req: agent.ApprovalRequest{Command: "ls"}, reply: make(chan bool, 1)}
+	tu.confirm.seen = 1
+	found := false
+	for _, h := range tu.hintList() {
+		found = found || (h[0] == "a" && h[1] == "always")
+	}
+	if !found {
+		t.Errorf("the approval footer must name a = always: %v", tu.hintList())
 	}
 }

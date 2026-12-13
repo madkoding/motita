@@ -122,6 +122,9 @@ func TestTheCompactionIsReportedToTheInterface(t *testing.T) {
 func TestCompactionCarriesTheTaskNotJustTheTail(t *testing.T) {
 	a, _ := makeAgent(t, true)
 	srv := llmServer(t, []replyStep{
+		// The transcript is longer than the summariser's input bound, so it is summarised in two
+		// chunks, the second folded into the account of the first.
+		{content: "the account: the user asked to count .txt files"},
 		{content: "the account: the user asked to count .txt files; the answer was 0"},
 		{content: "an answer"},
 	})

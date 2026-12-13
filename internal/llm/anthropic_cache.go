@@ -14,7 +14,10 @@ import (
 //     there is none. Tools and base instructions are the same in every round of a run and, in plan
 //     mode, in every turn, so a later call reads them even when the conversation changed;
 //   - the stable start of a turn (Message.Stable): the instructions before the task, the same in
-//     every round of a run, so round two onwards reads them from the cache;
+//     every round of every run, so a new run reads them from the cache;
+//   - the run's stable start of a turn (Message.RunStable): the instructions, then the task and
+//     what was decided about it, the same in every round of a run, so round two onwards reads all
+//     of it from the cache;
 //   - the end of a conversation with tools (cacheConversation): each turn of a direct run repeats
 //     the whole conversation before it, which the next turn then finds already kept.
 //
@@ -166,24 +169,45 @@ func jsonSize(v any) int {
 	return len(data)
 }
 
-// anthropicTextBlocks are a turn's text blocks: one, or two when the turn has a stable start, the
-// first marked to be kept. A turn without text has none.
+// anthropicTextBlocks are a turn's text blocks: one, or one more for each stable boundary the turn
+// has (stableSplit), every block but the last marked to be kept. A turn without text has none.
 func anthropicTextBlocks(m Message) []map[string]any {
 	if strings.TrimSpace(m.Content) == "" {
 		return nil
 	}
-	head, tail := m.Content, ""
-	if m.Stable > 0 && m.Stable < len(m.Content) {
-		head, tail = m.Content[:m.Stable], m.Content[m.Stable:]
+	return markedParts(stableSplit(m))
+}
+
+// stableSplit cuts a turn's text at its stable boundaries (Message.Stable, then RunStable). A
+// boundary out of range, or one that would leave a blank piece the API refuses, is not cut.
+func stableSplit(m Message) []string {
+	var parts []string
+	from := 0
+	for _, cut := range []int{m.Stable, m.RunStable} {
+		if cut <= from || cut >= len(m.Content) {
+			continue
+		}
+		head := m.Content[from:cut]
+		if strings.TrimSpace(head) == "" || strings.TrimSpace(m.Content[cut:]) == "" {
+			continue
+		}
+		parts = append(parts, head)
+		from = cut
 	}
-	if m.Stable <= 0 || strings.TrimSpace(head) == "" || strings.TrimSpace(tail) == "" {
-		// Nothing stable to keep, or a split that would leave a blank block the API refuses.
-		return []map[string]any{{"type": "text", "text": m.Content}}
+	return append(parts, m.Content[from:])
+}
+
+// markedParts are text blocks for parts, every one but the last marked to be kept.
+func markedParts(parts []string) []map[string]any {
+	blocks := make([]map[string]any, 0, len(parts))
+	for i, p := range parts {
+		b := map[string]any{"type": "text", "text": p}
+		if i < len(parts)-1 {
+			b["cache_control"] = ephemeral
+		}
+		blocks = append(blocks, b)
 	}
-	return []map[string]any{
-		{"type": "text", "text": head, "cache_control": ephemeral},
-		{"type": "text", "text": tail},
-	}
+	return blocks
 }
 
 // cacheConversation marks the last block of a conversation with tools to be kept.

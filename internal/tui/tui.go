@@ -70,25 +70,6 @@ const (
 	ScreenAuto
 )
 
-func (s Screen) String() string {
-	switch s {
-	case ScreenTask:
-		return "Task"
-	case ScreenPlan:
-		return "Plan"
-	case ScreenModels:
-		return "Models"
-	case ScreenConfig:
-		return "Config"
-	case ScreenAuto:
-		return "Auto"
-	default:
-		return "?"
-	}
-}
-
-var screenOrder = []Screen{ScreenTask, ScreenPlan, ScreenModels, ScreenConfig}
-
 // Message is one line in the conversation.
 type Message struct {
 	Author  Author
@@ -140,18 +121,28 @@ type TUI struct {
 	// which drive the live editor through a pipe.
 	LiveInput bool
 
-	// Notice is shown at the top of the welcome screen until the first message: what just happened
-	// before the interface opened, such as a setup that was completed. Empty shows nothing.
+	// Notice is shown at the top of the welcome screen, or under the conversation when there is
+	// one, until the user's next message: what just happened before the interface opened, such as
+	// a setup that was completed. Empty shows nothing.
 	Notice string
 
 	// liveNotice is a line raised while the interface runs (a pull request's CI ended): shown in the
 	// footer for a while. It is guarded by draw, like everything the painter reads.
 	liveNotice string
+	// noticeTimers take live notices down; Run stops them on the way out. Guarded by draw.
+	noticeTimers []*time.Timer
 
 	// Width and Height override the drawing area. Zero means "ask the
 	// environment": tests set them to make the layout deterministic, and an
 	// embedder can pin them to a fixed size.
 	Width, Height int
+	// term caches the terminal driver's size (see terminalsize.go).
+	term termSize
+	// paintedW and paintedH are the geometry the last frame was drawn for. Guarded by draw.
+	paintedW, paintedH int
+	// posted carries answers that were read off the input loop (see offLoop) back to it.
+	posted   chan func()
+	postOnce sync.Once
 
 	// lastFrame is the rows as they were last written, and paintedScreen says whether anything
 	// has been written yet. Together they let a repaint write only what changed instead of the
@@ -257,6 +248,10 @@ type TUI struct {
 	// the editing, which is what makes a live completion popup possible: the candidate list
 	// has to know what has been typed so far.
 	draft string
+	// caret is where typing goes in the draft (see draft.go), and heldDraft is a draft kept
+	// aside while the search has the input.
+	caret     caret
+	heldDraft string
 	// scroll is how many rows the conversation is lifted above its newest line.
 	// Zero means "pinned to the bottom", which is where a chat belongs: new
 	// output arrives at the end. Raising it walks back through history, which is
@@ -272,6 +267,15 @@ type TUI struct {
 	agentsOpen bool
 	// clock is what elapsed times are measured against; nil is the wall clock. Tests pin it.
 	clock func() time.Time
+
+	// holding counts the coalesce calls in progress and dirty says a frame was asked for during
+	// them (see coalesce). Both are guarded by draw.
+	holding int
+	dirty   bool
+	// posts is the work the goroutines beside the input loop hand to it (see viewowner.go).
+	posts viewPosts
+	// wrapped keeps the rows of the messages already laid out (see wrapcache.go).
+	wrapped wrapCache
 
 	// The git login seams (git.go): the store of logins, the browser opener and the line reader
 	// a login prompts with. Nil means the real one. gitNudged is set once the startup nudge has
@@ -302,6 +306,8 @@ func New(runner Runner) *TUI {
 // context is cancelled.
 func (t *TUI) Run(ctx context.Context) int {
 	t.loopCtx = ctx
+	// From here on the input loop is the only goroutine that changes or paints the view.
+	t.ownView()
 	t.drawFrame()
 
 	// The confirmation channel is installed before anything can run: a turn that proposes a
@@ -324,6 +330,9 @@ func (t *TUI) Run(ctx context.Context) int {
 	// that unwinds through here — because a cleanup attached to one of them is a cleanup that
 	// leaks on the others.
 	defer t.clearOnExit()
+	// What the goroutines beside the loop posted while it was ending (the upgrade offer of a
+	// session that lasted an instant) is applied on the way out, after they were waited for.
+	defer t.applyPosted()
 
 	// A resize repaints at the new geometry. The read below cannot be interrupted by
 	// a signal — the terminal is not in raw mode, so ReadByte blocks until a line
@@ -369,6 +378,8 @@ func (t *TUI) Run(ctx context.Context) int {
 	}
 
 	// The CI of a session's pull request is followed by the gateway; the notices are raised here.
+	// Their timers are stopped after the watcher has ended (defers run in reverse).
+	defer t.stopNotices()
 	if _, ok := t.Runner.(SessionSwitcher); ok {
 		defer beside(ctx, t.watchPRs)()
 	}
@@ -418,7 +429,8 @@ func (t *TUI) paintOnResize() func() {
 	go func() {
 		defer painting.Done()
 		for range resized {
-			t.drawFrame()
+			t.refreshSize()     // the probe runs here, off the input loop
+			t.post(t.drawFrame) // painted by the input loop, which owns what the frame reads
 		}
 	}()
 	return func() {
@@ -828,7 +840,7 @@ func (t *TUI) maxScroll() int {
 // bodyLines is the conversation as it would be drawn with no trimming and no
 // scroll. It is the coordinate space the scroll offset moves through.
 func (t *TUI) bodyLines() []string {
-	return t.chatLines(t.inner())
+	return t.chatLines(t.conversationWidth())
 }
 
 // nextScreen switches between Task and Plan.
@@ -884,6 +896,10 @@ func (t *TUI) cycleReasoning() {
 func (t *TUI) addMessage(author Author, text string) {
 	t.draw.Lock()
 	t.messages = append(t.messages, Message{Author: author, Text: text})
+	if author == AuthorUser {
+		// The notice is news until the user's next message, which is when it has been read.
+		t.Notice = ""
+	}
 	t.draw.Unlock()
 	t.drawFrame()
 }
@@ -983,14 +999,6 @@ func (t *TUI) advance() {
 	t.drawFrame()
 }
 
-// helpText is the help screen, generated from the command catalogue.
-//
-// It is built rather than written so the screen cannot drift from what the handler accepts:
-// the previous version was a second copy of the same list, and it had already gone out of
-// step — it advertised "/t task" while the handler and the popup knew "/task". A help screen
-// that documents a spelling nothing accepts is worse than no help at all.
-var helpText = buildHelp(i18n.EN)
-
 // helpSections names the catalogue's groups as the help screen titles them, in the order they are
 // shown. The group values themselves are shared with the browser interface, which colours by them,
 // so the friendly titles live here rather than in the catalogue.
@@ -1009,14 +1017,23 @@ func buildHelp(lang i18n.Lang) string {
 	b.WriteString(tr("Keys (no Enter needed)") + "\n")
 	for _, h := range [][2]string{
 		{"Enter", "send what you typed"},
-		{"Tab", "switch between Task and Plan"},
+		{"Tab", "switch mode: Task, Plan, Auto"},
 		{"/", "open the command list (↑↓ choose, → complete)"},
-		{"↑↓ PgUp PgDn", "scroll the conversation (also j/k, Ctrl+U/Ctrl+D)"},
-		{"g / G", "oldest / newest"},
+		{"↑↓ PgUp PgDn", "scroll the conversation (also Ctrl+U/Ctrl+D)"},
+		{"Home / End", "oldest / newest"},
+		{"← → Ctrl+A/E", "move in what you typed (Ctrl+W deletes a word)"},
 		{"Ctrl+F", "search the conversation (or /find)"},
 		{"Ctrl+G", "show or hide the run's agents (or /agents)"},
 		{"Esc", "close / stop the running task / back to the newest"},
 		{"Ctrl+C", "stop and quit"},
+	} {
+		b.WriteString("  " + pad(h[0], 16) + tr(h[1]) + "\n")
+	}
+	// The letter keys are read only as a whole line, so they are listed apart, with their Enter.
+	b.WriteString("\n" + tr("Typed alone, then Enter") + "\n")
+	for _, h := range [][2]string{
+		{"j / k", "one line newer / older"},
+		{"g / G", "oldest / newest"},
 	} {
 		b.WriteString("  " + pad(h[0], 16) + tr(h[1]) + "\n")
 	}

@@ -721,8 +721,9 @@ func (r *AppRunner) countReviewIters(turn int) int {
 	return r.reviewIters
 }
 
-// CompleteIntent is auto mode's model call: one completion, no tools, for the message the rules
-// could not route. It runs on the model the models block gives small calls (summary), the
+// CompleteIntent is auto mode's model call: one completion, no tools, for a message the rules are
+// not sure of (intent.Refine skips it for a go-ahead or a problem report); the gateway also uses it
+// for its other small calls. It runs on the model the models block gives small calls (summary), the
 // session's own when it gives none.
 func (r *AppRunner) CompleteIntent(ctx context.Context, system, user string) (string, error) {
 	_, engine, err := r.engineFor(config.TaskSummary)
@@ -744,7 +745,7 @@ var liveAnswerEvery = 100 * time.Millisecond
 // actions". Each fragment of the streamed answer was forwarded as a progress line, so the web filed
 // every one as a step of the turn's trail - the answer, the same text the voice reads aloud, cut
 // into dozens of "actions". A snapshot is shown growing where the answer will be instead (the
-// terminal drops it), and the answer still arrives whole when the plan ends. A tool announcement
+// terminal shows it too), and the answer still arrives whole when the plan ends. A tool announcement
 // starts a new snapshot: the text before it was the model talking while it worked, and the tool
 // itself is already reported through the trace, and so does plan.StreamReset: the person wrote and
 // the model starts its reply again.
@@ -908,7 +909,8 @@ func (r *AppRunner) conversation(cfg config.Config, engine session.Summariser) *
 		r.runtimeNote = ""
 		r.applyRuntimeNote()
 	}
-	r.session.Summariser = engine
+	// A nil engine (SetPinnedPlan only wants the session) keeps the summariser already set.
+	r.session.SetSummariser(engine)
 	return r.session
 }
 

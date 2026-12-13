@@ -17,6 +17,9 @@ var (
 	prPollEvery = 15 * time.Second
 	// prNoticeFor is how long a notice stays in the footer.
 	prNoticeFor = 90 * time.Second
+	// noticeAfter schedules a notice's removal; a var so tests fire it themselves instead of
+	// racing a real timer.
+	noticeAfter = time.AfterFunc
 )
 
 // prSeen is what was last known of a session's pull request.
@@ -54,6 +57,7 @@ var prAttemptNotices = map[string]string{
 
 // prStateNotices are the notices for the states that are news when a pull request reaches them,
 // each a format of the pull request's number.
+// #nosec G101 -- notice texts keyed by a CI state name, no credential.
 var prStateNotices = map[string]string{
 	"passed":   "PR #%d: the CI passed, you can go and merge it",
 	"base_red": "PR #%d: the CI also fails on the base branch, not caused by this change",
@@ -83,8 +87,11 @@ func (t *TUI) watchPRs(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		if all, err := sw.ListSessions(ctx); err == nil {
-			t.notePRs(seen, all)
-			t.noteWorking(all)
+			// Applied by the input loop, which owns the view; seen is only ever touched there.
+			t.post(func() {
+				t.notePRs(seen, all)
+				t.noteWorking(all)
+			})
 		}
 		select {
 		case <-ctx.Done():
@@ -118,8 +125,10 @@ func (t *TUI) notePRs(seen map[string]prSeen, all []SessionInfo) {
 	}
 }
 
-// raiseNotice shows a line in the footer for a while. It is called from beside the input loop, so
-// the field is guarded by the painter's lock.
+// raiseNotice shows a line in the footer for a while, and keeps it in the conversation as a system
+// message, so a notice that left the footer while the user was away can still be read. It runs on
+// the input loop (watchPRs posts it), and the fields stay under the painter's lock for the readers
+// that still take it.
 //
 // It also rings the terminal's bell: a notice that arrives while the terminal is in another tab or
 // window is exactly the one nobody is looking at, and the terminal turns the bell into a mark on the
@@ -127,20 +136,37 @@ func (t *TUI) notePRs(seen map[string]prSeen, all []SessionInfo) {
 func (t *TUI) raiseNotice(text string) {
 	t.draw.Lock()
 	t.liveNotice = text
+	t.messages = append(t.messages, Message{Author: AuthorSystem, Text: text})
 	t.draw.Unlock()
 	t.drawFrame()
 	t.draw.Lock()
 	fmt.Fprint(t.Out, "\a")
 	t.draw.Unlock()
-	time.AfterFunc(prNoticeFor, func() {
-		t.draw.Lock()
-		cleared := t.liveNotice == text
-		if cleared {
-			t.liveNotice = ""
-		}
-		t.draw.Unlock()
-		if cleared {
-			t.drawFrame()
-		}
+	timer := noticeAfter(prNoticeFor, func() {
+		t.post(func() {
+			t.draw.Lock()
+			cleared := t.liveNotice == text
+			if cleared {
+				t.liveNotice = ""
+			}
+			t.draw.Unlock()
+			if cleared {
+				t.drawFrame()
+			}
+		})
 	})
+	t.draw.Lock()
+	t.noticeTimers = append(t.noticeTimers, timer)
+	t.draw.Unlock()
+}
+
+// stopNotices stops the timers that would take notices down, so none fires and paints after Run
+// has returned.
+func (t *TUI) stopNotices() {
+	t.draw.Lock()
+	defer t.draw.Unlock()
+	for _, timer := range t.noticeTimers {
+		timer.Stop()
+	}
+	t.noticeTimers = nil
 }

@@ -9,6 +9,10 @@ import (
 	"syscall"
 )
 
+// notifyResize registers the watcher's channel for SIGWINCH. It is a var so a test can hand
+// the watcher signals itself instead of waiting for the kernel to deliver real ones.
+var notifyResize = func(c chan<- os.Signal) { signal.Notify(c, syscall.SIGWINCH) }
+
 // watchResize delivers on the returned channel whenever the terminal changes size.
 //
 // SIGWINCH is the signal a terminal sends for exactly this: the kernel raises it on
@@ -33,7 +37,7 @@ import (
 // leave the watcher blocked on a redraw that is already pending.
 func watchResize() (<-chan struct{}, func()) {
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGWINCH)
+	notifyResize(signals)
 
 	out := make(chan struct{}, 1)
 	stop := make(chan struct{})

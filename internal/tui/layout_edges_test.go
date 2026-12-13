@@ -192,7 +192,7 @@ func TestTheComposerShowsTheSearchBar(t *testing.T) {
 	// what was applied, and overwriting it as the user types is how an edit loses its subject.
 	tu.draft = "needle"
 
-	got := stripANSI(strings.Join(tu.composerLines(), "\n"))
+	got := stripANSI(strings.Join(tu.composerLinesCapped(0), "\n"))
 	if !strings.Contains(got, "find") {
 		t.Errorf("the search box must be drawn: %q", got)
 	}
@@ -207,7 +207,7 @@ func TestTheComposerShowsAnAppliedFilter(t *testing.T) {
 	tu, _ := newKeyTUI("", "")
 	tu.query = "applied"
 
-	got := stripANSI(strings.Join(tu.composerLines(), "\n"))
+	got := stripANSI(strings.Join(tu.composerLinesCapped(0), "\n"))
 	if !strings.Contains(got, "applied") {
 		t.Errorf("an applied filter must be visible: %q", got)
 	}
@@ -738,11 +738,11 @@ func TestTheInputFieldIsAFixedHeight(t *testing.T) {
 	tu.Width, tu.Height = 80, 24
 	tu.draft = "one line"
 	// The field is inputRows tall, inside the box's two borders.
-	if got := len(tu.composerLines()); got != inputRows+2 {
+	if got := len(tu.composerLinesCapped(0)); got != inputRows+2 {
 		t.Errorf("composerLines = %d rows, want %d", got, inputRows+2)
 	}
 	tu.draft = strings.Repeat("largo ", 80)
-	if got := len(tu.composerLines()); got != inputRows+2 {
+	if got := len(tu.composerLinesCapped(0)); got != inputRows+2 {
 		t.Errorf("composerLines with a long draft = %d rows, want %d", got, inputRows+2)
 	}
 }

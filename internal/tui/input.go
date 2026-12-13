@@ -31,11 +31,15 @@ func (t *TUI) readKey(ctx context.Context) (byte, bool) {
 		}
 		ch <- b
 	}()
-	select {
-	case b, ok := <-ch:
-		return b, ok
-	case <-ctx.Done():
-		return 0, false
+	for {
+		select {
+		case b, ok := <-ch:
+			return b, ok
+		case <-ctx.Done():
+			return 0, false
+		case <-t.woken():
+			t.applyPosted()
+		}
 	}
 }
 
@@ -123,24 +127,35 @@ func (t *TUI) readLine(ctx context.Context) (string, bool) {
 		rest, err := t.input().ReadString('\n')
 		ch <- lineResult{line: string(head) + rest, err: err}
 	}()
-	select {
-	case r := <-ch:
-		if r.err != nil {
-			return "", false
-		}
-		// ORDER MATTERS: the sequences are stripped FIRST.
-		//
-		// sanitiseLine removes every byte below 0x20, and the escape introducer is one of them.
-		// Running it first deleted the ESC and left the parameter bytes behind as ordinary text,
-		// so the message read "hello[C[D[A" — the sequence with its marker cut off, which no
-		// longer looks like a sequence to anything.
-		//
-		// The introducer is the only thing that says where a sequence starts, so it has to be
-		// read before it is erased.
-		return sanitiseLine(stripKeySequences(strings.TrimSpace(r.line))), true
-	case <-ctx.Done():
-		go func() { <-ch }()
+	r, ok := t.awaitLine(ctx, ch)
+	if !ok || r.err != nil {
 		return "", false
+	}
+	// ORDER MATTERS: the sequences are stripped FIRST.
+	//
+	// sanitiseLine removes every byte below 0x20, and the escape introducer is one of them.
+	// Running it first deleted the ESC and left the parameter bytes behind as ordinary text,
+	// so the message read "hello[C[D[A" — the sequence with its marker cut off, which no
+	// longer looks like a sequence to anything.
+	//
+	// The introducer is the only thing that says where a sequence starts, so it has to be
+	// read before it is erased.
+	return sanitiseLine(stripKeySequences(strings.TrimSpace(r.line))), true
+}
+
+// awaitLine waits for the rest of a line, applying what the goroutines beside the loop posted
+// while it waits. It reports false when ctx ended first.
+func (t *TUI) awaitLine(ctx context.Context, ch chan lineResult) (lineResult, bool) {
+	for {
+		select {
+		case r := <-ch:
+			return r, true
+		case <-ctx.Done():
+			go func() { <-ch }()
+			return lineResult{}, false
+		case <-t.woken():
+			t.applyPosted()
+		}
 	}
 }
 
@@ -313,6 +328,8 @@ func (t *TUI) readLineLive(ctx context.Context) (string, bool) {
 		t.draft = ""
 		t.drawFrame()
 	}()
+	// A draft held aside while the search had the input is given back.
+	t.restoreDraft()
 
 	for {
 		b, ok := t.readByteOrCancel(ctx)
@@ -373,6 +390,7 @@ func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
 		}()
 	}
 	approvals := t.approvalChannel()
+	posted := t.postBox()
 	for {
 		var (
 			progress <-chan string
@@ -391,6 +409,8 @@ func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
 			return r.b, true
 		case <-ctx.Done():
 			return 0, false
+		case <-t.woken():
+			t.applyPosted()
 		case p := <-progress:
 			t.current.onProgress(p)
 		case c := <-approvals:
@@ -399,6 +419,8 @@ func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
 			t.endCurrent(ctx, out)
 		case <-tick:
 			t.advance()
+		case apply := <-posted:
+			apply()
 		}
 	}
 }
@@ -418,12 +440,8 @@ func (t *TUI) handleLiveKey(b byte) (line string, dispatch, handled bool) {
 		return "", false, true
 
 	case 0x04, 0x06, 0x15: // Ctrl+D, Ctrl+F, Ctrl+U
-		// These three are TOKENS the interface acts on: half a page down, search, clear.
-		// They are returned, never typed — the draft is dropped so the line does not
-		// survive a key that is not part of it.
-		t.draft = ""
-		t.drawFrame()
-		return string(b), true, true
+		// These three are TOKENS the interface acts on, never typed (see controlToken).
+		return t.controlToken(b)
 
 	case 0x7f, 0x08: // backspace
 		t.backspace()
@@ -441,6 +459,11 @@ func (t *TUI) handleLiveKey(b byte) (line string, dispatch, handled bool) {
 		//
 		// Completion is still a keystroke away, on the right arrow: the gesture that means
 		// "accept forward" everywhere else, and a key nothing here had claimed.
+		//
+		// A draft survives the switch: the mode changes what Enter does, not what was typed.
+		if t.keepDraftOn("\t") {
+			return "", false, true
+		}
 		t.draft = ""
 		return "\t", true, true
 	default:
@@ -457,6 +480,9 @@ func (t *TUI) handleLiveKey(b byte) (line string, dispatch, handled bool) {
 	//
 	// The rule is stated once: text starts at U+0020 and DEL is not text. Anything below is a
 	// key, and the interface owns the keys.
+	if t.editKey(b) {
+		return "", false, true
+	}
 	if b < 0x20 || b == 0x7f {
 		return "", false, false
 	}
@@ -503,11 +529,10 @@ func (t *TUI) acceptLine() string {
 // The deletion is per RUNE, not per byte: a byte-wise version would cut a multi-byte character
 // in half and leave invalid UTF-8 in the line.
 func (t *TUI) backspace() {
-	if t.draft == "" {
+	if _, pos := t.draftCaret(); pos == 0 {
 		return
 	}
-	r := []rune(t.draft)
-	t.draft = string(r[:len(r)-1])
+	t.deleteBack(1)
 	t.completingIdx = 0
 	t.drawFrame()
 }
@@ -525,7 +550,7 @@ func (t *TUI) backspace() {
 // exactly the bug a test that pre-seeds the highlight expects to fix.
 func (t *TUI) appendDraft(ch string) {
 	t.completingIdx = 0
-	t.draft += ch
+	t.insertDraft(ch)
 	t.drawFrame()
 }
 
@@ -582,6 +607,12 @@ func (t *TUI) handleEscapeLive() (seq string, dispatch bool) {
 	// typing, and with Tab spoken for this is the key that does it. It only consumes the key
 	// when there was something to accept, so an arrow press with no popup open is still just an
 	// arrow press.
+	//
+	// Inside a draft the arrows move the caret first, and the navigation keys act in place with
+	// the draft kept (see draftKey); → at the end of the line still completes.
+	if t.draftKey(s) {
+		return "", false
+	}
 	if s == keyRight && t.completeDraft() {
 		return "", false
 	}
@@ -597,15 +628,17 @@ func (t *TUI) handleEscapeLive() (seq string, dispatch bool) {
 	// dispatcher through the returned token; every OTHER report is swallowed here, because it
 	// is not something the user typed and there is nothing to do with it.
 	if isMouseReport(s) {
-		if lines, ok := mouseScroll(s); ok {
-			t.scrollBy(lines)
-		}
-		t.drawFrame()
+		t.coalesce(func() {
+			if lines, ok := mouseScroll(s); ok {
+				t.scrollBy(lines)
+			}
+			t.drawFrame()
+		})
 		return "", false
 	}
 
-	// The other arrows and the page keys are handled by the shortcut dispatcher; the draft is
-	// cleared so the line does not survive the mode change.
+	// The other arrows and the page keys are handled by the shortcut dispatcher; with no draft to
+	// keep, the line is empty anyway.
 	t.draft = ""
 	return s, true
 }
@@ -623,7 +656,7 @@ const (
 // setPaste asks the terminal to mark pastes, or to stop. Only the live reader understands the
 // marks, so the caller turns it on only while the terminal is in character mode.
 func (t *TUI) setPaste(on bool) {
-	if t.NoColor || !isTerminalOut(t.Out) {
+	if !takesModes(t.Out) {
 		return
 	}
 	s := pasteOff

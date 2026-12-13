@@ -72,14 +72,40 @@ type verifRecord struct {
 	masked bool
 	exit   int
 	tail   string
+	// scope is the check this record is the last run of (see checkScope).
+	scope checkScope
 }
 
-// verificationKeys returns one key per check a command line runs: the directory it runs in and
-// the check's own words (`server|npm test`). A line that checks nothing returns nothing. The
-// directory is part of the key because `cd server && npm test` and `npm test` are two checks, and
-// a pass of one must not close the failure of the other.
+// checkScope is one check a command line runs and how much of the project it covers: the
+// directory, the check's own words, the targets it names (packages, paths, `file::test`) and the
+// filters that narrow it (`-run`, `-k`, `-t`, ...).
+type checkScope struct {
+	base    string // "dir|phrase"
+	goStyle bool   // `go ...`: no target means the current package, not the whole project
+	targets []string
+	filters []string
+}
+
+// key is the scope as the map key of its record.
+func (c checkScope) key() string {
+	return c.base + "|" + strings.Join(c.targets, " ") + "|" + strings.Join(c.filters, " ")
+}
+
+// verificationKeys returns one key per check a command line runs: the directory it runs in, the
+// check's own words and its scope (`server|npm test||`). A line that checks nothing returns
+// nothing. The directory is part of the key because `cd server && npm test` and `npm test` are two
+// checks, and a pass of one must not close the failure of the other.
 func verificationKeys(command string) []string {
 	var keys []string
+	for _, sc := range verificationScopes(command) {
+		keys = append(keys, sc.key())
+	}
+	return keys
+}
+
+// verificationScopes returns the checks a command line runs, once each.
+func verificationScopes(command string) []checkScope {
+	var out []checkScope
 	cwd := ""
 	seen := map[string]bool{}
 	for _, seg := range splitSegments(command) {
@@ -91,29 +117,143 @@ func verificationKeys(command string) []string {
 			cwd = strings.Trim(strings.TrimSpace(rest), `'"`)
 			continue
 		}
-		check, ok := matchedCheck(seg)
+		check, args, ok := matchedCheck(seg)
 		if !ok {
 			continue
 		}
-		k := cwd + "|" + check
-		if !seen[k] {
+		sc := checkScope{base: cwd + "|" + check, goStyle: strings.HasPrefix(check, "go ")}
+		sc.targets, sc.filters = scopeOf(args)
+		if k := sc.key(); !seen[k] {
 			seen[k] = true
-			keys = append(keys, k)
+			out = append(out, sc)
 		}
 	}
-	return keys
+	return out
 }
 
-// matchedCheck is the check one segment runs, in its own words, and whether it runs one.
-func matchedCheck(seg string) (string, bool) {
+// matchedCheck is the check one segment runs, in its own words, what follows those words, and
+// whether it runs one.
+func matchedCheck(seg string) (check, args string, ok bool) {
 	seg = strings.ToLower(seg)
 	seg = verifyWrappers.ReplaceAllString(seg, "")
 	for _, re := range verifyPhrases {
 		if m := re.FindString(seg); m != "" {
-			return withoutRunWords(m), true
+			return withoutRunWords(m), seg[len(m):], true
 		}
 	}
-	return "", false
+	return "", "", false
+}
+
+// scopeFilters are the flags whose value narrows a run to some of its tests.
+var scopeFilters = map[string]bool{
+	"-run": true, "-skip": true, "-k": true, "-m": true, "-t": true, "--testnamepattern": true,
+	"--test-name-pattern": true, "--grep": true, "-g": true, "--filter": true, "--test": true,
+	"--testpathpattern": true, "-bench": true,
+}
+
+// scopeValueFlags are flags that take a value which neither targets nor filters anything.
+var scopeValueFlags = map[string]bool{
+	"-timeout": true, "-count": true, "-p": true, "-parallel": true, "-coverprofile": true, "-covermode": true,
+	"-coverpkg": true, "-tags": true, "-o": true, "-cpu": true, "-exec": true, "-shuffle": true,
+	"--reporter": true, "--config": true, "-c": true, "--maxfail": true, "-n": true, "--workers": true,
+	"--max-workers": true, "--maxworkers": true, "-j": true, "--jobs": true, "--features": true,
+	"--project": true, "--profile": true, "--manifest-path": true,
+}
+
+// scopeNoise are positional words and redirections that say nothing about the scope: a count or a
+// duration given to a flag, and the `run` mode word of vitest.
+var scopeNoise = regexp.MustCompile(`^(\d+[a-z]*|run|--)$`)
+
+// scopeRedirect is a shell redirection; alone it takes the next word as its file.
+var scopeRedirect = regexp.MustCompile(`^\d*(>>?|<|&>)(&\d+)?`)
+
+// scopeOf reads the targets and filters out of the words after a check, both sorted.
+func scopeOf(args string) (targets, filters []string) {
+	words := strings.Fields(args)
+	for i := 0; i < len(words); i++ {
+		w := strings.Trim(words[i], `'"`)
+		name, value, hasValue := strings.Cut(w, "=")
+		switch {
+		case scopeRedirect.MatchString(w):
+			if scopeRedirect.FindString(w) == w {
+				i++
+			}
+		case scopeFilters[name] && hasValue:
+			filters = append(filters, name+"="+strings.Trim(value, `'"`))
+		case scopeFilters[w] && i+1 < len(words):
+			i++
+			filters = append(filters, w+"="+strings.Trim(words[i], `'"`))
+		case scopeValueFlags[w]:
+			i++
+		case strings.HasPrefix(w, "-") || scopeNoise.MatchString(w):
+		default:
+			targets = append(targets, w)
+		}
+	}
+	sort.Strings(targets)
+	sort.Strings(filters)
+	return targets, filters
+}
+
+// covers reports whether a pass of c proves at least what a run of f proved: the same check in
+// the same directory, with no filter or the same filters, and targets that include f's.
+func (c checkScope) covers(f checkScope) bool {
+	if c.base != f.base {
+		return false
+	}
+	if len(c.filters) > 0 && strings.Join(c.filters, " ") != strings.Join(f.filters, " ") {
+		return false
+	}
+	for _, ft := range f.normTargets() {
+		if !c.coversTarget(ft) {
+			return false
+		}
+	}
+	return true
+}
+
+// normTargets are the targets without `./` and trailing slashes. No target is the current package
+// for `go` and the whole suite for every other runner, which is written `...`.
+func (c checkScope) normTargets() []string {
+	if len(c.targets) == 0 {
+		if c.goStyle {
+			return []string{"."}
+		}
+		return []string{"..."}
+	}
+	out := make([]string, 0, len(c.targets))
+	for _, t := range c.targets {
+		t = strings.TrimRight(strings.TrimPrefix(t, "./"), "/")
+		if t == "" {
+			t = "."
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// coversTarget reports whether one of c's targets includes the target ft.
+func (c checkScope) coversTarget(ft string) bool {
+	for _, ct := range c.normTargets() {
+		if targetCovers(ct, ft, c.goStyle) {
+			return true
+		}
+	}
+	return false
+}
+
+// targetCovers reports whether running target ct also runs ft. `...` is everything; `x/...` is x
+// and all below it; for any runner but `go` a path also covers the paths and `::` tests under it.
+func targetCovers(ct, ft string, goStyle bool) bool {
+	if ct == ft || ct == "..." {
+		return true
+	}
+	root, recursive := strings.CutSuffix(ct, "/...")
+	if !recursive && goStyle {
+		return false
+	}
+	ft = strings.TrimSuffix(ft, "/...")
+	return ft == root || strings.HasPrefix(ft, root+"/") || strings.HasPrefix(ft, root+"::")
 }
 
 // withoutRunWords drops the script-runner words: `npm run lint` and `npm lint` are the same
@@ -308,11 +448,13 @@ func checkFailed(exit int, runErr error, output string) (failed, masked bool) {
 }
 
 // noteVerification records one execution. A later run of the same check replaces the earlier one,
-// so a pass closes a failure and a new failure reopens it.
+// so a pass closes a failure and a new failure reopens it. A pass also closes the failures of the
+// checks it covers (the same check over a scope no wider), and never those of a wider one: `go
+// test -run TestFoo` passing says nothing about the `go test ./...` that failed before it.
 func (m *workMemory) noteVerification(command string, round, exit int, runErr error, output string) {
 	m.noteInstall(command, round, exit, runErr, output)
-	keys := verificationKeys(command)
-	if len(keys) == 0 {
+	scopes := verificationScopes(command)
+	if len(scopes) == 0 {
 		return
 	}
 	failed, masked := checkFailed(exit, runErr, output)
@@ -323,8 +465,21 @@ func (m *workMemory) noteVerification(command string, round, exit int, runErr er
 	if len(tail) > verifyTailChars {
 		tail = "..." + tail[len(tail)-verifyTailChars:]
 	}
-	for _, k := range keys {
-		m.verif[k] = verifRecord{command: command, round: round, failed: failed, masked: masked, exit: exit, tail: tail}
+	for _, sc := range scopes {
+		if !failed {
+			m.closeCovered(sc)
+		}
+		m.verif[sc.key()] = verifRecord{command: command, round: round, failed: failed, masked: masked, exit: exit,
+			tail: tail, scope: sc}
+	}
+}
+
+// closeCovered forgets the failures that a pass of sc proves fixed.
+func (m *workMemory) closeCovered(sc checkScope) {
+	for k, r := range m.verif {
+		if r.failed && sc.covers(r.scope) {
+			delete(m.verif, k)
+		}
 	}
 }
 
@@ -347,6 +502,23 @@ func (m *workMemory) openFailures() []verifRecord {
 			out = append(out, r)
 		}
 	}
+	return out
+}
+
+// checkRecords are the last runs of the checks, oldest first, one record per command and round.
+func (m *workMemory) checkRecords() []verifRecord {
+	var out []verifRecord
+	seen := map[string]bool{}
+	for _, r := range m.verif {
+		k := fmt.Sprintf("%d\x00%s", r.round, r.command)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].round < out[j].round || (out[i].round == out[j].round && out[i].command < out[j].command)
+	})
 	return out
 }
 

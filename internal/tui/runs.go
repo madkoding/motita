@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/config"
@@ -22,15 +23,15 @@ import (
 // It is one named function rather than the same select inlined twice, so the
 // behaviour is stated once and can be tested on its own.
 //
-// A live snapshot of the model's reasoning (agent.LivePrefix) or of the answer (agent.AnswerPrefix)
-// is dropped here: this view writes
-// every line as a frozen block, and a snapshot is meant to be REPLACED by the next one - kept,
-// they would fill the conversation with the same sentence growing a word at a time. The
-// phase's finished reasoning arrives as its own line and is kept.
+// A live snapshot of the model's reasoning (agent.LivePrefix) is dropped here: a snapshot is meant
+// to be REPLACED by the next one, and this view has nowhere to show the reasoning but the
+// conversation, where it would pile up a word at a time. The phase's finished reasoning arrives as
+// its own line and is kept. A snapshot of the answer (agent.AnswerPrefix) goes through: the turn
+// writes it into the block the answer is being written in (see answerSnapshot).
 func progressSender(ctx context.Context, ch chan string) func(format string, args ...any) {
 	return func(format string, args ...any) {
 		line := fmt.Sprintf(format, args...)
-		if strings.HasPrefix(line, agent.LivePrefix) || strings.HasPrefix(line, agent.AnswerPrefix) {
+		if strings.HasPrefix(line, agent.LivePrefix) {
 			return
 		}
 		select {
@@ -38,6 +39,14 @@ func progressSender(ctx context.Context, ch chan string) func(format string, arg
 		case <-ctx.Done():
 		}
 	}
+}
+
+// answerSnapshot reads a snapshot of the answer being written: ok says the line is one, and text
+// is the answer so far, "" for a snapshot that only says the answer starts again (a tool was
+// called, or the person wrote). The open block keeps what it shows until the next words arrive,
+// so a reset never blanks a block that is about to be closed with them.
+func answerSnapshot(line string) (text string, ok bool) {
+	return strings.CutPrefix(line, agent.AnswerPrefix)
 }
 
 // runOutcome is what a turn reports back: the text to show and, if it failed, why.
@@ -101,6 +110,8 @@ func (t *TUI) awaitRun(ctx context.Context, progress <-chan string, done <-chan 
 			// snapshot of its agents: lost, the panel showed them running forever.
 			drainProgress(progress, onProgress)
 			return out
+		case <-t.woken():
+			t.applyPosted()
 		case <-ctx.Done():
 			// Waiting here is bounded: the runner watches this very context, and
 			// it sends exactly once into a buffered channel.
@@ -119,6 +130,17 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 		t.drawFrame()
 		return
 	}
+	// Everything up to the start of the turn is one frame: the message, the open block and the
+	// spinner used to be three.
+	var tr *turn
+	var runCtx context.Context
+	t.coalesce(func() { runCtx, tr = t.openTask(ctx, task, shown) })
+	t.startTurn(runCtx, tr)
+}
+
+// openTask shows the task, starts its run and opens the block its answer is written into, and
+// returns the turn that drives it.
+func (t *TUI) openTask(ctx context.Context, task, shown string) (context.Context, *turn) {
 	t.addMessage(AuthorUser, shown)
 
 	// Cancel any previous run before starting a new one: a run followed from the gateway is
@@ -142,7 +164,7 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 	t.messages[pendingIdx].Pending = true
 	t.advance()
 
-	t.startTurn(runCtx, &turn{
+	return runCtx, &turn{
 		progress: progress,
 		done:     done,
 		leave:    cancel,
@@ -151,7 +173,12 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 		// visible one is replaced by the result. It is never frozen: unlike a plan tool call, a
 		// phase is not an event worth keeping.
 		onProgress: func(p string) {
-			t.messages[pendingIdx].Text = p
+			// The answer as it is being written replaces the block's text, like a phase does.
+			if answer, ok := answerSnapshot(p); !ok {
+				t.messages[pendingIdx].Text = p
+			} else if answer != "" {
+				t.messages[pendingIdx].Text = answer
+			}
 			t.advance()
 		},
 		onDone: func(outcome runOutcome) {
@@ -180,7 +207,7 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 			// put the window over a turn that is still writing to the conversation.
 			t.openAskIfPending()
 		},
-	})
+	}
 }
 
 // askSource is implemented by a runner that can hand over the questions of the last turn.
@@ -246,6 +273,14 @@ type planStream struct {
 func (s *planStream) handle(line string) {
 	// The drain at the end of a plan calls this directly, past the turn's wrapper.
 	if s.tui.takeAgents(line) {
+		return
+	}
+	if answer, ok := answerSnapshot(line); ok {
+		// The answer as it is being written: each snapshot replaces the one before.
+		if answer != "" {
+			s.text = answer
+			s.tui.messages[s.pendingIdx].Text = answer
+		}
 		return
 	}
 	if label, isStep, keep := planStepLabel(line); isStep {
@@ -425,30 +460,109 @@ func (t *TUI) runPlanAs(ctx context.Context, prompt, shown string) {
 // runModels lists the catalogue inside the panel: the report comes back as text
 // and becomes part of the conversation, so it scrolls with everything else and is
 // never written over the frame.
+//
+// The catalogue is read off the input loop, bounded by modelsTimeout: behind a gateway it is a
+// network call, and waiting for it in place froze the spinner and left Escape unread. With no
+// turn in flight it is a turn of its own, which Escape stops; during a turn it is read beside it.
 func (t *TUI) runModels(ctx context.Context) {
+	if t.current != nil {
+		t.addMessage(AuthorSystem, t.tr("asking the provider for its catalogue..."))
+		t.offLoop(func() func() {
+			c, cancel := context.WithTimeout(ctx, modelsTimeout)
+			defer cancel()
+			report, err := t.Runner.RunModels(c)
+			return func() {
+				m := t.modelsMessage(report, err)
+				t.draw.Lock()
+				t.messages = append(t.messages, m)
+				t.draw.Unlock()
+				t.drawFrame()
+			}
+		})
+		return
+	}
 	t.beginTurn()
 	t.addMessage(AuthorSystem, t.tr("asking the provider for its catalogue..."))
 	pendingIdx := len(t.messages) - 1
 	t.advance()
 
-	report, err := t.Runner.RunModels(ctx)
+	runCtx, cancel := context.WithTimeout(ctx, modelsTimeout)
+	t.setCancel(cancel, runCtx)
+	done := make(chan runOutcome, 1)
+	go func() {
+		report, err := t.Runner.RunModels(runCtx)
+		done <- runOutcome{result: report, err: err}
+	}()
+	t.startTurn(runCtx, &turn{
+		done:       done,
+		leave:      cancel,
+		onProgress: func(string) {},
+		onDone: func(out runOutcome) {
+			t.clearCancel()
+			cancel()
+			t.messages[pendingIdx] = t.modelsMessage(out.result, out.err)
+			t.endTurn()
+		},
+	})
+}
+
+// modelsTimeout bounds how long the catalogue is waited for. A variable so a test need not wait.
+var modelsTimeout = time.Minute
+
+// modelsMessage is the conversation's block for a catalogue report, or for the reason there is none.
+func (t *TUI) modelsMessage(report string, err error) Message {
 	switch {
 	case err != nil:
-		t.messages[pendingIdx].Author = AuthorSystem
-		t.messages[pendingIdx].Text = t.trf("the catalogue could not be read: %v", err)
+		return Message{Author: AuthorSystem, Text: t.trf("the catalogue could not be read: %v", err)}
 	case strings.TrimSpace(report) == "":
-		t.messages[pendingIdx].Text = t.tr("the provider published no models.")
+		return Message{Author: AuthorSystem, Text: t.tr("the provider published no models.")}
 	default:
 		// A report is a block of labelled lines: it is shown as the model's answer, and drawn
 		// as written - re-flowing it as prose collapsed the column its values are aligned on and
 		// the indentation that marks the model in use. It ends with how to act on it.
-		t.messages[pendingIdx].Author = AuthorAgent
-		t.messages[pendingIdx].Preformatted = true
-		t.messages[pendingIdx].Text = strings.TrimRight(report, "\n") + "\n\n" +
-			t.tr("/models <id> switches to one of them for this session.")
+		return Message{Author: AuthorAgent, Preformatted: true, Text: strings.TrimRight(report, "\n") + "\n\n" +
+			t.tr("/models <id> switches to one of them for this session.")}
 	}
-	t.messages[pendingIdx].Pending = false
-	t.endTurn()
+}
+
+// sessionReport is /session. The report is read off the input loop: behind a gateway it is a
+// request, which the client bounds.
+func (t *TUI) sessionReport() {
+	t.offLoop(func() func() {
+		report := t.Runner.ConversationReport()
+		return func() { t.addPreformatted(AuthorSystem, report) }
+	})
+}
+
+// offLoopWait is how long a call moved off the input loop is waited for in place. A fast answer
+// (a local runner) is applied at once, exactly as before; a slow one is applied when it arrives.
+var offLoopWait = 150 * time.Millisecond
+
+// offLoop runs call on its own goroutine, and applies the function it returns on the input loop:
+// in place when it answers within offLoopWait, otherwise from the loop's select (see posted). call
+// must bound its own wait and must not touch the view; only the function it returns may.
+//
+// Without character mode there is no select to apply it from, and the line-mode loop reads nothing
+// while it waits anyway, so the answer is awaited in place.
+func (t *TUI) offLoop(call func() func()) {
+	res := make(chan func(), 1)
+	go func() { res <- call() }()
+	if !t.charMode {
+		(<-res)()
+		return
+	}
+	select {
+	case apply := <-res:
+		apply()
+	case <-time.After(offLoopWait):
+		go func() { t.postBox() <- <-res }()
+	}
+}
+
+// postBox is the channel offLoop hands late answers to the input loop through.
+func (t *TUI) postBox() chan func() {
+	t.postOnce.Do(func() { t.posted = make(chan func(), 8) })
+	return t.posted
 }
 
 // runConfig runs the setup wizard and applies what it wrote. It suspends the chat while the wizard

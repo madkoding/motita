@@ -27,19 +27,28 @@ type roundRun struct {
 	told bool
 	// declined are the lines the person declined with the rest of the round (see askRound).
 	declined []string
+	// parts, when set, keeps where each action's output starts and the error it gave (see runEach).
+	parts *roundParts
 }
 
 // runRound is runActions with the run's working memory. A read the run already holds, and
 // that nothing has invalidated, is answered from memory instead of being executed; a read
-// that ran is kept; a write forgets every kept read. mem == nil is the plain behaviour.
+// that ran is kept; a write forgets the kept reads it may have changed. mem == nil is the plain
+// behaviour.
 func (a *Agent) runRound(
 	ctx context.Context, actions []Command, prefix string, mem *workMemory, round int,
 ) (string, error) {
 	rr := &roundRun{a: a, ctx: ctx, prefix: prefix, mem: mem, round: round}
+	rr.runAll(actions)
+	return rr.sb.String(), rr.lastErr
+}
+
+// runAll runs the actions of the round in order, the reads that may side by side.
+func (rr *roundRun) runAll(actions []Command) {
 	// The tree as this round finds it. Anything that changed it since the last look (the
 	// anchor ran a build, a test wrote a file) makes the kept reads untrustworthy.
-	if mem != nil {
-		mem.sync(a.cfg.Agent.WorkspaceDir)
+	if rr.mem != nil {
+		rr.mem.sync(rr.a.cfg.Agent.WorkspaceDir)
 	}
 
 	rr.askRound(actions)
@@ -49,10 +58,11 @@ func (a *Agent) runRound(
 			i += n
 			continue
 		}
+		before := rr.begin(i)
 		rr.run(i, actions[i])
+		rr.end(i, before)
 		i++
 	}
-	return rr.sb.String(), rr.lastErr
 }
 
 // run executes the i-th action of the round.

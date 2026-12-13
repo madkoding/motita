@@ -130,8 +130,8 @@ func TestCtrlCAbandonsTheLine(t *testing.T) {
 	}
 }
 
-// TestAControlKeyClearsTheDraftAndRedraws: the control tokens clear what was typed and repaint,
-// so the abandoned text does not stay on screen while the mode changes.
+// TestAControlKeyClearsTheDraftAndRedraws: Ctrl+F hands the input to the search, so the draft
+// leaves the input box and is repainted away; it is held aside, not lost (see draft_test.go).
 func TestAControlKeyClearsTheDraftAndRedraws(t *testing.T) {
 	tu, out := liveTUI("some text\x06")
 	out.Reset()
@@ -143,8 +143,8 @@ func TestAControlKeyClearsTheDraftAndRedraws(t *testing.T) {
 	if line != "\x06" {
 		t.Errorf("line = %q, want Ctrl+F", line)
 	}
-	if tu.draft != "" {
-		t.Errorf("the draft must be cleared, got %q", tu.draft)
+	if tu.draft != "" || tu.heldDraft != "some text" {
+		t.Errorf("the draft must be held aside, got draft %q held %q", tu.draft, tu.heldDraft)
 	}
 	if out.Len() == 0 {
 		t.Error("the frame must be redrawn after the draft is cleared")

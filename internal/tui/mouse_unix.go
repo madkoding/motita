@@ -42,20 +42,19 @@ const (
 // Failure is ignored on purpose: a terminal that does not understand the sequence
 // ignores it, and one whose stdin is a pipe has no terminal to enable anything on. The
 // interface must not fail because an optional feature could not be requested.
+//
+// The request is made where the terminal interprets escapes (see takesModes), whatever the
+// colour setting: a terminal that cannot do escapes would print it as text, but one that was
+// only asked for no colour reports the wheel like any other.
 func (t *TUI) enableMouse() {
-	if t.NoColor {
-		// No-colour mode exists for terminals that cannot do escapes at all; asking one
-		// of those for mouse reports would print the request as text.
-		return
-	}
-	if !isTerminalOut(t.Out) {
+	if !takesModes(t.Out) {
 		return
 	}
 	_, _ = t.Out.Write([]byte(mouseOn))
 }
 
 func (t *TUI) disableMouse() {
-	if t.NoColor || !isTerminalOut(t.Out) {
+	if !takesModes(t.Out) {
 		return
 	}
 	_, _ = t.Out.Write([]byte(mouseOff))

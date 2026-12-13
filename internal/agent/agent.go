@@ -499,13 +499,19 @@ type Action struct {
 	// repository passed before any work had happened. Measured: a plan of eleven steps, one
 	// batch of four actions, "task completed" in twelve seconds.
 	//
-	// It defaults to TRUE when absent, which is what keeps every existing configuration
-	// working: a prompt that predates this field does not send it, and reading that as "not
-	// finished" would spend the whole step budget on a task that was already done.
+	// When absent it is TRUE only for a reply with nothing to run, which is what keeps every
+	// existing configuration working: a prompt that predates this field does not send it, and
+	// reading a bare answer as "not finished" would spend the whole step budget on a task that
+	// was already done. A reply that still proposes actions and does not say it is done is NOT
+	// done: reading it as finished let one round write and claim PASS before anything checked
+	// what the writes did.
 	Done *bool `json:"done"`
 	// Notes is the model's own running summary: what it has decided, what is done, what is
 	// left. It is kept whole between rounds and replaced whenever a reply carries new ones.
 	Notes string `json:"notes"`
+	// Step is the number of the plan step the round's actions work on, 0 when the reply does not
+	// say. It is optional: it moves the "plan step N of M" the next round is reminded of.
+	Step int `json:"step,omitempty"`
 	// Salvaged names the shape the reply was read from when it was not the object asked for
 	// (see decodeAction), and is empty when it was. It is for the log, never for the chat.
 	Salvaged string `json:"-"`
@@ -513,10 +519,14 @@ type Action struct {
 
 // isDone reports whether the model considers the task finished.
 //
-// A nil pointer means the field was absent, and absent means finished: the behaviour of
-// every prompt that predates it.
+// A nil pointer means the field was absent. Absent means finished only when the reply proposes
+// nothing to run (the behaviour of every prompt that predates the field); with actions it means
+// the work goes on.
 func (a Action) isDone() bool {
-	return a.Done == nil || *a.Done
+	if a.Done == nil {
+		return len(a.Actions) == 0
+	}
+	return *a.Done
 }
 
 // Command is an executable action.
@@ -895,7 +905,7 @@ func missingTooling(v anchor.Result) bool {
 }
 
 // maxUnusableReplies is how many replies IN A ROW may be unusable before the run stops.
-// One malformed reply is noise a model recovers from when told; three in a row is a model
+// One malformed reply is noise a model recovers from when told; five in a row is a model
 // that cannot follow the format, and more rounds will not change that.
 const maxUnusableReplies = 5
 

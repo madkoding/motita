@@ -194,6 +194,7 @@ func TestASignalRepaintsAtTheNewSize(t *testing.T) {
 	go func() {
 		defer painting.Done()
 		for range resized {
+			tu.refreshSize()
 			tu.drawFrame()
 		}
 	}()
@@ -247,26 +248,28 @@ func TestStoppingTheWatcherClosesTheChannel(t *testing.T) {
 
 // TestABurstOfResizesCoalesces: the delivery is buffered and non-blocking, so a flurry
 // of resizes cannot block the watcher on a redraw that is already pending.
+//
+// The signals are handed to the watcher directly: the kernel delivers real ones when it gets to
+// it, and a test that slept for a guess at that delay failed on a slow machine. The signal
+// channel holds one, so once a send of the burst returns the watcher has taken the one before
+// it, and the first one it took has already been forwarded.
 func TestABurstOfResizesCoalesces(t *testing.T) {
-	resized, stop := watchResize()
-	defer stop()
+	var signals chan<- os.Signal
+	old := notifyResize
+	notifyResize = func(c chan<- os.Signal) { signals = c }
+	t.Cleanup(func() { notifyResize = old })
 
+	resized, stop := watchResize()
 	for i := 0; i < 50; i++ {
-		if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
-			t.Skipf("cannot raise SIGWINCH here: %v", err)
-		}
+		signals <- syscall.SIGWINCH
 	}
-	time.Sleep(200 * time.Millisecond)
+	// Nothing has read the delivery channel yet. Stopping closes it, and what it still holds is
+	// exactly what a burst left queued for the painter.
+	stop()
 
 	n := 0
-	for {
-		select {
-		case <-resized:
-			n++
-			continue
-		default:
-		}
-		break
+	for range resized {
+		n++
 	}
 	if n == 0 {
 		t.Fatal("at least one notification must survive a burst")
@@ -279,7 +282,14 @@ func TestABurstOfResizesCoalesces(t *testing.T) {
 // TestRunWaitsForItsPainterOnTheWayOut: a paint still in flight when Run returns would
 // write a frame over the shell prompt. Run must stop the watcher, drain the painter and
 // only then return.
+//
+// The signals are handed to the watcher directly, and the repaint is awaited by watching the
+// output, so no step depends on a guess at how long the kernel or the painter takes.
 func TestRunWaitsForItsPainterOnTheWayOut(t *testing.T) {
+	signals := make(chan chan<- os.Signal, 1)
+	old := notifyResize
+	notifyResize = func(c chan<- os.Signal) { signals <- c }
+	t.Cleanup(func() { notifyResize = old })
 	withEnvStale(t)
 	restore := stubTTYSize(80, 24, true)
 	defer restore()
@@ -296,13 +306,15 @@ func TestRunWaitsForItsPainterOnTheWayOut(t *testing.T) {
 	go func() { done <- tu.Run(context.Background()) }()
 
 	waitFor(t, &out, "Task")
+	resize := <-signals
 
 	// Resize while the run is blocked on input, which is where a real user sits. The
 	// swap is synchronized: a painter goroutine reads the probe.
 	restoreResize := stubTTYSize(100, 30, true)
 	defer restoreResize()
-	syscall.Kill(os.Getpid(), syscall.SIGWINCH)
-	time.Sleep(50 * time.Millisecond)
+	painted := len(out.String())
+	resize <- syscall.SIGWINCH
+	waitUntil(t, func() bool { return len(out.String()) > painted }, "the resize was never painted")
 
 	writer.Close()
 	select {
@@ -314,11 +326,13 @@ func TestRunWaitsForItsPainterOnTheWayOut(t *testing.T) {
 		t.Fatal("Run did not return: the painter wait is deadlocked")
 	}
 
-	// The output must not grow after Run returned.
+	// The output must not grow after Run returned: the watcher is stopped and the painter
+	// drained, so a resize now has nobody to paint it.
 	before := out.String()
-	time.Sleep(100 * time.Millisecond)
-	syscall.Kill(os.Getpid(), syscall.SIGWINCH)
-	time.Sleep(100 * time.Millisecond)
+	select {
+	case resize <- syscall.SIGWINCH:
+	default:
+	}
 	if after := out.String(); after != before {
 		t.Errorf("the output grew after Run returned: %d bytes, then %d", len(before), len(after))
 	}
@@ -426,14 +440,17 @@ func TestRunSttyCommandReadsTheTerminal(t *testing.T) {
 	if err != nil {
 		t.Skipf("could not allocate a pty with script: %v", err)
 	}
+	// Older `script` versions echo more around the answer, current util-linux prints only
+	// "24 70": the last two fields are the `stty size` answer either way. Requiring exactly
+	// four fields made this test skip on every modern system.
 	fields := strings.Fields(string(out))
-	if len(fields) != 4 {
-		t.Skipf("script did not report a size: %q", out)
+	if len(fields) < 2 {
+		t.Fatalf("script did not report a size: %q", out)
 	}
-	// The last two fields are the `stty size` answer, and they must parse as the pair
-	// the probe expects: rows first.
-	rows, rowsErr := strconv.Atoi(fields[2])
-	cols, colsErr := strconv.Atoi(fields[3])
+	fields = fields[len(fields)-2:]
+	// They must parse as the pair the probe expects: rows first.
+	rows, rowsErr := strconv.Atoi(fields[0])
+	cols, colsErr := strconv.Atoi(fields[1])
 	if rowsErr != nil || colsErr != nil {
 		t.Fatalf("stty answered %q, which does not parse", out)
 	}
@@ -443,10 +460,12 @@ func TestRunSttyCommandReadsTheTerminal(t *testing.T) {
 
 	// And the parse the probe applies to that answer, on the exact string the real
 	// command produced.
-	answer := fields[2] + " " + fields[3] + "\n"
-	prevRun := runStty
-	runStty = func(*os.File) (string, error) { return answer, nil }
-	defer func() { runStty = prevRun }()
+	// `go test` has no controlling terminal, so /dev/tty and its character-device check are
+	// stubbed too: without that the probe refused before it ever read the answer.
+	answer := fields[0] + " " + fields[1] + "\n"
+	restoreRun, restoreTTY := stubStty(t, answer, true)
+	defer restoreTTY()
+	defer restoreRun()
 
 	w, h, ok := askTerminalSize()
 	if !ok {

@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/llm"
@@ -266,6 +268,10 @@ const rowsBelowComposer = 2
 func (t *TUI) drawFrame() {
 	t.draw.Lock()
 	defer t.draw.Unlock()
+	if t.holding > 0 {
+		t.dirty = true // painted once, when the outermost coalesce ends
+		return
+	}
 
 	// The first frame of a run wipes the screen and the scrollback first. Launching the
 	// program should give a clean interface rather than one appended under whatever the
@@ -282,6 +288,7 @@ func (t *TUI) drawFrame() {
 	}
 
 	w, h := t.size()
+	t.repaintOnGeometryChange(w, h)
 	lines, prompt := t.layout(w, h)
 
 	var b strings.Builder
@@ -382,6 +389,28 @@ func (t *TUI) drawFrame() {
 	t.paintedScreen = true
 }
 
+// coalesce runs f with painting held, then paints once if anything inside asked to. A gesture that
+// changes several things (a wheel notch, a task that adds its message and opens its block) is one
+// frame, not one per change: each frame is a full layout, and three in a row only showed the last.
+func (t *TUI) coalesce(f func()) {
+	t.draw.Lock()
+	t.holding++
+	t.draw.Unlock()
+	defer func() {
+		t.draw.Lock()
+		t.holding--
+		paint := t.holding == 0 && t.dirty
+		if paint {
+			t.dirty = false
+		}
+		t.draw.Unlock()
+		if paint {
+			t.drawFrame()
+		}
+	}()
+	f()
+}
+
 // invalidateScreen forgets what was last written, so the next frame is written in full.
 //
 // It is called when the geometry changes and when the screen is wiped underneath the
@@ -391,6 +420,21 @@ func (t *TUI) drawFrame() {
 func (t *TUI) invalidateScreen() {
 	t.lastFrame = nil
 	t.paintedScreen = false
+}
+
+// repaintOnGeometryChange wipes the screen when the frame is about to be drawn for a size other
+// than the last one. A width change alone keeps the row count, so the row diff would rewrite only
+// the rows whose text changed and leave the old frame's reflowed rows on screen (measured: 100 to
+// 80 columns rewrote 10 of 30 rows). Called with draw held.
+func (t *TUI) repaintOnGeometryChange(w, h int) {
+	if t.paintedW == w && t.paintedH == h {
+		return
+	}
+	if t.paintedScreen {
+		fmt.Fprint(t.Out, "\x1b[2J")
+		t.invalidateScreen()
+	}
+	t.paintedW, t.paintedH = w, h
 }
 
 // size returns the drawing area. An explicit Width/Height always wins (tests and
@@ -416,7 +460,7 @@ func (t *TUI) size() (int, int) {
 	// moved to 60 columns and its child still read 100 from the environment, while
 	// `stty size` under the same conditions reported the truth.
 	if w <= 0 || h <= 0 {
-		if tw, th, ok := ttySize(); ok {
+		if tw, th, ok := t.cachedTTYSize(); ok {
 			if w <= 0 {
 				w = tw
 			}
@@ -448,26 +492,11 @@ func envInt(name string) int {
 	return v
 }
 
-// inner is the number of columns strictly between the two border glyphs of the
-// conversation panel. Everything drawn inside it — the title rule, the message
-// cells — is padded to exactly this width, which is what keeps the right border
-// straight.
-//
-// The arithmetic works out as: left margin (2) + border (1) + padding (1) +
-// inner + padding (1) + border (1), so inner is the frame width minus six. No
-// clamp is needed: size() already floors the width at minWidth, which leaves
-// minWidth-1-6 = 37 columns here. A clamp would be unreachable code pretending to
-// be a safety net.
-func (t *TUI) inner() int {
-	return t.frameCols() - 6
-}
-
 // conversationWidth is what the conversation rows are padded to: the drawing area, minus the
 // margins on both sides, minus the one column kept free so a terminal never wraps the last one.
 //
-// inner() above is the width the FRAMED layout used, and it is four columns narrower than
-// this. The conversation is no longer boxed, so using it here left four blank columns at the
-// right of every row and clipped long lines earlier than necessary.
+// It is also the width the scroll range is measured at (bodyLines): measuring at any other
+// width wraps a different number of rows than the frame draws.
 func (t *TUI) conversationWidth() int {
 	// No floor is needed, and writing one would be a lie: frameCols comes from size(), which
 	// clamps the width to minWidth, and minWidth (44) is greater than twice leftMargin (4). The
@@ -531,11 +560,20 @@ func (t *TUI) chatLines(inner int) []string {
 	if len(t.messages) > len(msgs) && t.query == "" {
 		lines = append(lines, t.cell(t.muted(t.trf("... %d earlier messages", len(t.messages)-len(msgs))), inner))
 	}
+	blank := t.cell("", inner) // one blank row between turns
 	for i, m := range msgs {
 		if i > 0 {
-			lines = append(lines, t.cell("", inner)) // one blank row between turns
+			lines = append(lines, blank)
 		}
-		lines = append(lines, t.messageLines(m, inner)...)
+		lines = append(lines, t.cachedMessageLines(m, inner, len(msgs))...)
+	}
+	// The notice is drawn under the conversation too: a resumed session, or an offer that
+	// arrived once the user had started, would otherwise never show it.
+	if t.Notice != "" {
+		lines = append(lines, t.cell("", inner))
+		for _, l := range wordWrap(t.tr(t.Notice), inner-leftMargin) {
+			lines = append(lines, t.cell(t.color(colSuccess, 0, l), inner))
+		}
 	}
 	return lines
 }
@@ -602,6 +640,10 @@ var inlineMarks = regexp.MustCompile("(^|[^\\p{L}\\p{N}_*])\\*\\*([^*\\s](?:[^*\
 // plainInline is text without the marks around words. The words are kept, and so is every line
 // inside a fenced code block: code is shown as it was written.
 func plainInline(s string) string {
+	// Both marks (and a fence) need one of these characters; most of an answer has neither.
+	if !strings.ContainsAny(s, "*`") {
+		return s
+	}
 	lines := strings.Split(s, "\n")
 	fenced := false
 	for i, l := range lines {
@@ -648,9 +690,11 @@ func toolLabel(text string) (string, bool) {
 	if rest == "" {
 		return "using a tool", true
 	}
-	// Keep it short: the arguments can be long and this is only an event marker.
-	if len(rest) > 44 {
-		rest = rest[:44] + "..."
+	// Keep it short: the arguments can be long and this is only an event marker. The cut is
+	// by columns, never by bytes, so a multi-byte rune is not split in half.
+	if visibleLen(rest) > 44 {
+		cut, _ := splitAtWidth(rest, 44)
+		rest = rest[:cut] + "..."
 	}
 	return "using " + rest, true
 }
@@ -692,27 +736,45 @@ func (t *TUI) railLines(text string, inner int, fg, railCol int) []string {
 }
 
 // highlight marks every occurrence of the query inside a line, keeping the rest in the
-// surrounding colour. The search is case-insensitive, so the match is located on the
-// lowercased copy and the ORIGINAL text is emitted — colouring a lowercased copy would
-// silently rewrite what the user asked the agent.
+// surrounding colour. The search is case-insensitive, so the match is located on a case-folded
+// copy and the ORIGINAL text is emitted — colouring a lowercased copy would silently rewrite
+// what the user asked the agent.
+//
+// The fold is rune by rune and each folded rune remembers where it starts in the original.
+// strings.ToLower cannot be used for the offsets: it changes the byte length of some runes (the
+// Kelvin sign is three bytes, its lower case "k" one; İ lowers to two runes), so its offsets cut
+// the original mid-rune or mark the wrong letters.
 func (t *TUI) highlight(line string, fg int) string {
-	needle := strings.ToLower(t.query)
-	lower := strings.ToLower(line)
-	if needle == "" || !strings.Contains(lower, needle) {
+	needle := []rune(t.query)
+	for i, r := range needle {
+		needle[i] = unicode.ToLower(r)
+	}
+	var folded []rune
+	var starts []int
+	for i, r := range line {
+		folded = append(folded, unicode.ToLower(r))
+		starts = append(starts, i)
+	}
+	starts = append(starts, len(line))
+
+	var b strings.Builder
+	last := 0
+	i := 0
+	for len(needle) > 0 && i+len(needle) <= len(folded) {
+		if !slices.Equal(folded[i:i+len(needle)], needle) {
+			i++
+			continue
+		}
+		from, to := starts[i], starts[i+len(needle)]
+		b.WriteString(t.color(fg, 0, line[last:from]))
+		b.WriteString(t.color(0, colAccent, line[from:to]))
+		last = to
+		i += len(needle)
+	}
+	if last == 0 {
 		return t.color(fg, 0, line)
 	}
-	var b strings.Builder
-	for {
-		i := strings.Index(lower, needle)
-		if i < 0 {
-			b.WriteString(t.color(fg, 0, line))
-			break
-		}
-		b.WriteString(t.color(fg, 0, line[:i]))
-		b.WriteString(t.color(0, colAccent, line[i:i+len(needle)]))
-		line = line[i+len(needle):]
-		lower = lower[i+len(needle):]
-	}
+	b.WriteString(t.color(fg, 0, line[last:]))
 	return b.String()
 }
 
@@ -734,7 +796,7 @@ func (t *TUI) cell(s string, available int) string {
 	// its width: the frame would gain a line, the layout would no longer fit the window, and
 	// the interface would scroll under itself.
 	room := available - leftMargin
-	s = clipLine(s, room)
+	s = clipStyled(s, room)
 	pad := room - visibleLen(s)
 	if pad < 0 {
 		pad = 0
@@ -897,7 +959,10 @@ func (t *TUI) bottomBar(w int) string {
 	joinRight := func(parts ...string) string {
 		return t.muted(strings.Join(nonEmpty(parts...), "  "+glyphMid+"  "))
 	}
-	right := joinRight(t.agentsLabel(), t.usageLabel(maxUsageProviders), t.contextLabel())
+	// The gauges are read once: they do not change while the line is fitted, and the context one
+	// asks the runner, which a gateway client may answer over the network.
+	agents, gauge := t.agentsLabel(), t.contextLabel()
+	right := joinRight(agents, t.usageLabel(maxUsageProviders), gauge)
 
 	// The available columns are the frame minus the ONE margin plainLine will add: the right
 	// edge is the last usable column, and nothing is reserved twice.
@@ -905,7 +970,7 @@ func (t *TUI) bottomBar(w int) string {
 
 	// Fewer providers are named before the usage goes altogether.
 	for n := maxUsageProviders - 1; n >= 0 && visibleLen(left)+1+visibleLen(right) > room; n-- {
-		right = joinRight(t.agentsLabel(), t.usageLabel(n), t.contextLabel())
+		right = joinRight(agents, t.usageLabel(n), gauge)
 	}
 
 	// Hints are dropped from the END until the line fits: the first ones are the most important.
@@ -966,8 +1031,10 @@ func (t *TUI) contextLabel() string {
 // hintList is the keys that work right now, most important first.
 func (t *TUI) hintList() [][2]string {
 	switch {
+	case t.answeringConfirm() && !t.confirmShown():
+		return [][2]string{{"PgDn", "read the rest"}, {"n", "don't"}, {"Enter", "don't"}}
 	case t.answeringConfirm():
-		return [][2]string{{"y", "run it"}, {"n", "don't"}, {"Enter", "don't"}}
+		return [][2]string{{"y", "run it"}, {"a", "always"}, {"n", "don't"}, {"Enter", "don't"}}
 	case t.asking():
 		return [][2]string{{"1-9", "pick"}, {"←→", "question"}, {"Enter", "send answers"}, {"Esc", "close"}}
 	case t.searching:

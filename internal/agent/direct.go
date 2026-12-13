@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -25,6 +26,14 @@ import (
 // directGateRetries is how many times a red gate is handed back before the run ends with it.
 const directGateRetries = 2
 
+// directRepeatRetries is how many replies cut for repeating themselves are asked again, with a
+// note, before the run ends on it.
+const directRepeatRetries = 2
+
+// directRepeatNote is what a reply cut for repeating itself is followed by.
+const directRepeatNote = "Your last reply was cut because it kept repeating the same text. " +
+	"Continue from where you were, briefly, without repeating yourself."
+
 // toolStreamer is what direct mode needs from an engine: a tool-calling stream. *llm.Client is one.
 type toolStreamer interface {
 	CompleteToolsStream(ctx context.Context, messages []llm.Message, tools []llm.Tool) <-chan llm.StreamChunk
@@ -42,7 +51,7 @@ this machine and this code.
 - Tools: shell runs one command line in the working directory; write_file and edit_file change
   files exactly as given (prefer them to heredocs or sed); recall and remember reach the person's
   memory, the procedures and this project's lessons.
-- Several independent calls can go in one turn; they run in order.
+- Several independent calls can go in one turn; they run as one round, reads side by side.
 - Stay in the working directory. A command the policy asks about waits for the person's approval;
   a refused or declined command is final: choose another way, do not repeat it.
 - Never fake a check (no stand-in executables, no edited test scripts) and never say a check
@@ -135,6 +144,8 @@ type directRun struct {
 	// workedSinceCheck says it called tools after the last one. See goalCheck.
 	goalChecks       int
 	workedSinceCheck bool
+	// repeats counts the replies cut for repeating themselves that were asked again.
+	repeats int
 }
 
 // direct runs a task in direct mode.
@@ -194,6 +205,9 @@ func (r *directRun) step() bool {
 	if cut {
 		return false
 	}
+	if r.retryRepeat(err) {
+		return false
+	}
 	if err != nil {
 		r.res.Reason = "could not reach the reasoning engine: " + err.Error()
 		r.a.report("%s", r.res.Reason)
@@ -202,13 +216,25 @@ func (r *directRun) step() bool {
 	r.msgs = append(r.msgs, llm.Message{Role: "assistant", Content: reply.Content, ToolCalls: reply.Calls})
 	if reply.WantsTools() {
 		r.used, r.workedSinceCheck = true, true
-		for _, tc := range reply.Calls {
-			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: r.a.directRun(r.ctx, tc), ToolCallID: tc.ID})
+		for i, out := range r.a.directRunAll(r.ctx, reply.Calls) {
+			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: out, ToolCallID: reply.Calls[i].ID})
 		}
 		r.shrinkOutputs()
 		return false
 	}
 	return r.answer(strings.TrimSpace(reply.Content))
+}
+
+// retryRepeat answers a reply cut for repeating itself: a short note and the turn asked again,
+// at most directRepeatRetries times. It used to end the whole turn as an unreachable engine.
+func (r *directRun) retryRepeat(err error) bool {
+	if !errors.Is(err, llm.ErrRepeating) || r.repeats >= directRepeatRetries {
+		return false
+	}
+	r.repeats++
+	r.a.log.Warn("the reply was cut for repeating itself; asking again", "try", r.repeats)
+	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: directRepeatNote})
+	return true
 }
 
 // The tool outputs a direct run keeps: the newest few up to roundDetailOutput, the next ones
@@ -306,13 +332,29 @@ func (a *Agent) directReply(ctx context.Context, msgs []llm.Message) (llm.Reply,
 
 // directRun runs one tool call as a round of one action and returns what it printed.
 func (a *Agent) directRun(ctx context.Context, tc llm.ToolCall) string {
-	c, err := directCommand(tc)
-	if err != nil {
-		return "Error: " + err.Error()
+	return a.directRunAll(ctx, []llm.ToolCall{tc})[0]
+}
+
+// directRunAll runs the tool calls of one reply as ONE round, so independent reads run side by
+// side and the commands that need approval are asked together, and returns each call's output in
+// the order of the calls. A call whose arguments cannot be read is answered without running.
+func (a *Agent) directRunAll(ctx context.Context, calls []llm.ToolCall) []string {
+	outs := make([]string, len(calls))
+	var actions []Command
+	var at []int
+	for i, tc := range calls {
+		c, err := directCommand(tc)
+		if err != nil {
+			outs[i] = "Error: " + err.Error()
+			continue
+		}
+		actions, at = append(actions, c), append(at, i)
 	}
-	out, runErr := a.runActions(ctx, []Command{c}, "")
-	if runErr != nil {
-		out += "\n" + runErr.Error()
+	if len(actions) == 0 {
+		return outs
 	}
-	return out
+	for j, out := range a.runEach(ctx, actions, "") {
+		outs[at[j]] = out
+	}
+	return outs
 }

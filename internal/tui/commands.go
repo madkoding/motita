@@ -167,7 +167,7 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 	// The session report: the window, what is in use, and what a compaction carried. A
 	// conversation the user cannot inspect is one they cannot trust.
 	"/session": func(t *TUI, _ context.Context, _ string) bool {
-		t.addPreformatted(AuthorSystem, t.Runner.ConversationReport())
+		t.sessionReport()
 		return false
 	},
 	// The list of conversations, and which one this interface is on. It is how a user discovers
@@ -246,7 +246,11 @@ func (c Command) hasAlias(s string) bool {
 	return false
 }
 
-// singleKeyBindings are the bare keys the interface acts on without Enter.
+// singleKeyBindings are the bare keys the interface acts on when they are the whole line.
+//
+// They still need Enter: a letter pressed on an empty line is the start of a message as often as
+// it is a key ("go ahead", "keep it"), so the line is only read as a key once it is sent alone.
+// j and k follow vim: j moves toward the newest line, k toward the oldest.
 //
 // They are NOT in the catalogue above: they carry no name the user could type as a
 // command, they must not appear in the completion popup, and the help screen documents
@@ -254,8 +258,8 @@ func (c Command) hasAlias(s string) bool {
 // "j" being advertised as a command that does not exist.
 var singleKeyBindings = map[string]func(t *TUI){
 	"tab": func(t *TUI) { t.nextScreen() },
-	"j":   func(t *TUI) { t.scrollBy(+1) },
-	"k":   func(t *TUI) { t.scrollBy(-1) },
+	"j":   func(t *TUI) { t.scrollBy(-1) },
+	"k":   func(t *TUI) { t.scrollBy(+1) },
 	"g":   func(t *TUI) { t.scrollToTop() },
 }
 

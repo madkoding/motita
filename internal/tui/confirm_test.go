@@ -180,8 +180,69 @@ func TestConfirmationCapKeepsTheKeysHint(t *testing.T) {
 	if len(capped) != 4 {
 		t.Fatalf("the window must fit the cap, got %d rows", len(capped))
 	}
-	if !strings.Contains(strings.Join(capped, "\n"), "y = yes") {
+	if !strings.Contains(strings.Join(capped, "\n"), "Enter or n = no") {
 		t.Errorf("the keys hint must survive the cut:\n%s", strings.Join(capped, "\n"))
+	}
+	// Even a window with no room for a single row of the command keeps the keys.
+	for _, limit := range []int{1, 2} {
+		if rows := tui.confirmLines(limit); len(rows) != limit || !strings.Contains(rows[limit-1], "n = no") {
+			t.Errorf("cap %d: rows = %q", limit, rows)
+		}
+	}
+}
+
+// TestALongCommandIsNeverApprovedUnseen: a command taller than the window shows a page of it, says
+// how many rows are hidden, and refuses a yes until every row has been on screen. The dangerous
+// part of a long command is often its tail.
+func TestALongCommandIsNeverApprovedUnseen(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 40; i++ {
+		b.WriteString("echo step " + string(rune('a'+i%26)) + "\n")
+	}
+	b.WriteString("rm -rf ~/precious")
+	tui, _ := newKeyTUI("")
+	tui.Width, tui.Height = 100, 30
+	c := &confirmState{req: agent.ApprovalRequest{Command: b.String()}, reply: make(chan bool, 1)}
+	tui.confirm = c
+	tui.drawFrame()
+
+	frame := func() string { lines, _ := tui.layout(100, 30); return strings.Join(lines, "\n") }
+	if f := frame(); strings.Contains(f, "precious") || !strings.Contains(f, "below") {
+		t.Fatalf("the first page must not reach the tail and must say rows are hidden:\n%s", f)
+	}
+	for _, key := range []string{"y", "a"} {
+		tui.handleConfirmLine(key)
+		if tui.confirm != c {
+			t.Fatalf("%q must not answer before the whole command was shown", key)
+		}
+	}
+	tui.handleConfirmLine(keyUp) // nothing above: stays at the top
+	for i := 0; i < 10 && !strings.Contains(frame(), "precious"); i++ {
+		tui.handleConfirmLine(keyPgDn)
+	}
+	if !strings.Contains(frame(), "precious") {
+		t.Fatal("paging down must reach the tail")
+	}
+	tui.handleConfirmLine(keyPgUp)
+	tui.handleConfirmLine(keyDown)
+	tui.handleConfirmLine("y")
+	if tui.confirm != nil || !<-c.reply {
+		t.Error("once every row was shown, y must approve")
+	}
+}
+
+// TestANewWidthCountsTheRowsAgain: the rows seen at one width are not the rows at another, so a
+// resize starts the reading again.
+func TestANewWidthCountsTheRowsAgain(t *testing.T) {
+	tui, _ := newKeyTUI("")
+	tui.confirm = &confirmState{req: agent.ApprovalRequest{Command: strings.Repeat("word ", 400)},
+		reply: make(chan bool, 1)}
+	tui.confirmLines(5)
+	tui.confirm.offset = 3
+	tui.Width = 60
+	tui.confirmLines(5)
+	if tui.confirm.offset != 0 || tui.confirm.seen != 2 {
+		t.Errorf("offset = %d, seen = %d; a new width must start from the top", tui.confirm.offset, tui.confirm.seen)
 	}
 }
 

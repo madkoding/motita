@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/madkoding/motita/internal/llm"
 )
@@ -45,7 +47,8 @@ type Session struct {
 	// A summary of the last exchange is useless: the user is still talking about it.
 	KeepRecent int
 
-	// Summariser performs the compaction, and Model is what the provider is told.
+	// Summariser performs the compaction, and Model is what the provider is told. Set it before
+	// the session is shared; once it is, use SetSummariser, which takes the lock.
 	Summariser Summariser
 	Model      string
 
@@ -291,11 +294,11 @@ func (s *Session) Compact(ctx context.Context) error {
 	if !s.NeedsCompaction() {
 		return nil
 	}
-	removed, carried, gen, err := s.compactionInput()
+	removed, carried, gen, sum, err := s.compactionInput()
 	if err != nil {
 		return err
 	}
-	summary, err := s.summarise(ctx, carried, removed)
+	summary, err := summarise(ctx, sum, carried, removed, s.Usable())
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -338,9 +341,32 @@ func (s *Session) keptRequest(n int) []llm.Message {
 	return []llm.Message{request}
 }
 
+// SetSummariser replaces the summariser under the lock, so a compaction running on another
+// goroutine reads either the old one or the new one. A nil one (or a nil pointer in the
+// interface) is ignored: a caller that only wants the session, such as an edit of the pinned
+// plan, left it without a summariser and every later compaction failed with ErrNoSummariser.
+func (s *Session) SetSummariser(sum Summariser) {
+	if isNil(sum) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Summariser = sum
+}
+
+// isNil says whether sum holds nothing, including a nil pointer of a concrete type.
+func isNil(sum Summariser) bool {
+	if sum == nil {
+		return true
+	}
+	v := reflect.ValueOf(sum)
+	return v.Kind() == reflect.Pointer && v.IsNil()
+}
+
 // compactionInput copies, under the lock, what a compaction summarises: the messages before the
-// verbatim tail, the account already carried, and the compaction count it was read at.
-func (s *Session) compactionInput() ([]llm.Message, string, int, error) {
+// verbatim tail, the account already carried, the compaction count it was read at and the
+// summariser to ask.
+func (s *Session) compactionInput() ([]llm.Message, string, int, Summariser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	keep := s.KeepRecent
@@ -351,7 +377,7 @@ func (s *Session) compactionInput() ([]llm.Message, string, int, error) {
 		// Nothing to summarise yet: the window is smaller than the tail that must stay
 		// verbatim, which no amount of summarising can fix. Reporting it is better than
 		// looping.
-		return nil, "", 0, fmt.Errorf(
+		return nil, "", 0, nil, fmt.Errorf(
 			"the context is full but only %d messages are held, fewer than the %d kept verbatim",
 			len(s.messages), keep)
 	}
@@ -363,9 +389,9 @@ func (s *Session) compactionInput() ([]llm.Message, string, int, error) {
 	}
 	if s.Summariser == nil {
 		s.lastErr = ErrNoSummariser
-		return nil, "", 0, s.lastErr
+		return nil, "", 0, nil, s.lastErr
 	}
-	return append([]llm.Message(nil), s.messages[:cut]...), s.summary, s.compactions, nil
+	return append([]llm.Message(nil), s.messages[:cut]...), s.summary, s.compactions, s.Summariser, nil
 }
 
 // compactPrompt is what the summariser is asked. It is written as an instruction to a
@@ -395,11 +421,59 @@ Write in the third person, as notes to be read before continuing. Be specific: n
 paths and numbers, never "some files" or "the version". Do not invent anything that is
 not in the conversation.`
 
+// maxToolText is how much of one tool result, or of one call's arguments, the summariser reads:
+// the start and the end, with the middle cut. A file read or a test log of a megabyte went whole
+// into the summary request, which overflowed the very window the compaction was freeing.
+const maxToolText = 4 << 10
+
+// minChunk is the fewest tokens a chunk of transcript is given, however small the window: below
+// it the instruction alone fills the request, and chunking would only multiply the calls.
+const minChunk = 2048
+
 // summarise asks for the account. The messages being removed are handed over as a
-// transcript, which is what the model can read without ambiguity.
+// transcript, which is what the model can read without ambiguity. A request larger than usable
+// tokens (the instruction, the account carried and the transcript) is split: the transcript is
+// folded in chunks, each one into the account the chunk before it produced, so no request is
+// larger than the window it is meant to relieve. An ordinary compaction fits in one.
 //
-// carried is the account already held, passed in rather than read: this runs without the lock.
-func (s *Session) summarise(ctx context.Context, carried string, removed []llm.Message) (string, error) {
+// sum and carried are the summariser and the account already held, passed in rather than read:
+// this runs without the lock.
+func summarise(ctx context.Context, sum Summariser, carried string, removed []llm.Message, usable int) (string, error) {
+	limit := max(usable-estimateText(compactPrompt)-estimateText(carried), minChunk)
+	account := carried
+	for _, chunk := range chunkTranscript(removed, limit) {
+		out, err := summariseChunk(ctx, sum, account, chunk)
+		if err != nil {
+			return "", err
+		}
+		account = out
+	}
+	return account, nil
+}
+
+// chunkTranscript renders the messages and groups them, in order, into chunks of at most limit
+// estimated tokens. A message larger than limit alone is a chunk of its own.
+func chunkTranscript(removed []llm.Message, limit int) []string {
+	var chunks []string
+	var b strings.Builder
+	size := 0
+	for _, m := range removed {
+		text := renderMessage(m)
+		n := estimateText(text)
+		if size > 0 && size+n > limit {
+			chunks = append(chunks, b.String())
+			b.Reset()
+			size = 0
+		}
+		b.WriteString(text)
+		size += n
+	}
+	return append(chunks, b.String())
+}
+
+// summariseChunk asks for the account of one chunk of transcript, folded into the account
+// carried so far.
+func summariseChunk(ctx context.Context, sum Summariser, carried, transcript string) (string, error) {
 	var b strings.Builder
 	if carried != "" {
 		// The account already carried is compacted together with what is being removed,
@@ -409,15 +483,13 @@ func (s *Session) summarise(ctx context.Context, carried string, removed []llm.M
 		b.WriteString("\n\n")
 	}
 	b.WriteString("## Conversation to fold in\n\n")
-	for _, m := range removed {
-		b.WriteString(renderMessage(m))
-	}
+	b.WriteString(transcript)
 
 	req := []llm.Message{
 		{Role: "system", Content: compactPrompt},
 		{Role: "user", Content: b.String()},
 	}
-	out, err := s.Summariser.Complete(ctx, req)
+	out, err := sum.Complete(ctx, req)
 	if err != nil {
 		return "", fmt.Errorf("could not compact the context: %w", err)
 	}
@@ -428,6 +500,22 @@ func (s *Session) summarise(ctx context.Context, carried string, removed []llm.M
 		return "", errors.New("the summariser returned nothing, so the context was left alone")
 	}
 	return out, nil
+}
+
+// cutMiddle keeps the first and last max/2 bytes of text, on rune boundaries, and says how much
+// was cut between them.
+func cutMiddle(text string, max int) string {
+	if len(text) <= max {
+		return text
+	}
+	head, tail := max/2, len(text)-max/2
+	for head > 0 && !utf8.RuneStart(text[head]) {
+		head--
+	}
+	for tail < len(text) && !utf8.RuneStart(text[tail]) {
+		tail++
+	}
+	return fmt.Sprintf("%s\n[... %d bytes cut ...]\n%s", text[:head], tail-head, text[tail:])
 }
 
 // renderMessage writes one message as a transcript line. Tool calls and their results are
@@ -446,10 +534,14 @@ func renderMessage(m llm.Message) string {
 		b.WriteString(m.Role + ": ")
 	}
 	if text := strings.TrimSpace(m.Content); text != "" {
+		if m.Role == "tool" {
+			text = cutMiddle(text, maxToolText)
+		}
 		b.WriteString(text)
 	}
 	for _, call := range m.ToolCalls {
-		fmt.Fprintf(&b, "\n  [called %s with %s]", call.Function.Name, strings.TrimSpace(string(call.Function.Arguments)))
+		args := cutMiddle(strings.TrimSpace(string(call.Function.Arguments)), maxToolText)
+		fmt.Fprintf(&b, "\n  [called %s with %s]", call.Function.Name, args)
 	}
 	b.WriteString("\n\n")
 	return b.String()

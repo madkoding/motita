@@ -33,7 +33,8 @@ func TestFinalActionAPI(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":false}`,
 		plan:     `{"plan":[]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"description":"notify","command":""}}`,
+		action: `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"description":"notify","command":""},` +
+			`"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -72,7 +73,7 @@ func TestFinalActionAPIStatusError(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":false}`,
 		plan:     `{"plan":[]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -101,7 +102,7 @@ func TestFinalActionAPIUnreachable(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":false}`,
 		plan:     `{"plan":[]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()

@@ -46,7 +46,6 @@ type readResult struct {
 	truncated bool
 	exit      int
 	err       error
-	took      time.Duration
 }
 
 // runReads runs a batch of reads (see readBatch) at the same time, then reports and records each
@@ -55,27 +54,30 @@ func (rr *roundRun) runReads(first int, batch []Command) {
 	a := rr.a
 	results := make([]readResult, len(batch))
 	var wg sync.WaitGroup
+	// The batch is charged the time it took, not the sum of its reads: they ran at the same time,
+	// and the sum made the commands outweigh the turn and left nothing for the rest of it.
+	started := time.Now()
 	for i, action := range batch {
 		wg.Add(1)
 		go func(i int, line string) {
 			defer wg.Done()
-			started := time.Now()
 			r := &results[i]
 			r.output, r.truncated, r.exit, r.err = a.exec(rr.ctx, a.planRequest(line).Request)
-			r.took = time.Since(started)
 		}(i, action.Command)
 	}
 	wg.Wait()
+	a.clock.commands.Add(int64(time.Since(started)))
 	for i, action := range batch {
 		r := results[i]
 		rr.announce(action, "running: %s", action.Command)
 		a.log.Info(rr.prefix+"running in sandbox", "n", first+i+1, "command", action.Command,
 			"description", truncate(action.Description, 120), "parallel", len(batch))
-		a.clock.commands.Add(int64(r.took))
 		a.clock.commandRuns.Add(1)
+		before := rr.begin(first + i)
 		rr.record(action, r.output, r.truncated, r.exit, r.err)
 		if r.err != nil {
 			rr.lastErr = errRun(first+i, action.Command, r.err)
 		}
+		rr.end(first+i, before)
 	}
 }

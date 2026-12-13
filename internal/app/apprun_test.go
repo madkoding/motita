@@ -49,7 +49,7 @@ func TestFullRunInMemory(t *testing.T) {
 				`"expected_result":"file"}`
 		default:
 			content = `{"reasoning":"create the file","actions":[{"kind":"command","command":"echo ready > ` +
-				`done.txt"}],"final_action":{"command":""}}`
+				`done.txt"}],"final_action":{"command":""},"done":true}`
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": map[string]string{"content": content}}},
@@ -137,7 +137,7 @@ func TestFailedRunReturns1(t *testing.T) {
 		case strings.Contains(text, "## ACTION PLAN"):
 			content = `{"plan":[{"step":1,"action":"nothing","command":"true"}]}`
 		default:
-			content = `{"reasoning":"nothing","actions":[{"command":"true"}],"final_action":{"command":""}}`
+			content = `{"reasoning":"nothing","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": map[string]string{"content": content}}},
@@ -210,7 +210,7 @@ func TestTaskFromCommandLine(t *testing.T) {
 		case strings.Contains(text, "## ACTION PLAN"):
 			content = `{"plan":[]}`
 		default:
-			content = `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`
+			content = `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": map[string]string{"content": content}}},
