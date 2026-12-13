@@ -400,10 +400,12 @@ test("pieces of the answer are added at their offset, and a long draft is drawn 
   const later = (ms) => hook.act(() => t.mock.timers.tick(ms));
   await send("answer", { text: "Hola ñ" });
   await send("answer", { text: "andú", at: 6 });
+  // A piece that arrives while a draw is pending joins it.
+  await send("answer", { text: "!", at: 10 });
   // A piece for a text this page does not hold is dropped.
   await send("answer", { text: "??", at: 3 });
   await later(DRAFT_MIN_MS);
-  assert.equal(rs().messages.at(-1).text, "Hola ñandú");
+  assert.equal(rs().messages.at(-1).text, "Hola ñandú!");
   // A long draft waits longer between draws, up to DRAFT_MAX_MS.
   assert.equal(draftDelay(10), DRAFT_MIN_MS);
   assert.equal(draftDelay(20_000), 200);
