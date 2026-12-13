@@ -68,6 +68,7 @@ func (t *TUI) startTurn(runCtx context.Context, tr *turn) {
 			t.advance()
 			return
 		}
+		t.noteActivity(p)
 		handle(p)
 	}
 	if !t.charMode {

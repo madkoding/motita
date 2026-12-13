@@ -1222,10 +1222,16 @@ switched off in a week, and then it protects nothing. What gets asked about is
 what nobody can predict: an infrastructure tool, a binary nobody knows, an
 interpreter handed code inline, or a script from outside the workspace.
 
-A shell is asked about when it is handed a line (`sh -c 'ls'` and
-`sh -c 'rm -rf /'` have the same shape), not when it is handed a file:
-`sh scripts/deploy.sh` runs as silently as `./scripts/deploy.sh`, because the
-policy can see the script is yours. An in-place `sed -i 's/a/b/' file` on a file
+A shell handed a line is judged by the line: `bash -lc 'go test ./...'` runs like
+`go test ./...`, `sh -c 'git push'` is asked like `git push`, and
+`sh -c 'rm -rf /'` is refused like `rm -rf /`. It stays a question when the policy
+cannot see through it: arguments after the line (`sh -c '...' _ x` hands them in
+as `$1`), an option it does not know, or PowerShell/cmd.exe reading the lines.
+Handed a file it runs too: `sh scripts/deploy.sh` runs as silently as
+`./scripts/deploy.sh`, because the policy can see the script is yours. The GitHub
+CLI's reads (`gh pr view`, `gh pr checks`, `gh run view`, `gh issue list`...) run
+without a question; what acts on your account (`gh pr create`, `gh api`, `--web`)
+is still asked. An in-place `sed -i 's/a/b/' file` on a file
 of the workspace is a write inside the workspace and runs too; one whose script
 writes or runs something else (`w`, `e`) is still a question.
 

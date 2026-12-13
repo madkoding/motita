@@ -191,6 +191,11 @@ func elapsedText(a agent.AgentInfo, now time.Time) string {
 	default:
 		// No start time: the elapsed time the agent reported is all there is.
 	}
+	return durationText(d)
+}
+
+// durationText is a span of time as the panels show it: 42s, 3m05s, 1h02m.
+func durationText(d time.Duration) string {
 	if d < 0 {
 		d = 0
 	}

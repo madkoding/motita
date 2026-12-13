@@ -168,15 +168,11 @@ func (t *TUI) openTask(ctx context.Context, task, shown string) (context.Context
 		progress: progress,
 		done:     done,
 		leave:    cancel,
-		// Task mode reports its phases through the same callback. A phase is a transient label
-		// for the block that is running, so it is overwritten as the run advances and the last
-		// visible one is replaced by the result. It is never frozen: unlike a plan tool call, a
-		// phase is not an event worth keeping.
+		// Task mode reports its phases and actions through the same callback. They are what the
+		// spinner says (noteActivity, in startTurn), not text of the answer: the block stays
+		// empty under its header until the answer is written into it.
 		onProgress: func(p string) {
-			// The answer as it is being written replaces the block's text, like a phase does.
-			if answer, ok := answerSnapshot(p); !ok {
-				t.messages[pendingIdx].Text = p
-			} else if answer != "" {
+			if answer, ok := answerSnapshot(p); ok && answer != "" {
 				t.messages[pendingIdx].Text = answer
 			}
 			t.advance()
@@ -200,6 +196,7 @@ func (t *TUI) openTask(ctx context.Context, task, shown string) (context.Context
 			// together, so the frame the answer arrives on shows it whole.
 			t.messages[pendingIdx].Text = messageText
 			t.messages[pendingIdx].Pending = false
+			t.closeTurn(outcome.err)
 			t.endTurn()
 
 			// The agent asked something. The window opens now, after the turn has ended, because
@@ -452,6 +449,7 @@ func (t *TUI) runPlanAs(ctx context.Context, prompt, shown string) {
 			if result.err == nil {
 				t.lastPlan = result.result
 			}
+			t.closeTurn(result.err)
 			t.endTurn()
 		},
 	})

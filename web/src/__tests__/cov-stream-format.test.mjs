@@ -478,6 +478,7 @@ test("modes, switched messages and progress kinds are recognised", () => {
     "thinking: hmm": "thought",
     "output (exit 0):": "output",
     "approved (all commands allowed)": "check",
+    "approved (already approved in this session): x": "check",
     "running: ls": "command",
     "doing: Reading a file": "doing",
     "action: x": "reasoning",
@@ -533,6 +534,23 @@ test("repository names, slugs and shell lines are read", () => {
   assert.equal(m.oneLine("abcdef", 4), "abc…");
 });
 
+test("the header pill says the activity in a few words", () => {
+  assert.equal(
+    m.pillActivity("running: go test ./..."),
+    "running go test ./...",
+  );
+  assert.equal(
+    m.pillActivity("doing: Reading a file\nrunning: cat x"),
+    "Reading a file",
+  );
+  assert.equal(
+    m.pillActivity("analysing the task..."),
+    "analysing the task...",
+  );
+  assert.ok(m.pillActivity("running: " + "x".repeat(80)).endsWith("…"));
+  assert.ok(m.pillActivity("y".repeat(80)).length <= 40);
+});
+
 test("the agent's phase lines and upgrade stages are worded", () => {
   assert.equal(m.progressText("plan ready: 3 steps"), "plan ready: 3 steps");
   assert.equal(
@@ -544,6 +562,13 @@ test("the agent's phase lines and upgrade stages are worded", () => {
     "analysing the task...",
   );
   assert.equal(m.progressText("free text"), "free text");
+  for (const line of [
+    "approved (already approved in this session): go test ./...",
+    "approved (always allowed in this project): git push",
+    "assuming: the current folder",
+  ]) {
+    assert.equal(m.progressText(line), line);
+  }
   for (const line of [
     "deciding the first step...",
     "deciding the next step...",

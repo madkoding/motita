@@ -334,17 +334,38 @@ func (r *taskRun) askOrAssume() (res TaskResult, done bool) {
 }
 
 // shouldAssume says whether a question with a stated assumption is answered by the agent itself:
-// a person is there, the setting is on, and the request does not carry several independent gaps.
+// a person is there, the setting is on, and every gap has a default to act on. Several gaps used
+// to stop the turn even when each had one, which is the window of questions people met at every
+// other request; a gap with no default is still asked, because nothing reasonable can be assumed.
 func (r *taskRun) shouldAssume() bool {
-	return r.a.cfg.Agent.AssumeFirst && r.res.Assumption != "" &&
-		len(r.res.Questions) < 2
+	if !r.a.cfg.Agent.AssumeFirst || r.res.Assumption == "" {
+		return false
+	}
+	for _, q := range r.res.Questions {
+		if q.Assumption == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// assumed is every default the turn will act on, one after another.
+func (r *taskRun) assumed() string {
+	if len(r.res.Questions) < 2 {
+		return r.res.Assumption
+	}
+	parts := make([]string, 0, len(r.res.Questions))
+	for _, q := range r.res.Questions {
+		parts = append(parts, q.Assumption)
+	}
+	return strings.Join(parts, "; ")
 }
 
 // assumeAndGo proceeds on the assumption the analysis stated, with a person who could have been
 // asked: the report says what was assumed, so they correct it with the next message instead of
 // answering a question before any work starts.
 func (r *taskRun) assumeAndGo() {
-	assumed := r.res.Assumption
+	assumed := r.assumed()
 	r.a.log.Info("assuming instead of asking", "question", truncate(r.res.Question, 160),
 		"assumption", truncate(assumed, 200))
 	r.a.report("assuming: %s", assumed)

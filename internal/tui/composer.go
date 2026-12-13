@@ -89,16 +89,21 @@ func (t *TUI) boxTop(outer int) string {
 	name, about = t.tr(name), t.tr(about)
 	head := t.color(colAccent, 0, name)
 	desc := t.muted(" " + glyphMid + " " + about)
-	working := ""
+	working, doing := "", ""
 	if t.busy {
 		working = "  " + t.color(colAccent, 0, t.spinFrame()+" "+t.tr("working")) +
 			t.muted(t.tr(", Esc stops"))
+		doing = "  " + t.color(colAccent, 0, t.spinFrame()+" "+t.activityLabel()) + t.muted(t.tr(", Esc stops"))
 	}
-	// The longest title that fits wins: everything; the name and the running notice; the name and
-	// what the mode does; the name and a bare "working"; the name alone.
+	// The longest title that fits wins. While a turn runs: the name with what the turn is doing
+	// and how to stop it, then without how to stop it, then the bare running notice. Otherwise the
+	// name and what the mode does. The name alone is the last resort. While a turn runs, what it
+	// is doing says more than what the mode is for.
 	candidates := []string{head + desc + working, head + working, head + desc}
 	if t.busy {
-		candidates = append(candidates, head+" "+t.color(colAccent, 0, t.spinFrame()+" "+t.tr("working")))
+		candidates = []string{head + doing,
+			head + " " + t.color(colAccent, 0, t.spinFrame()+" "+t.activityLabel()), head + working,
+			head + " " + t.color(colAccent, 0, t.spinFrame()+" "+t.tr("working"))}
 	}
 	// ┌─ title ─...─┐ : the corners, the first rule and the two spaces cost five columns.
 	room := outer - 5

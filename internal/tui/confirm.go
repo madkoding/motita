@@ -233,6 +233,11 @@ func (t *TUI) openConfirm(c *confirmState) {
 		c.reply <- true
 		return
 	}
+	if t.linesApproved(c.req) {
+		t.recordConfirm(c.req, verdictApprovedInSession)
+		c.reply <- true
+		return
+	}
 	t.confirm = c
 	t.drawFrame()
 }
@@ -316,6 +321,9 @@ func (t *TUI) decideAlways() {
 func (t *TUI) closeConfirm(approved bool, v verdict) {
 	c := t.confirm
 	t.confirm = nil
+	if approved {
+		t.rememberLines(c.req)
+	}
 	t.recordConfirm(c.req, v)
 	c.reply <- approved
 	t.drawFrame()
@@ -325,10 +333,11 @@ func (t *TUI) closeConfirm(approved bool, v verdict) {
 type verdict int
 
 const (
-	verdictRejected       verdict = iota
-	verdictApproved               // yes, this once
-	verdictAlways                 // yes, and this shape of command from now on here
-	verdictAllowedEarlier         // not asked: the person said "always" to this shape before
+	verdictRejected          verdict = iota
+	verdictApproved                  // yes, this once
+	verdictAlways                    // yes, and this shape of command from now on here
+	verdictAllowedEarlier            // not asked: the person said "always" to this shape before
+	verdictApprovedInSession         // not asked: the person said yes to this exact line in this session
 )
 
 // verdictText is the sentence the conversation keeps after a decision, so the transcript records
@@ -342,6 +351,8 @@ func verdictText(lang i18n.Lang, req agent.ApprovalRequest, v verdict) string {
 		format = "[approved by the user, always allowed here from now on] %s"
 	case verdictAllowedEarlier:
 		format = "[allowed earlier in this folder, ran without asking] %s"
+	case verdictApprovedInSession:
+		format = "[approved earlier in this session, ran without asking] %s"
 	default:
 		format = "[rejected by the user] %s"
 	}

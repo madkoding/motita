@@ -111,6 +111,27 @@ test("the header names the session, shows the state and the model, and opens the
   await done();
 });
 
+test("while a turn runs the pill says what the agent is doing, whole in its title", async () => {
+  const { store } = headerStore({
+    rs: { running: true, activity: "running: go test ./..." },
+    status: { stateText: "working", stateClass: "state-working" },
+  });
+  const { root, done } = await show(ChatHeader, store);
+  const pill = root.querySelector(".state-pill");
+  assert.equal(text(pill), "running go test ./...");
+  assert.equal(pill.title, "running: go test ./...");
+  await done();
+  // Before the first step, and once the run is over, the state is shown.
+  const idle = headerStore({
+    rs: { running: false, activity: "running: ls" },
+    status: { stateText: "ready", stateClass: "" },
+  });
+  const again = await show(ChatHeader, idle.store);
+  assert.equal(text(again.root.querySelector(".state-pill")), "ready");
+  assert.equal(again.root.querySelector(".state-pill").title, "");
+  await again.done();
+});
+
 test("with the sidebar open and no session the header is the bare title and state", async () => {
   const { store } = headerStore({
     lists: { sidebarOpen: true },

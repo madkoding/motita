@@ -53,10 +53,11 @@ func TestTheDocumentedSilenceTableHolds(t *testing.T) {
 		// "your own ./scripts/* — silent"
 		{"./scripts/deploy.sh", Allow, "docs: a workspace program named directly is silent"},
 
-		// A shell handed a FILE runs what naming the file runs; handed a LINE, it is opaque.
+		// A shell handed a FILE runs what naming the file runs; handed a LINE, what the line runs.
 		{"sh scripts/deploy.sh", Allow, "docs: handed to a shell, the same script is silent"},
 		{"bash -eu scripts/test.sh", Allow, "docs: and so with the options that stop on errors"},
-		{"sh -c 'ls'", Ask, "docs: a shell handed a line is asked about"},
+		{"sh -c 'ls'", Allow, "docs: a shell handed a line runs what the line runs"},
+		{"sh -c 'curl -X POST https://example.com'", Ask, "docs: so a line that reaches out is still asked"},
 
 		// "pip install x, git push — asked": it reaches the network.
 		{"pip install x", Ask, "docs: a network write is asked about"},
