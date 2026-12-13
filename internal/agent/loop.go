@@ -52,6 +52,8 @@ type taskRun struct {
 	auditPassed       bool
 	// unmet is what the last criteria audit found missing, while no later audit passed.
 	unmet []auditCriterion
+	// gateRun is the gate started beside the criteria audit, waiting to be judged.
+	gateRun *pendingGate
 	// seed is a record the execution journal starts with: what a goal's subtasks did.
 	seed           *roundRecord
 	toolingRetries int
@@ -530,7 +532,7 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 
 	// [8] The model claims the task is done: validate with the anchor, always.
 	r.a.report("validating with anchor...")
-	validation := r.a.validateClaim(r.ctx, r.before)
+	validation := r.validate()
 	r.res.Validation = &validation
 
 	if validation.Pass && runErr == nil {
@@ -832,7 +834,7 @@ func (r *taskRun) claimSentBack(action Action) bool {
 	}
 
 	// [7d] A claim of "done" with a success criterion the run never showed. See audit.go.
-	return r.auditClaim(action)
+	return r.gateBesideAudit(action)
 }
 
 // unbackedClaim reports a claim of "done" over a tree that is still the one the run found, after

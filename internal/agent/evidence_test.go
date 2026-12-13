@@ -3,10 +3,13 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/madkoding/motita/internal/config"
 )
@@ -158,5 +161,73 @@ func TestCheckRecordsAreOnePerCommandAndRound(t *testing.T) {
 	got := m.checkRecords()
 	if len(got) != 3 || got[0].command != "go test ./..." || got[2].round != 2 {
 		t.Errorf("checkRecords = %+v", got)
+	}
+}
+
+// TestTheGateRunsBesideTheAudit (G14): the audit no longer waits for nothing; the gate is already
+// running while the model reads the claim.
+func TestTheGateRunsBesideTheAudit(t *testing.T) {
+	var dir string
+	s := &scriptServer{
+		execute: func(int, string) string { return step(true, "echo r > r.txt") },
+		audit: func(string) string {
+			for range 100 {
+				if _, err := os.Stat(filepath.Join(dir, "gate-started")); err == nil {
+					return `{"criteria":[{"criterion":"it is done","met":true,"evidence":"shown"}]}`
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			return `{"criteria":[{"criterion":"the gate never started","met":false}]}`
+		},
+	}
+	srv := httptest.NewServer(s.handler(t))
+	defer srv.Close()
+	e := mount(t, srv, config.Anchor{Kind: "command", Command: "sh", Args: []string{"-c", "touch gate-started"},
+		Timeout: 10 * time.Second}, func(c *config.Config) { c.Agent.MaxRetries = 0 })
+	dir = e.agent.cfg.Agent.WorkspaceDir
+	var lines []string
+	e.agent.Progress = func(f string, a ...any) { lines = append(lines, fmt.Sprintf(f, a...)) }
+	var result TaskResult
+	e.agent.Observer = func(r TaskResult) { result = r }
+	err := e.agent.Run(context.Background())
+	if err != nil || !result.Pass || s.audits != 1 || result.Attempts != 1 {
+		t.Fatalf("err=%v pass=%v audits=%d rounds=%d: %s", err, result.Pass, s.audits, result.Attempts, result.Reason)
+	}
+	// What the user sees keeps its order: the audit's line, then the anchor's.
+	events := strings.Join(lines, "\n")
+	audit, anchor := strings.Index(events, "checking the result against"), strings.Index(events, "validating with anchor")
+	if audit < 0 || anchor < audit {
+		t.Errorf("events out of order:\n%s", events)
+	}
+}
+
+// TestAClaimTheAuditSendsBackDiscardsItsGate: the gate started beside an audit that sends the run
+// back is cancelled, and its verdict charges nothing.
+func TestAClaimTheAuditSendsBackDiscardsItsGate(t *testing.T) {
+	calls := 0
+	s := &scriptServer{
+		execute: func(round int, _ string) string {
+			if round > 1 {
+				return step(true, "touch second")
+			}
+			return step(true, "echo r > r.txt")
+		},
+		audit: func(string) string {
+			calls++
+			if calls == 1 {
+				return unmetAudit
+			}
+			return `{"criteria":[{"criterion":"it is done","met":true,"evidence":"shown"}]}`
+		},
+	}
+	start := time.Now()
+	_, result, err := runScript(t, s, "test -f second || exec sleep 30", func(c *config.Config) {
+		c.Agent.MaxRetries = 0
+	})
+	if err != nil || !result.Pass || s.audits != 2 || result.Attempts != 2 {
+		t.Fatalf("err=%v pass=%v audits=%d rounds=%d: %s", err, result.Pass, s.audits, result.Attempts, result.Reason)
+	}
+	if d := time.Since(start); d > 15*time.Second {
+		t.Errorf("the discarded gate was waited for: %v", d)
 	}
 }

@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
+	"github.com/madkoding/motita/internal/anchor"
 	"github.com/madkoding/motita/internal/gitx"
 	"github.com/madkoding/motita/internal/llm"
 )
@@ -133,4 +135,64 @@ func (r *taskRun) auditClaim(action Action) bool {
 		detail: auditChallenge(unmet),
 	})
 	return true
+}
+
+// pendingGate is the project's gate running beside the criteria audit. The audit is a model call
+// of 3 to 15 seconds and the gate does not depend on it, so a claim used to pay both in a row.
+type pendingGate struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	v      anchor.Result
+}
+
+// startGate runs the gate in the background.
+func (r *taskRun) startGate() *pendingGate {
+	ctx, cancel := context.WithCancel(r.ctx)
+	g := &pendingGate{cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(g.done)
+		g.v = r.a.runGate(ctx)
+	}()
+	return g
+}
+
+// wait is the gate's result, once it has finished.
+func (g *pendingGate) wait() anchor.Result {
+	<-g.done
+	g.cancel()
+	return g.v
+}
+
+// discard stops the gate and waits for it to end, so nothing it started outlives the claim.
+func (g *pendingGate) discard() {
+	g.cancel()
+	<-g.done
+}
+
+// gateBesideAudit runs the criteria audit with the gate running beside it, and reports whether the
+// claim was sent back. A claim the audit sends back discards the gate: its verdict was never asked
+// for. Only the gate's checks run in parallel; everything the user sees (the audit's lines, then
+// "validating with anchor...", then the baseline and the gate guard) keeps the order it had.
+func (r *taskRun) gateBesideAudit(action Action) bool {
+	if r.a.research || !r.auditDue() {
+		return r.auditClaim(action)
+	}
+	gate := r.startGate()
+	if r.auditClaim(action) {
+		gate.discard()
+		return true
+	}
+	r.gateRun = gate
+	return false
+}
+
+// validate is the anchor's verdict on a claim: the gate started beside the audit when there is
+// one, or a gate run now.
+func (r *taskRun) validate() anchor.Result {
+	g := r.gateRun
+	if g == nil {
+		return r.a.validateClaim(r.ctx, r.before)
+	}
+	r.gateRun = nil
+	return r.a.judgeClaim(r.ctx, r.before, g.wait())
 }
