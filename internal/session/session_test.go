@@ -60,7 +60,10 @@ func TestProviderVariantsMatchTheirFamily(t *testing.T) {
 		{"openai/gpt-4o", 128000},
 		{"llama3.1:70b", 128000},
 		{"qwen2.5-72b", 32768},
-		{"deepseek-v4.1-flash", 65536},
+		{"deepseek-v4.1-flash", 1000000},
+		{"deepseek-v4-pro", 1000000},
+		{"deepseek-ai/DeepSeek-V4.1-Flash", 1000000},
+		{"deepseek-chat", 65536},
 		{"claude-3-5-sonnet", 200000},
 		// The Claude Code aliases the claude-code provider uses.
 		{"sonnet", 200000},
