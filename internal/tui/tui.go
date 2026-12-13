@@ -273,6 +273,13 @@ type TUI struct {
 	// clock is what elapsed times are measured against; nil is the wall clock. Tests pin it.
 	clock func() time.Time
 
+	// holding counts the coalesce calls in progress and dirty says a frame was asked for during
+	// them (see coalesce). Both are guarded by draw.
+	holding int
+	dirty   bool
+	// wrapped keeps the rows of the messages already laid out (see wrapcache.go).
+	wrapped wrapCache
+
 	// The git login seams (git.go): the store of logins, the browser opener and the line reader
 	// a login prompts with. Nil means the real one. gitNudged is set once the startup nudge has
 	// been decided, and gitNudge turns the nudge on (New does; a bare struct literal stays quiet).

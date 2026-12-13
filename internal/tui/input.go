@@ -597,10 +597,12 @@ func (t *TUI) handleEscapeLive() (seq string, dispatch bool) {
 	// dispatcher through the returned token; every OTHER report is swallowed here, because it
 	// is not something the user typed and there is nothing to do with it.
 	if isMouseReport(s) {
-		if lines, ok := mouseScroll(s); ok {
-			t.scrollBy(lines)
-		}
-		t.drawFrame()
+		t.coalesce(func() {
+			if lines, ok := mouseScroll(s); ok {
+				t.scrollBy(lines)
+			}
+			t.drawFrame()
+		})
 		return "", false
 	}
 

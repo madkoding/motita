@@ -266,6 +266,10 @@ const rowsBelowComposer = 2
 func (t *TUI) drawFrame() {
 	t.draw.Lock()
 	defer t.draw.Unlock()
+	if t.holding > 0 {
+		t.dirty = true // painted once, when the outermost coalesce ends
+		return
+	}
 
 	// The first frame of a run wipes the screen and the scrollback first. Launching the
 	// program should give a clean interface rather than one appended under whatever the
@@ -380,6 +384,28 @@ func (t *TUI) drawFrame() {
 	}
 	copy(t.lastFrame, lines)
 	t.paintedScreen = true
+}
+
+// coalesce runs f with painting held, then paints once if anything inside asked to. A gesture that
+// changes several things (a wheel notch, a task that adds its message and opens its block) is one
+// frame, not one per change: each frame is a full layout, and three in a row only showed the last.
+func (t *TUI) coalesce(f func()) {
+	t.draw.Lock()
+	t.holding++
+	t.draw.Unlock()
+	defer func() {
+		t.draw.Lock()
+		t.holding--
+		paint := t.holding == 0 && t.dirty
+		if paint {
+			t.dirty = false
+		}
+		t.draw.Unlock()
+		if paint {
+			t.drawFrame()
+		}
+	}()
+	f()
 }
 
 // invalidateScreen forgets what was last written, so the next frame is written in full.
@@ -531,11 +557,12 @@ func (t *TUI) chatLines(inner int) []string {
 	if len(t.messages) > len(msgs) && t.query == "" {
 		lines = append(lines, t.cell(t.muted(t.trf("... %d earlier messages", len(t.messages)-len(msgs))), inner))
 	}
+	blank := t.cell("", inner) // one blank row between turns
 	for i, m := range msgs {
 		if i > 0 {
-			lines = append(lines, t.cell("", inner)) // one blank row between turns
+			lines = append(lines, blank)
 		}
-		lines = append(lines, t.messageLines(m, inner)...)
+		lines = append(lines, t.cachedMessageLines(m, inner, len(msgs))...)
 	}
 	return lines
 }
@@ -602,6 +629,10 @@ var inlineMarks = regexp.MustCompile("(^|[^\\p{L}\\p{N}_*])\\*\\*([^*\\s](?:[^*\
 // plainInline is text without the marks around words. The words are kept, and so is every line
 // inside a fenced code block: code is shown as it was written.
 func plainInline(s string) string {
+	// Both marks (and a fence) need one of these characters; most of an answer has neither.
+	if !strings.ContainsAny(s, "*`") {
+		return s
+	}
 	lines := strings.Split(s, "\n")
 	fenced := false
 	for i, l := range lines {

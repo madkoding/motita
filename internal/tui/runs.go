@@ -119,6 +119,17 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 		t.drawFrame()
 		return
 	}
+	// Everything up to the start of the turn is one frame: the message, the open block and the
+	// spinner used to be three.
+	var tr *turn
+	var runCtx context.Context
+	t.coalesce(func() { runCtx, tr = t.openTask(ctx, task, shown) })
+	t.startTurn(runCtx, tr)
+}
+
+// openTask shows the task, starts its run and opens the block its answer is written into, and
+// returns the turn that drives it.
+func (t *TUI) openTask(ctx context.Context, task, shown string) (context.Context, *turn) {
 	t.addMessage(AuthorUser, shown)
 
 	// Cancel any previous run before starting a new one: a run followed from the gateway is
@@ -142,7 +153,7 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 	t.messages[pendingIdx].Pending = true
 	t.advance()
 
-	t.startTurn(runCtx, &turn{
+	return runCtx, &turn{
 		progress: progress,
 		done:     done,
 		leave:    cancel,
@@ -180,7 +191,7 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 			// put the window over a turn that is still writing to the conversation.
 			t.openAskIfPending()
 		},
-	})
+	}
 }
 
 // askSource is implemented by a runner that can hand over the questions of the last turn.
