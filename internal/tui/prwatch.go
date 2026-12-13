@@ -118,8 +118,9 @@ func (t *TUI) notePRs(seen map[string]prSeen, all []SessionInfo) {
 	}
 }
 
-// raiseNotice shows a line in the footer for a while. It is called from beside the input loop, so
-// the field is guarded by the painter's lock.
+// raiseNotice shows a line in the footer for a while, and keeps it in the conversation as a system
+// message, so a notice that left the footer while the user was away can still be read. It is
+// called from beside the input loop, so the fields are guarded by the painter's lock.
 //
 // It also rings the terminal's bell: a notice that arrives while the terminal is in another tab or
 // window is exactly the one nobody is looking at, and the terminal turns the bell into a mark on the
@@ -127,12 +128,13 @@ func (t *TUI) notePRs(seen map[string]prSeen, all []SessionInfo) {
 func (t *TUI) raiseNotice(text string) {
 	t.draw.Lock()
 	t.liveNotice = text
+	t.messages = append(t.messages, Message{Author: AuthorSystem, Text: text})
 	t.draw.Unlock()
 	t.drawFrame()
 	t.draw.Lock()
 	fmt.Fprint(t.Out, "\a")
 	t.draw.Unlock()
-	time.AfterFunc(prNoticeFor, func() {
+	timer := time.AfterFunc(prNoticeFor, func() {
 		t.draw.Lock()
 		cleared := t.liveNotice == text
 		if cleared {
@@ -143,4 +145,18 @@ func (t *TUI) raiseNotice(text string) {
 			t.drawFrame()
 		}
 	})
+	t.draw.Lock()
+	t.noticeTimers = append(t.noticeTimers, timer)
+	t.draw.Unlock()
+}
+
+// stopNotices stops the timers that would take notices down, so none fires and paints after Run
+// has returned.
+func (t *TUI) stopNotices() {
+	t.draw.Lock()
+	defer t.draw.Unlock()
+	for _, timer := range t.noticeTimers {
+		timer.Stop()
+	}
+	t.noticeTimers = nil
 }

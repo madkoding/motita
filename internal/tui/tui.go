@@ -148,6 +148,8 @@ type TUI struct {
 	// liveNotice is a line raised while the interface runs (a pull request's CI ended): shown in the
 	// footer for a while. It is guarded by draw, like everything the painter reads.
 	liveNotice string
+	// noticeTimers take live notices down; Run stops them on the way out. Guarded by draw.
+	noticeTimers []*time.Timer
 
 	// Width and Height override the drawing area. Zero means "ask the
 	// environment": tests set them to make the layout deterministic, and an
@@ -374,6 +376,8 @@ func (t *TUI) Run(ctx context.Context) int {
 	}
 
 	// The CI of a session's pull request is followed by the gateway; the notices are raised here.
+	// Their timers are stopped after the watcher has ended (defers run in reverse).
+	defer t.stopNotices()
 	if _, ok := t.Runner.(SessionSwitcher); ok {
 		defer beside(ctx, t.watchPRs)()
 	}

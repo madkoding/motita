@@ -2,8 +2,10 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPRStateSaysWhatTheCIIsDoing(t *testing.T) {
@@ -101,5 +103,37 @@ func TestSeveralPRNoticesAreOneNoticeAndOneBell(t *testing.T) {
 	}
 	if n := strings.Count(out.String(), "\a"); n != 1 {
 		t.Errorf("one bell, got %d", n)
+	}
+}
+
+// TestAPRNoticeIsKeptInTheConversation: the footer line goes after a while, so the notice is also
+// a system message the user can scroll back to.
+func TestAPRNoticeIsKeptInTheConversation(t *testing.T) {
+	tu := newFakeTUI("", &fakeRunner{})
+	tu.raiseNotice("PR #7: the CI passed, you can go and merge it")
+	tu.draw.Lock()
+	msgs := append([]Message(nil), tu.messages...)
+	tu.draw.Unlock()
+	if len(msgs) != 1 || msgs[0].Author != AuthorSystem || !strings.Contains(msgs[0].Text, "PR #7") {
+		t.Errorf("the notice must be a system message: %+v", msgs)
+	}
+	tu.stopNotices()
+}
+
+// TestRunStopsTheNoticeTimers: a timer left running after Run returns would paint over the shell.
+func TestRunStopsTheNoticeTimers(t *testing.T) {
+	faster(t, time.Minute, 300*time.Millisecond)
+	tu := newFakeTUI("", &fakeRunner{})
+	tu.raiseNotice("PR #7: the CI passed")
+	tu.Run(context.Background())
+	tu.draw.Lock()
+	left := len(tu.noticeTimers)
+	tu.draw.Unlock()
+	if left != 0 {
+		t.Errorf("%d notice timers survive Run", left)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if liveNoticeOf(tu) == "" {
+		t.Error("a stopped timer must not take the notice down after Run")
 	}
 }
