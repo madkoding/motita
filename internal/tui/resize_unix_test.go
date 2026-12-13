@@ -247,26 +247,28 @@ func TestStoppingTheWatcherClosesTheChannel(t *testing.T) {
 
 // TestABurstOfResizesCoalesces: the delivery is buffered and non-blocking, so a flurry
 // of resizes cannot block the watcher on a redraw that is already pending.
+//
+// The signals are handed to the watcher directly: the kernel delivers real ones when it gets to
+// it, and a test that slept for a guess at that delay failed on a slow machine. The signal
+// channel holds one, so once a send of the burst returns the watcher has taken the one before
+// it, and the first one it took has already been forwarded.
 func TestABurstOfResizesCoalesces(t *testing.T) {
-	resized, stop := watchResize()
-	defer stop()
+	var signals chan<- os.Signal
+	old := notifyResize
+	notifyResize = func(c chan<- os.Signal) { signals = c }
+	t.Cleanup(func() { notifyResize = old })
 
+	resized, stop := watchResize()
 	for i := 0; i < 50; i++ {
-		if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
-			t.Skipf("cannot raise SIGWINCH here: %v", err)
-		}
+		signals <- syscall.SIGWINCH
 	}
-	time.Sleep(200 * time.Millisecond)
+	// Nothing has read the delivery channel yet. Stopping closes it, and what it still holds is
+	// exactly what a burst left queued for the painter.
+	stop()
 
 	n := 0
-	for {
-		select {
-		case <-resized:
-			n++
-			continue
-		default:
-		}
-		break
+	for range resized {
+		n++
 	}
 	if n == 0 {
 		t.Fatal("at least one notification must survive a burst")
@@ -279,7 +281,14 @@ func TestABurstOfResizesCoalesces(t *testing.T) {
 // TestRunWaitsForItsPainterOnTheWayOut: a paint still in flight when Run returns would
 // write a frame over the shell prompt. Run must stop the watcher, drain the painter and
 // only then return.
+//
+// The signals are handed to the watcher directly, and the repaint is awaited by watching the
+// output, so no step depends on a guess at how long the kernel or the painter takes.
 func TestRunWaitsForItsPainterOnTheWayOut(t *testing.T) {
+	signals := make(chan chan<- os.Signal, 1)
+	old := notifyResize
+	notifyResize = func(c chan<- os.Signal) { signals <- c }
+	t.Cleanup(func() { notifyResize = old })
 	withEnvStale(t)
 	restore := stubTTYSize(80, 24, true)
 	defer restore()
@@ -296,13 +305,15 @@ func TestRunWaitsForItsPainterOnTheWayOut(t *testing.T) {
 	go func() { done <- tu.Run(context.Background()) }()
 
 	waitFor(t, &out, "Task")
+	resize := <-signals
 
 	// Resize while the run is blocked on input, which is where a real user sits. The
 	// swap is synchronized: a painter goroutine reads the probe.
 	restoreResize := stubTTYSize(100, 30, true)
 	defer restoreResize()
-	syscall.Kill(os.Getpid(), syscall.SIGWINCH)
-	time.Sleep(50 * time.Millisecond)
+	painted := len(out.String())
+	resize <- syscall.SIGWINCH
+	waitUntil(t, func() bool { return len(out.String()) > painted }, "the resize was never painted")
 
 	writer.Close()
 	select {
@@ -314,11 +325,13 @@ func TestRunWaitsForItsPainterOnTheWayOut(t *testing.T) {
 		t.Fatal("Run did not return: the painter wait is deadlocked")
 	}
 
-	// The output must not grow after Run returned.
+	// The output must not grow after Run returned: the watcher is stopped and the painter
+	// drained, so a resize now has nobody to paint it.
 	before := out.String()
-	time.Sleep(100 * time.Millisecond)
-	syscall.Kill(os.Getpid(), syscall.SIGWINCH)
-	time.Sleep(100 * time.Millisecond)
+	select {
+	case resize <- syscall.SIGWINCH:
+	default:
+	}
 	if after := out.String(); after != before {
 		t.Errorf("the output grew after Run returned: %d bytes, then %d", len(before), len(after))
 	}

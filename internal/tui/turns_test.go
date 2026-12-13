@@ -308,7 +308,12 @@ func TestTheLoopDrivesTheTurnBetweenKeystrokes(t *testing.T) {
 	// The agent asks before running a command: the window opens while the turn runs.
 	reply := make(chan bool, 1)
 	tu.approvalChannel() <- &confirmState{req: agent.ApprovalRequest{Command: "rm -rf build"}, reply: reply}
-	time.Sleep(20 * time.Millisecond) // a few spinner ticks
+	// Wait for the spinner to tick rather than sleeping for a guess at how long that takes.
+	eventually(t, "a spinner tick", func() bool {
+		tu.draw.Lock()
+		defer tu.draw.Unlock()
+		return tu.spin > spun
+	})
 	keys.Write([]byte("x"))
 	waitOn(t, got, "the loop to return")
 	if tu.confirm == nil {
