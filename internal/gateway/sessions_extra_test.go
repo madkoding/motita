@@ -333,13 +333,18 @@ func TestTheListSaysWhichSessionIsRunning(t *testing.T) {
 
 // TestTouchingASessionMovesItsLastUsedForward: the list is how a front end tells a conversation
 // that is being worked in from one that was abandoned, and the only thing that makes that
-// readable is that using a conversation updates it.
+// readable is that using a conversation updates it. A read is not use (audit U8).
 func TestTouchingASessionMovesItsLastUsedForward(t *testing.T) {
 	srv := newTestServer(t, &fakeService{})
 	conv := srv.sessions[DefaultSession]
 	before := conv.status().LastUsed
 
 	_ = get(t, srv, sessionPath(srv, DefaultSession, "/report"), testToken)
+	if got := conv.status().LastUsed; !got.Equal(before) {
+		t.Errorf("a read moved last_used (%v -> %v)", before, got)
+	}
+	time.Sleep(2 * time.Millisecond)
+	_ = patchReq(t, srv, sessionPath(srv, DefaultSession, "/config"), `{"reasoning":"high"}`, testToken)
 
 	if after := conv.status().LastUsed; !after.After(before) {
 		t.Errorf("last_used did not move after the session was used (%v -> %v)", before, after)
