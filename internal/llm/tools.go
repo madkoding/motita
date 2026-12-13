@@ -102,6 +102,8 @@ type Reply struct {
 	Content string
 	// Calls are the functions the model wants run, in the order it asked for them.
 	Calls []ToolCall
+	// Thinking is the model's reasoning before the answer, when the provider sent it apart.
+	Thinking string
 	// FinishReason is what the provider reported ("stop", "tool_calls", "length").
 	FinishReason string
 	// Usage is what the call consumed, as the provider reported it; zero when it reported
@@ -139,6 +141,7 @@ type StreamChunk struct {
 // StreamResult collects the pieces of a streaming reply.
 type StreamResult struct {
 	Content  strings.Builder
+	Thinking strings.Builder
 	Calls    []ToolCall
 	LastCall *ToolCall
 }
@@ -170,12 +173,13 @@ func (sr *StreamResult) Handle(chunk StreamChunk) bool {
 		return true
 	case StreamText:
 		sr.Content.WriteString(chunk.Text)
+	case StreamThinking:
+		// Kept apart from the answer: it is never part of what the reply says.
+		sr.Thinking.WriteString(chunk.Text)
 	case StreamToolCall:
 		if chunk.Call != nil {
 			sr.handleCall(chunk.Call)
 		}
-	default:
-		// Thinking is shown, never accumulated into the reply.
 	}
 	return false
 }
@@ -244,7 +248,7 @@ func mergedArguments(sofar json.RawMessage, c *ToolCall) json.RawMessage {
 
 // FinalReply builds the accumulated Reply from the stream.
 func (sr StreamResult) FinalReply() Reply {
-	return Reply{Content: sr.Content.String(), Calls: sr.Calls, FinishReason: "stop"}
+	return Reply{Content: sr.Content.String(), Thinking: sr.Thinking.String(), Calls: sr.Calls, FinishReason: "stop"}
 }
 
 func (sc StreamChunk) String() string {
