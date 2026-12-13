@@ -635,9 +635,11 @@ func toolLabel(text string) (string, bool) {
 	if rest == "" {
 		return "using a tool", true
 	}
-	// Keep it short: the arguments can be long and this is only an event marker.
-	if len(rest) > 44 {
-		rest = rest[:44] + "..."
+	// Keep it short: the arguments can be long and this is only an event marker. The cut is
+	// by columns, never by bytes, so a multi-byte rune is not split in half.
+	if visibleLen(rest) > 44 {
+		cut, _ := splitAtWidth(rest, 44)
+		rest = rest[:cut] + "..."
 	}
 	return "using " + rest, true
 }

@@ -159,3 +159,25 @@ func TestHighlightFoldsRuneByRune(t *testing.T) {
 		}
 	}
 }
+
+// TestToolLabelCutsByColumns (T16): the arguments are shortened to 44 COLUMNS. Cutting at 44
+// bytes split multi-byte runes into invalid UTF-8 and kept far fewer columns of wide text.
+func TestToolLabelCutsByColumns(t *testing.T) {
+	for _, c := range []struct{ args, want string }{
+		{strings.Repeat("€", 80), strings.Repeat("€", 44)},
+		{strings.Repeat("中", 80), strings.Repeat("中", 22)},
+		{strings.Repeat("中", 22), strings.Repeat("中", 22)},
+	} {
+		got, ok := toolLabel("[using tool: " + c.args + "]")
+		if !ok || !utf8.ValidString(got) {
+			t.Fatalf("toolLabel(%q) = %q, %v", c.args, got, ok)
+		}
+		want := "using " + c.want
+		if c.want != c.args {
+			want += "..."
+		}
+		if got != want {
+			t.Errorf("toolLabel(%q) = %q, want %q", c.args, got, want)
+		}
+	}
+}
