@@ -323,3 +323,80 @@ func needSandboxTool(t *testing.T, names ...string) {
 		}
 	}
 }
+
+// TestANarrowerPassDoesNotCloseAWiderFailure (G6): `go test ./...` red and then `go test -run
+// TestFoo` green left no open failure, because the key dropped the arguments.
+func TestANarrowerPassDoesNotCloseAWiderFailure(t *testing.T) {
+	m := &workMemory{}
+	m.noteVerification("go test ./...", 1, 1, nil, "--- FAIL: TestBar")
+	m.noteVerification("go test ./... -run TestFoo", 2, 0, nil, "ok")
+	m.noteVerification("go test ./internal/agent/", 3, 0, nil, "ok")
+	if open := m.openFailures(); len(open) != 1 || open[0].command != "go test ./..." {
+		t.Fatalf("a narrower pass closed a wider failure: %+v", open)
+	}
+	// The same scope with other flags, or a wider one, closes it.
+	m.noteVerification("go test -race -count 1 -timeout 5m ./... 2>&1 > /tmp/o.txt", 4, 0, nil, "ok")
+	if open := m.openFailures(); len(open) != 0 {
+		t.Fatalf("an equal pass did not close it: %+v", open)
+	}
+	// A narrow failure is closed by a wider pass, and a filtered one by the same filter.
+	m.noteVerification("go test ./internal/agent/ -run=TestFoo", 5, 1, nil, "x")
+	m.noteVerification("go test ./internal/... -run TestBar", 6, 0, nil, "ok")
+	if len(m.openFailures()) != 1 {
+		t.Fatal("a pass with another filter closed the failure")
+	}
+	m.noteVerification("go test ./internal/... -run TestFoo", 7, 0, nil, "ok")
+	if len(m.openFailures()) != 0 {
+		t.Fatalf("a wider pass with the same filter must close it: %+v", m.openFailures())
+	}
+	// pytest: a path covers its `::` tests; a single test does not cover the file.
+	m.noteVerification("pytest tests/test_a.py", 8, 1, nil, "1 failed")
+	m.noteVerification("pytest tests/test_a.py::test_x", 9, 0, nil, "ok")
+	if len(m.openFailures()) != 1 {
+		t.Fatal("one test closed the failure of its file")
+	}
+	m.noteVerification("pytest -q", 10, 0, nil, "ok")
+	if len(m.openFailures()) != 0 {
+		t.Fatal("the whole suite must close the failure of one file")
+	}
+	m.noteVerification("pytest -k slow", 11, 1, nil, "x")
+	m.noteVerification("pytest tests/", 12, 0, nil, "ok")
+	if len(m.openFailures()) != 1 {
+		t.Fatal("a run of one folder closed a failure over the whole suite")
+	}
+	m.noteVerification("pytest", 13, 0, nil, "ok")
+	if len(m.openFailures()) != 0 {
+		t.Fatal("an unfiltered run of the suite must close a filtered failure")
+	}
+}
+
+func TestScopeCoverage(t *testing.T) {
+	sc := func(cmd string) checkScope { return verificationScopes(cmd)[0] }
+	cases := []struct {
+		pass, fail string
+		want       bool
+	}{
+		{"go test", "go test ./...", false},
+		{"go test ./", "go test", true},
+		{"go test ./a", "go test ./a/b", false},
+		{"go test ./a/...", "go test ./a/b/...", true},
+		{"go test ./...", "go test ./a/... -run X", true},
+		{"go vet ./...", "go test ./...", false},
+		{"npm test", "npm test -- a.test.ts", true},
+		{"npx vitest run a.test.ts", "npx vitest b.test.ts", false},
+		{"npx jest -t foo", "npx jest -t foo", true},
+		{"cargo test", "cargo test --test it", true},
+		{"pytest tests", "pytest tests/test_a.py::t", true},
+		{"pytest tests", "pytest", false},
+		{"pytest tests --maxfail 1 -x", "pytest tests/a.py --reporter dot", true},
+		{"pytest tests < in", "pytest tests", true},
+	}
+	for _, c := range cases {
+		if got := sc(c.pass).covers(sc(c.fail)); got != c.want {
+			t.Errorf("%q covers %q = %v, want %v", c.pass, c.fail, got, c.want)
+		}
+	}
+	if got := verificationKeys("go test ./b ./a -run X"); len(got) != 1 || got[0] != "|go test|./a ./b|-run=x" {
+		t.Errorf("key = %v", got)
+	}
+}

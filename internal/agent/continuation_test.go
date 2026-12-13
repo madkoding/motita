@@ -196,13 +196,16 @@ func TestARejectedRoundStillCountsAgainstTheRetries(t *testing.T) {
 }
 
 // TestAnActionWithNoDoneFieldKeepsTheOldBehaviour: every configuration that predates this
-// field must keep working. A response that does not carry the field is treated as "the
-// task is finished", which is exactly what the loop did before — otherwise a customised
-// prompt would suddenly spend its whole step budget on a task that was already done.
+// field must keep working. A response that does not carry the field and proposes nothing to
+// run is treated as "the task is finished", which is exactly what the loop did before —
+// otherwise a customised prompt would suddenly spend its whole step budget on a task that was
+// already done. A response that does propose actions is NOT finished (G5): it would write and
+// claim PASS in the same round, before anything read what the writes did.
 func TestAnActionWithNoDoneFieldKeepsTheOldBehaviour(t *testing.T) {
 	fake := &fakeLLMServer{
 		actionsPerAttempt: [][]string{{"echo hello > legacy.txt"}},
-		// donePerAttempt is nil: the fake omits the field entirely, as an older prompt would.
+		omitDone:          true,
+		bareAfterScript:   true,
 	}
 	srv := httptest.NewServer(fake.handler(t))
 	defer srv.Close()
@@ -223,8 +226,21 @@ func TestAnActionWithNoDoneFieldKeepsTheOldBehaviour(t *testing.T) {
 	if result == nil || !result.Pass {
 		t.Fatalf("expected PASS: %+v", result)
 	}
-	if result.Attempts != 1 {
-		t.Errorf("rounds = %d, expected 1: a response without the field means the task is finished", result.Attempts)
+	if result.Attempts != 2 {
+		t.Errorf("rounds = %d, expected 2: a reply with actions and no done is not finished", result.Attempts)
+	}
+}
+
+func TestAMissingDoneIsFinishedOnlyWithoutActions(t *testing.T) {
+	if !(Action{}).isDone() {
+		t.Error("a bare reply with no done must be finished")
+	}
+	if (Action{Actions: []Command{{Command: "ls"}}}).isDone() {
+		t.Error("a reply with actions and no done must not be finished")
+	}
+	yes, no := true, false
+	if !(Action{Actions: []Command{{Command: "ls"}}, Done: &yes}).isDone() || (Action{Done: &no}).isDone() {
+		t.Error("an explicit done must win")
 	}
 }
 

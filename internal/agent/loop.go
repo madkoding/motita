@@ -52,6 +52,8 @@ type taskRun struct {
 	auditPassed       bool
 	// unmet is what the last criteria audit found missing, while no later audit passed.
 	unmet []auditCriterion
+	// gateRun is the gate started beside the criteria audit, waiting to be judged.
+	gateRun *pendingGate
 	// seed is a record the execution journal starts with: what a goal's subtasks did.
 	seed           *roundRecord
 	toolingRetries int
@@ -531,7 +533,7 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 
 	// [8] The model claims the task is done: validate with the anchor, always.
 	r.a.report("validating with anchor...")
-	validation := r.a.validateClaim(r.ctx, r.before)
+	validation := r.validate()
 	r.res.Validation = &validation
 
 	if validation.Pass && runErr == nil {
@@ -693,12 +695,9 @@ func (r *taskRun) runActions(action Action) (string, error) {
 	runOutput, runErr := r.a.runRound(r.ctx, action.Actions, r.prefix, r.mem, r.round)
 	// The background agents that finished since the last round report here, so the model reads
 	// their results without having to ask for them.
-	if reports := r.a.takeReports(nil); reports != "" {
-		runOutput += reports
-	}
-	if strings.TrimSpace(runOutput) != "" {
-		fmt.Fprintf(&r.workLog, "## Round %d\n%s\n", r.round, runOutput)
-	}
+	reports := r.a.takeReports(nil)
+	r.workLog.noteRound(r.round, action.Actions, runOutput, reports)
+	runOutput += reports
 	return runOutput, runErr
 }
 
@@ -836,7 +835,7 @@ func (r *taskRun) claimSentBack(action Action) bool {
 	}
 
 	// [7d] A claim of "done" with a success criterion the run never showed. See audit.go.
-	return r.auditClaim(action)
+	return r.gateBesideAudit(action)
 }
 
 // unbackedClaim reports a claim of "done" over a tree that is still the one the run found, after
@@ -928,7 +927,7 @@ func (r *taskRun) synthesize(validation anchor.Result) {
 		notes = "## Notes the agent kept while working\n" + r.mem.notes + "\n"
 	}
 	blocked := r.mem.blockedChecks()
-	if rep := r.a.synthesizePhase(r.ctx, r.t, r.workLog.text(notes+unvalidatedBlock(blocked)), validation); rep != nil {
+	if rep := r.a.synthesizePhase(r.ctx, r.t, r.evidence(notes+unvalidatedBlock(blocked)), validation); rep != nil {
 		rep.markUnvalidated(blocked)
 		// The summary is the answer, delivered with the result. It is not reported as progress:
 		// an interface filed it as a step of the turn, the answer drawn twice.

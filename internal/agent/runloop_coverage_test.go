@@ -131,7 +131,7 @@ func TestTemplateWithUnfilledVariable(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":false}`,
 		plan:     `{"plan":[]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -385,7 +385,7 @@ func TestSourceThatFailsAndRecovers(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":false}`,
 		plan:     `{"plan":[]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -438,7 +438,7 @@ func TestRunIgnoresEmptyTasks(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":false}`,
 		plan:     `{"plan":[]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -468,7 +468,7 @@ func TestRunProcessesSeveralTasks(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":false}`,
 		plan:     `{"plan":[]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -535,7 +535,7 @@ func TestCancellationDuringSubtasks(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":true}`,
 		plan:     `{"plan":[],"subtasks":["a","b","c"]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -607,7 +607,7 @@ func TestSubtaskCancelledMidway(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":true}`,
 		plan:     `{"plan":[],"subtasks":["a","b","c","d"]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -641,7 +641,7 @@ func TestSubtaskListWithBlankEntries(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":true}`,
 		plan:     `{"plan":[],"subtasks":["   ","","real subtask"]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -671,7 +671,7 @@ func TestSubtaskThatFailsIsReportedInTheReason(t *testing.T) {
 		plan:     `{"plan":[],"subtasks":["first","second"]}`,
 		// The subtask's action never satisfies the anchor (which requires the
 		// file the action does not create).
-		action: `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action: `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
