@@ -977,7 +977,7 @@ func (t *TUI) hintList() [][2]string {
 	case t.answeringConfirm() && !t.confirmShown():
 		return [][2]string{{"PgDn", "read the rest"}, {"n", "don't"}, {"Enter", "don't"}}
 	case t.answeringConfirm():
-		return [][2]string{{"y", "run it"}, {"n", "don't"}, {"Enter", "don't"}}
+		return [][2]string{{"y", "run it"}, {"a", "always"}, {"n", "don't"}, {"Enter", "don't"}}
 	case t.asking():
 		return [][2]string{{"1-9", "pick"}, {"←→", "question"}, {"Enter", "send answers"}, {"Esc", "close"}}
 	case t.searching:

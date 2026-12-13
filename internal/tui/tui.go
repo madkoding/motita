@@ -1018,14 +1018,23 @@ func buildHelp(lang i18n.Lang) string {
 	b.WriteString(tr("Keys (no Enter needed)") + "\n")
 	for _, h := range [][2]string{
 		{"Enter", "send what you typed"},
-		{"Tab", "switch between Task and Plan"},
+		{"Tab", "switch mode: Task, Plan, Auto"},
 		{"/", "open the command list (↑↓ choose, → complete)"},
-		{"↑↓ PgUp PgDn", "scroll the conversation (also j/k, Ctrl+U/Ctrl+D)"},
-		{"g / G", "oldest / newest"},
+		{"↑↓ PgUp PgDn", "scroll the conversation (also Ctrl+U/Ctrl+D)"},
+		{"Home / End", "oldest / newest"},
+		{"← → Ctrl+A/E", "move in what you typed (Ctrl+W deletes a word)"},
 		{"Ctrl+F", "search the conversation (or /find)"},
 		{"Ctrl+G", "show or hide the run's agents (or /agents)"},
 		{"Esc", "close / stop the running task / back to the newest"},
 		{"Ctrl+C", "stop and quit"},
+	} {
+		b.WriteString("  " + pad(h[0], 16) + tr(h[1]) + "\n")
+	}
+	// The letter keys are read only as a whole line, so they are listed apart, with their Enter.
+	b.WriteString("\n" + tr("Typed alone, then Enter") + "\n")
+	for _, h := range [][2]string{
+		{"j / k", "one line newer / older"},
+		{"g / G", "oldest / newest"},
 	} {
 		b.WriteString("  " + pad(h[0], 16) + tr(h[1]) + "\n")
 	}
