@@ -1995,6 +1995,10 @@ header .text-xs {
 }
 .state-pill-text {
   display: inline-block;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
   animation: motion-rise-in var(--motion-base) var(--ease-out) backwards;
   --motion-shift: 4px;
 }

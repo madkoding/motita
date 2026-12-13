@@ -399,6 +399,12 @@ const first: Record<string, string> = {
   blocked: "no ejecutada",
   "approved (all commands allowed in this session): {x}":
     "aprobado (todos los comandos permitidos en esta sesión): {x}",
+  "approved (already approved in this session): {x}":
+    "aprobado (ya lo aprobaste en esta sesión): {x}",
+  "approved (always allowed in this project): {x}":
+    "aprobado (siempre permitido en este proyecto): {x}",
+  "assuming: {x}": "asumo: {x}",
+  "running {x}": "ejecutando {x}",
   "argument…": "argumento…",
   "asking you to approve: {x}": "pidiendo tu aprobación: {x}",
   "cache read {n}": "caché leída {n}",

@@ -138,7 +138,7 @@ export function switchedText(text: string, from: TurnMode): string {
 const PROGRESS_PREFIXES: [string, string][] = [
   ["thinking:", "thought"],
   ["output (exit", "output"],
-  ["approved (all commands", "check"],
+  ["approved (", "check"],
   ["running:", "command"],
   ["doing:", "doing"],
   ["action:", "reasoning"],
@@ -354,6 +354,17 @@ const PROGRESS_FORMS: [RegExp, string, string[]][] = [
     ["x"],
   ],
   [
+    /^approved \(already approved in this session\): ([\s\S]*)$/,
+    "approved (already approved in this session): {x}",
+    ["x"],
+  ],
+  [
+    /^approved \(always allowed in this project\): ([\s\S]*)$/,
+    "approved (always allowed in this project): {x}",
+    ["x"],
+  ],
+  [/^assuming: ([\s\S]*)$/, "assuming: {x}", ["x"]],
+  [
     /^the reply could not be used, asking again: ([\s\S]*)$/,
     "the reply could not be used, asking again: {x}",
     ["x"],
@@ -403,6 +414,21 @@ export function progressText(text: string): string {
     return tf(format, args);
   }
   return text;
+}
+
+// PILL_WIDTH keeps the header's status pill to a few words: the conversation has the whole line.
+const PILL_WIDTH = 40;
+const RUNNING = /^running:\s*/;
+
+// pillActivity is what the header's pill says while a turn runs: what the agent is doing right now
+// (what an action is for, the command it runs, the phase it is in), short, instead of "working".
+export function pillActivity(activity: string): string {
+  if (RUNNING.test(activity)) {
+    return tf("running {x}", {
+      x: oneLine(activity.replace(RUNNING, ""), PILL_WIDTH - 8),
+    });
+  }
+  return oneLine(progressText(activity), PILL_WIDTH);
 }
 
 // SubStep is what a background agent did: a command with what it printed, or a thought.
