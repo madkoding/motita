@@ -190,6 +190,8 @@ type TUI struct {
 	// busy is true while a turn is in flight, which turns the status dot into a
 	// spinner; spin is the animation frame advanced on every repaint.
 	busy bool
+	// act is what the running turn is doing and has done (see activity.go). Guarded by draw.
+	act  turnActivity
 	spin int
 	// draw serialises painting. A frame is drawn from the input loop and from the
 	// resize watcher, and both read the state the other mutates, so the whole paint
@@ -224,6 +226,9 @@ type TUI struct {
 	// once, the first time a command asks. See alwaysallow.go.
 	rememberedOnce sync.Once
 	remembered     *approvals.Store
+	// approvedLines are the exact lines said yes to in this session whose yes answers them again
+	// (see rememberLines). Read and written only by the run loop.
+	approvedLines map[string]bool
 
 	// query filters the conversation; searching is true while the user is typing it.
 	//
@@ -945,6 +950,7 @@ func (t *TUI) beginTurn() {
 	t.draw.Lock()
 	t.busy = true
 	t.spin++
+	t.startActivity()
 	t.draw.Unlock()
 	t.scroll = 0
 }

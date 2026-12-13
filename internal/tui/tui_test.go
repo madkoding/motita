@@ -27,6 +27,7 @@ type fakeRunner struct {
 	modelsCalls  int
 	modelsReport string
 	planProgress []string
+	taskProgress []string
 	// The *Block channels make a run hang until the test closes them, which is how
 	// cancellation in the middle of a turn is exercised.
 	taskBlock   chan struct{}
@@ -108,6 +109,9 @@ func (f *fakeRunner) RunTask(ctx context.Context, task string, progress func(str
 	}
 	if progress != nil {
 		progress("working...")
+		for _, p := range f.taskProgress {
+			progress("%s", p)
+		}
 	}
 	if f.taskErr != nil {
 		return "", f.taskErr

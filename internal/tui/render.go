@@ -636,7 +636,7 @@ func (t *TUI) agentMessageLines(m Message, inner int) []string {
 	head := t.brandMark()
 	body := colBase
 	if m.Pending {
-		head += "  " + t.color(colAccent, 0, t.spinFrame()+" "+t.tr("working"))
+		head += "  " + t.color(colAccent, 0, t.spinFrame()+" "+t.activityLabel())
 	}
 	if m.Preformatted {
 		lines := []string{t.cell(head, inner)}
