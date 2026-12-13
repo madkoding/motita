@@ -708,3 +708,33 @@ func assetRefs(html string) []string {
 	}
 	return out
 }
+
+// The worker precaches the shell only. Listing every script and font made a first install pull
+// 128 files and 9 MB (measured 2026-12-13) before the worker was active, on every new version;
+// the heavy, rarely used parts are cached on first use instead.
+func TestTheServiceWorkerPrecachesOnlyTheShell(t *testing.T) {
+	sw, _, err := Content("/sw.js")
+	if err != nil {
+		t.Fatalf("the service worker is not served: %v", err)
+	}
+	total := 0
+	for _, u := range precacheURLs(string(sw)) {
+		for _, heavy := range []string{"mermaid", "elk", "cytoscape", "katex", "three", "xterm",
+			"worker", "NerdFont-Icons", "emoji/"} {
+			if strings.Contains(u, heavy) {
+				t.Errorf("the worker precaches %q: %s is loaded on demand and cached on first use", u, heavy)
+			}
+		}
+		if !strings.HasPrefix(u, "/") {
+			u = "/" + u
+		}
+		body, _, err := Content(u)
+		if err == nil {
+			total += len(body)
+		}
+	}
+	const ceiling = 2 << 20
+	if total > ceiling {
+		t.Errorf("the precache is %d bytes, over the %d ceiling of the shell", total, ceiling)
+	}
+}
