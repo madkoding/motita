@@ -71,6 +71,16 @@ function notDismissed(version: string): boolean {
   }
 }
 
+// remember notes that a version's toast was shown, so it is not shown again; a browser that keeps
+// nothing shows it again next time, which is no worse than before.
+function remember(version: string) {
+  try {
+    localStorage.setItem(UPGRADE_DISMISS_KEY, version);
+  } catch {
+    /* nothing kept */
+  }
+}
+
 export function useUpdates(api: Api, setToast: SetToast, authOk: boolean) {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [showUpgrade, setShowUpgrade] = useState(false);
@@ -116,6 +126,10 @@ export function useUpdates(api: Api, setToast: SetToast, authOk: boolean) {
           type: "success",
           update: true,
         });
+        // Once per version: the sidebar's "Upgrade Motita" button stays for as long as it is new.
+        // Shown on every load and every poll, the toast sat over the header on a phone and over
+        // the turn's menu on a desktop (audit U3, 2026-12-13).
+        remember(data.latest_version);
       }
     } catch {
       /* non-fatal */
@@ -198,11 +212,7 @@ export function useUpdates(api: Api, setToast: SetToast, authOk: boolean) {
   // dismissal so it does not reappear for the same version.
   const dismissUpgradeToast = useCallback(() => {
     if (updateInfo?.latest_version) {
-      try {
-        localStorage.setItem(UPGRADE_DISMISS_KEY, updateInfo.latest_version);
-      } catch {
-        /* ignore */
-      }
+      remember(updateInfo.latest_version);
     }
     setToast(null);
   }, [updateInfo]);
