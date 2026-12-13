@@ -895,7 +895,7 @@ func missingTooling(v anchor.Result) bool {
 }
 
 // maxUnusableReplies is how many replies IN A ROW may be unusable before the run stops.
-// One malformed reply is noise a model recovers from when told; three in a row is a model
+// One malformed reply is noise a model recovers from when told; five in a row is a model
 // that cannot follow the format, and more rounds will not change that.
 const maxUnusableReplies = 5
 
