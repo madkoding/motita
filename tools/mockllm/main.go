@@ -134,6 +134,8 @@ func commandJSON(command string, n int) string {
 			{"kind": "command", "description": "write the report", "command": command},
 		},
 		"final_action": map[string]string{"description": "notify", "command": ""},
+		// A reply with actions and no "done" is read as unfinished, so the mock says it is done.
+		"done": true,
 	}
 	data, _ := json.Marshal(response)
 	return string(data)
