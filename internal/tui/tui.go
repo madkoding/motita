@@ -258,6 +258,10 @@ type TUI struct {
 	// the editing, which is what makes a live completion popup possible: the candidate list
 	// has to know what has been typed so far.
 	draft string
+	// caret is where typing goes in the draft (see draft.go), and heldDraft is a draft kept
+	// aside while the search has the input.
+	caret     caret
+	heldDraft string
 	// scroll is how many rows the conversation is lifted above its newest line.
 	// Zero means "pinned to the bottom", which is where a chat belongs: new
 	// output arrives at the end. Raising it walks back through history, which is

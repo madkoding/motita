@@ -112,18 +112,26 @@ func TestLiveBackspaceOnAnEmptyDraft(t *testing.T) {
 // different things depending on what had been typed: a user reaching for the mode switch in the
 // middle of a line got a command inserted instead. That is worse than losing the shortcut, which
 // is why completion moved to the right arrow.
+//
+// The draft survives the switch: the mode changes what Enter does, not what was typed.
 func TestLiveTabAlwaysSwitchesMode(t *testing.T) {
 	tu, _ := liveTUI("/pl\t\n")
+	before := tu.screen
 
 	line, ok := tu.readLine(context.Background())
 	if !ok {
-		t.Fatal("the token must be returned")
+		t.Fatal("Enter must end the line")
 	}
-	if line != "\t" {
-		t.Errorf("line = %q, want the Tab token so the mode switch happens", line)
+	if tu.screen == before {
+		t.Errorf("Tab must switch the mode, screen = %v", tu.screen)
 	}
-	if tu.draft != "" {
-		t.Errorf("the draft must be cleared on a mode switch, got %q", tu.draft)
+	if line != "/plan " {
+		t.Errorf("line = %q, want the kept draft, completed by Enter", line)
+	}
+
+	tu, _ = liveTUI("\t")
+	if line, _ := tu.readLine(context.Background()); line != "\t" {
+		t.Errorf("with no draft Tab is the token, got %q", line)
 	}
 }
 
@@ -210,8 +218,8 @@ func TestLiveControlBytesAreTokens(t *testing.T) {
 		want string
 	}{
 		{"Ctrl+F", "ab\x06", "\x06"},
-		{"Ctrl+D", "ab\x04", "\x04"},
-		{"Ctrl+U", "ab\x15", "\x15"},
+		{"Ctrl+D", "\x04", "\x04"},
+		{"Ctrl+U", "\x15", "\x15"},
 	} {
 		tu, _ := liveTUI(tc.in)
 		line, ok := tu.readLine(context.Background())
@@ -277,7 +285,7 @@ func TestLiveInputStopsWhenTheContextIsCancelled(t *testing.T) {
 // TestLiveUnprintableBytesAreIgnored: a control byte with no meaning here must not be inserted
 // into the line. Typing garbage into a prompt is worse than ignoring the key.
 func TestLiveUnprintableBytesAreIgnored(t *testing.T) {
-	tu, _ := liveTUI("a\x01b\n")
+	tu, _ := liveTUI("a\x02b\n")
 
 	line, ok := tu.readLine(context.Background())
 	if !ok {
