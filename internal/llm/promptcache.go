@@ -62,6 +62,15 @@ func (c *Client) sendsCacheKey() bool {
 // marks when the target has the explicit cache.
 func (c *Client) cachedOpenAIMessages(messages []Message) []openAIMessage {
 	out := toOpenAIMessages(messages)
+	if isDeepSeekModel(c.cfg.Model) {
+		// DeepSeek answers a conversation with tools by a 400 when an earlier assistant turn
+		// comes back without the thinking it had; the field is ignored where there are none.
+		for i, m := range messages {
+			if m.Role == "assistant" {
+				out[i].ReasoningContent = m.Thinking
+			}
+		}
+	}
 	if c.explicitQwenCache() {
 		markQwenCache(out, messages)
 	}

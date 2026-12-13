@@ -14,9 +14,11 @@ import (
 type roundsEngine struct {
 	rounds [][]llm.StreamChunk
 	asked  int
+	sent   [][]llm.Message
 }
 
-func (e *roundsEngine) CompleteToolsStream(context.Context, []llm.Message, []llm.Tool) <-chan llm.StreamChunk {
+func (e *roundsEngine) CompleteToolsStream(_ context.Context, msgs []llm.Message, _ []llm.Tool) <-chan llm.StreamChunk {
+	e.sent = append(e.sent, append([]llm.Message(nil), msgs...))
 	round := e.rounds[min(e.asked, len(e.rounds)-1)]
 	e.asked++
 	ch := make(chan llm.StreamChunk, len(round)+1)
@@ -86,6 +88,17 @@ func TestAPlanRunReportsItsCommandsAndItsReasoning(t *testing.T) {
 	}
 	if len(log.lives) != 2 || log.lives[1] != "I should list the folder." {
 		t.Errorf("live snapshots = %q", log.lives)
+	}
+	// The second round sends the first one's thinking back with its turn: DeepSeek refuses a
+	// conversation with tools whose assistant turns lost it.
+	var thought string
+	for _, m := range engine.sent[1] {
+		if m.Role == "assistant" {
+			thought = m.Thinking
+		}
+	}
+	if thought != "I should list the folder." {
+		t.Errorf("the assistant turn sent back carries thinking %q", thought)
 	}
 	for _, f := range traced {
 		if strings.Contains(f, "using tool") {

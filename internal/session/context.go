@@ -46,12 +46,15 @@ var contextWindows = map[string]int{
 	"mistral":      32768,
 	"mistral-nemo": 128000,
 	"deepseek":     65536,
-	"phi4":         16384,
-	"phi3":         4096,
-	"command-r":    128000,
-	"qwq":          32768,
-	"nomic":        8192,
-	"gemma":        8192,
+	// DeepSeek's V4 family (deepseek-v4-pro, deepseek-v4.1-flash) reads a million tokens; under
+	// the 64k of the older models a long task was compacted again and again for nothing.
+	"deepseek-v4": 1000000,
+	"phi4":        16384,
+	"phi3":        4096,
+	"command-r":   128000,
+	"qwq":         32768,
+	"nomic":       8192,
+	"gemma":       8192,
 }
 
 // DefaultContextWindow is what an unrecognised model gets.
