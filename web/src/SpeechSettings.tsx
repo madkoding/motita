@@ -92,7 +92,7 @@ function VoiceSlider({
       <div class="flex items-center gap-3 w-full">
         <input
           type="range"
-          class="flex-1 accent-[var(--color-accent,#4cc2ff)]"
+          class="flex-1 accent-[var(--color-accent,#78a3f0)]"
           aria-labelledby={id}
           data-testid={id}
           min={range[0]}

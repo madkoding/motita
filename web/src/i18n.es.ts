@@ -64,8 +64,10 @@ const first: Record<string, string> = {
   "1 background agent running": "1 agente en segundo plano trabajando",
   "Default for new threads": "Predeterminado para hilos nuevos",
   "Use for new threads": "Usar en hilos nuevos",
-  "New threads will use the local model": "Los hilos nuevos usarán el modelo local",
-  "Its model is not being served: start the local model": "Su modelo no está activo: inicia el modelo local",
+  "New threads will use the local model":
+    "Los hilos nuevos usarán el modelo local",
+  "Its model is not being served: start the local model":
+    "Su modelo no está activo: inicia el modelo local",
   "Model not served": "Modelo sin servir",
   "1 message waiting in the queue": "1 mensaje esperando en la cola",
   "1 change": "1 cambio",
@@ -894,6 +896,9 @@ const first: Record<string, string> = {
     "0 usa el valor por defecto (5). Tras esta cantidad de intentos Motita se detiene y te pide que le eches un vistazo.",
   "Notice when a CI ends": "Aviso cuando termine un CI",
   "Suggest the next request": "Sugerir el siguiente pedido",
+  "Background image": "Imagen de fondo",
+  "Draws the illustration behind the conversation. Only on this device.":
+    "Dibuja la ilustración detrás de la conversación. Solo en este dispositivo.",
   "After a turn, the empty field hints at what to ask next.":
     "Al terminar un turno, el campo vacío sugiere qué pedir después.",
   "Use the suggestion": "Usar la sugerencia",

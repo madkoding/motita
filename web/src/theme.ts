@@ -85,8 +85,8 @@ export function resolveMode(mode: Mode, light = systemLight()): ResolvedMode {
 
 // The colour of the browser's own bar, by mode.
 const BAR: Record<ResolvedMode, string> = {
-  dark: "#0a0a0f",
-  light: "#f4f6fa",
+  dark: "#0f1012",
+  light: "#f6f7f9",
 };
 
 export function applyTheme(theme: Theme): void {

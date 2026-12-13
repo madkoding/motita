@@ -9,7 +9,7 @@ installDom();
 const root = document.documentElement;
 for (const [name, content] of [
   ["color-scheme", "dark"],
-  ["theme-color", "#0a0a0f"],
+  ["theme-color", "#0f1012"],
 ]) {
   const m = document.createElement("meta");
   m.setAttribute("name", name);
@@ -85,10 +85,10 @@ test("applying a theme sets the attributes, the colour-scheme hint and the brows
   assert.equal(root.dataset.scheme, "forest");
   assert.equal(root.style.colorScheme, "light");
   assert.equal(meta("color-scheme"), "light");
-  assert.notEqual(meta("theme-color"), "#0a0a0f");
+  assert.notEqual(meta("theme-color"), "#0f1012");
   T.applyTheme({ mode: "dark", scheme: "motita" });
   assert.equal(root.dataset.mode, "dark");
-  assert.equal(meta("theme-color"), "#0a0a0f");
+  assert.equal(meta("theme-color"), "#0f1012");
   // A page without those meta tags is themed all the same.
   const metas = [...document.head.querySelectorAll("meta")];
   metas.forEach((m) => m.remove());

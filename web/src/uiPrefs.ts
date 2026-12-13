@@ -113,6 +113,32 @@ export function saveCiToast(on: boolean): void {
   }
 }
 
+// Whether the illustration is drawn behind the conversation. Off by default: the page is the
+// scheme's flat canvas, which is what a team expects of a work tool. Device-local, like density:
+// a picture that suits a laptop at home may not suit a shared screen.
+export const WALLPAPER_KEY = "motita.ui.wallpaper";
+
+export function loadWallpaper(): boolean {
+  try {
+    return localStorage.getItem(WALLPAPER_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function applyWallpaper(on: boolean): void {
+  document.documentElement.dataset.wallpaper = onOff(on);
+}
+
+export function saveWallpaper(on: boolean): void {
+  try {
+    localStorage.setItem(WALLPAPER_KEY, onOff(on));
+  } catch {
+    /* ignore */
+  }
+  applyWallpaper(on);
+}
+
 // Whether the empty composer hints at the next request after a turn. It costs one small model call
 // per finished turn, so it is the user's switch, on by default.
 export const NEXT_HINT_KEY = "motita.ui.nextHint";
@@ -135,12 +161,7 @@ export function saveNextHint(on: boolean): void {
 }
 
 export type NotifyState =
-  | "unsupported"
-  | "insecure"
-  | "blocked"
-  | "ask"
-  | "on"
-  | "off";
+  "unsupported" | "insecure" | "blocked" | "ask" | "on" | "off";
 
 // notifyState is what the settings screen says about notifications: the browser's permission and
 // the user's switch together. A page served over plain http (not localhost) is never allowed to
@@ -168,13 +189,7 @@ export function notifyState(
 // Where the page runs, for the steps that turn blocked notifications back on: each browser keeps
 // the permission in a different place, and an installed app keeps it in the system's settings.
 export type NotifyPlatform =
-  | "ios"
-  | "android"
-  | "edge"
-  | "chrome"
-  | "firefox"
-  | "safari"
-  | "other";
+  "ios" | "android" | "edge" | "chrome" | "firefox" | "safari" | "other";
 
 // notifyPlatform reads the platform from the user agent. An iPad asking for the desktop site says
 // it is a Mac, so a Mac with a touch screen is taken for one.

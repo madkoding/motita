@@ -7,90 +7,90 @@
  * had. A scheme card in Settings carries data-scheme too, so it previews its own palette under the
  * mode that is showing. */
 :root {
-  --color-accent: #4cc2ff;
-  --accent-rgb: 76 194 255;
-  --neon-cyan: #00f0ff;
-  --neon-rgb: 0 240 255;
-  --s0: #0a0a0f;
-  --s1: #101018;
-  --s2: #16161e;
-  --s3: #26262e;
-  --bg-rgb: 16 16 24;
+  --color-accent: #78a3f0;
+  --accent-rgb: 120 163 240;
+  --neon-cyan: #78a3f0;
+  --neon-rgb: 120 163 240;
+  --s0: #0f1012;
+  --s1: #15171a;
+  --s2: #1b1e22;
+  --s3: #2a2e34;
+  --bg-rgb: 21 23 26;
   --ov-rgb: 255 255 255;
-  --t1: #e8e8ea;
-  --t2: #c8c8d4;
-  --t3: #9a9aaa;
-  --t4: #92929f;
-  --c-red: #ff6b6b;
-  --c-green: #7ee787;
-  --c-amber: #ffb020;
-  --c-violet: #b078ff;
-  --c-sky: #8fe3ff;
-  --color-danger: #ff6b6b;
-  --color-warning: #ffb020;
-  --color-surface-solid: #16161e;
-  --color-surface-opaque: #16161e;
+  --t1: #e7e9ec;
+  --t2: #c3c7ce;
+  --t3: #9da3ac;
+  --t4: #959ca6;
+  --c-red: #f07a7a;
+  --c-green: #74d39a;
+  --c-amber: #e3b05a;
+  --c-violet: #b49cf0;
+  --c-sky: #8cc4ee;
+  --color-danger: #f07a7a;
+  --color-warning: #e3b05a;
+  --color-surface-solid: #1b1e22;
+  --color-surface-opaque: #1b1e22;
   --veil: transparent;
   --well-k: 1;
-  --on-accent: #ffffff;
+  --on-accent: #0b0f14;
 }
 
 /* motita, dark */
 :is(html[data-mode="dark"][data-scheme="motita"], html[data-mode="dark"] .theme-card[data-scheme="motita"]) {
-  --color-accent: #4cc2ff;
-  --accent-rgb: 76 194 255;
-  --neon-cyan: #00f0ff;
-  --neon-rgb: 0 240 255;
-  --s0: #0a0a0f;
-  --s1: #101018;
-  --s2: #16161e;
-  --s3: #26262e;
-  --bg-rgb: 16 16 24;
+  --color-accent: #78a3f0;
+  --accent-rgb: 120 163 240;
+  --neon-cyan: #78a3f0;
+  --neon-rgb: 120 163 240;
+  --s0: #0f1012;
+  --s1: #15171a;
+  --s2: #1b1e22;
+  --s3: #2a2e34;
+  --bg-rgb: 21 23 26;
   --ov-rgb: 255 255 255;
-  --t1: #e8e8ea;
-  --t2: #c8c8d4;
-  --t3: #9a9aaa;
-  --t4: #92929f;
-  --c-red: #ff6b6b;
-  --c-green: #7ee787;
-  --c-amber: #ffb020;
-  --c-violet: #b078ff;
-  --c-sky: #8fe3ff;
-  --color-danger: #ff6b6b;
-  --color-warning: #ffb020;
-  --color-surface-solid: #16161e;
-  --color-surface-opaque: #16161e;
+  --t1: #e7e9ec;
+  --t2: #c3c7ce;
+  --t3: #9da3ac;
+  --t4: #959ca6;
+  --c-red: #f07a7a;
+  --c-green: #74d39a;
+  --c-amber: #e3b05a;
+  --c-violet: #b49cf0;
+  --c-sky: #8cc4ee;
+  --color-danger: #f07a7a;
+  --color-warning: #e3b05a;
+  --color-surface-solid: #1b1e22;
+  --color-surface-opaque: #1b1e22;
   --veil: transparent;
   --well-k: 1;
-  --on-accent: #ffffff;
+  --on-accent: #0b0f14;
 }
 
 /* motita, light */
 :is(html[data-mode="light"][data-scheme="motita"], html[data-mode="light"] .theme-card[data-scheme="motita"]) {
-  --color-accent: #0a6698;
-  --accent-rgb: 10 102 152;
-  --neon-cyan: #0a6698;
-  --neon-rgb: 10 102 152;
-  --s0: #f4f6fa;
+  --color-accent: #2b5cb8;
+  --accent-rgb: 43 92 184;
+  --neon-cyan: #2b5cb8;
+  --neon-rgb: 43 92 184;
+  --s0: #f6f7f9;
   --s1: #ffffff;
-  --s2: #eceff5;
-  --s3: #dee1e6;
+  --s2: #eef0f3;
+  --s3: #dfe2e7;
   --bg-rgb: 255 255 255;
   --ov-rgb: 0 0 0;
-  --t1: #1a1a24;
-  --t2: #34344a;
-  --t3: #4a4a60;
-  --t4: #5c5c72;
-  --c-red: #b72525;
-  --c-green: #166e2e;
+  --t1: #16181c;
+  --t2: #30343b;
+  --t3: #474c55;
+  --t4: #575d67;
+  --c-red: #b42828;
+  --c-green: #17703a;
   --c-amber: #8a5200;
-  --c-violet: #6b32c9;
-  --c-sky: #00608f;
-  --color-danger: #b72525;
+  --c-violet: #6338b8;
+  --c-sky: #1d5f94;
+  --color-danger: #b42828;
   --color-warning: #8a5200;
-  --color-surface-solid: #eceff5;
-  --color-surface-opaque: #eceff5;
-  --veil: rgb(244 246 250 / 0.9);
+  --color-surface-solid: #eef0f3;
+  --color-surface-opaque: #eef0f3;
+  --veil: rgb(246 247 249 / 0.9);
   --well-k: 0.2;
   --on-accent: #ffffff;
 }
@@ -817,11 +817,14 @@
 
 /* ─── What follows the tokens ─────────────────────────────────────────────────────────────────── */
 
-/* The photograph behind the page, under a veil of the scheme's own surface colour: none for the
- * original dark Motita, a tint for the other schemes, near white for light. */
+/* The page is the scheme's flat canvas. The illustration is opt-in (Settings → Appearance), and
+ * when it is on it lies under a veil of the scheme's own surface colour: none for the dark Motita,
+ * a tint for the other schemes, near white for light. */
 .app-bg {
-  background-image: linear-gradient(var(--veil), var(--veil)), url(/chat-bg.webp);
   background-color: var(--s0);
+}
+html[data-wallpaper="on"] .app-bg {
+  background-image: linear-gradient(var(--veil), var(--veil)), url(/chat-bg.webp);
 }
 
 /* Text on a filled accent button: white on the dark accent of the light palettes, and near black

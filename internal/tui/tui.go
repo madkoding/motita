@@ -93,6 +93,10 @@ type TUI struct {
 	Err     io.Writer
 	Runner  Runner
 	NoColor bool
+	// SmoothMotion lets the spinner use braille frames at a quicker beat. It is for a terminal
+	// that renders at least 256 colours and whose font is trusted beyond ASCII: a modern emulator.
+	// Left false (a VGA console, TERM=linux, a pipe, NO_COLOR) the ASCII spinner is kept.
+	SmoothMotion bool
 	// ShowActions lists every command and action the agent runs; false (the default) shows only a counter.
 	ShowActions bool
 

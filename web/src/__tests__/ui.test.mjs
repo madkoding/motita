@@ -165,11 +165,31 @@ test("compact lowers the touch floor on phones and the composer grows with its d
   );
 });
 
-test("every button carries the design system diagonal corners", () => {
+test("every button takes the medium radius of the scale, with no cut corners", () => {
   assert.match(
     css,
-    /button:not\(\.auto-approve-pill\)[^{]*\{[^}]*clip-path:\s*polygon/,
-    "a global button rule cuts the corners",
+    /button:where\(:not\(\.auto-approve-pill, \.term-tab, \.rounded-full\)\)\s*\{\s*border-radius:\s*var\(--radius-md\)/,
+    "a global button rule rounds the corners at the weight of a bare button",
+  );
+  assert.doesNotMatch(
+    css,
+    /clip-path:\s*polygon/,
+    "no button or pill is cut along a diagonal any more",
+  );
+});
+
+test("the chrome draws hairlines and shadows, never a glow", () => {
+  assert.doesNotMatch(css, /text-shadow:\s*0 0 \d+px/, "no text glows");
+  assert.doesNotMatch(css, /box-shadow:\s*0 0 \d+px rgba?\(/, "no box glows");
+  assert.match(css, /--hairline:\s*rgb\(var\(--ov-rgb\) \/ 0\.09\)/);
+  assert.match(css, /\.frosted\s*\{[^}]*border:\s*1px solid var\(--hairline\)/);
+});
+
+test("the background illustration is opt-in", () => {
+  assert.doesNotMatch(
+    css,
+    /\.app-bg\s*\{[^}]*chat-bg\.webp/,
+    "the page is a flat canvas until the person turns the image on",
   );
 });
 
@@ -195,18 +215,5 @@ test("each drawer window border uses its own colour", () => {
   assert.ok(
     !/\.term-panel[^{]*\{[^}]*border:\s*1px solid var\(--neon-cyan\)/.test(css),
     "no fixed cyan border is forced on the panels",
-  );
-});
-
-test("the diagonal stroke of a bordered button follows its border width", () => {
-  assert.match(
-    css,
-    /button\.border-2\s*\{\s*--btn-bw:\s*2px/,
-    "border-2 widens the stroke",
-  );
-  assert.match(
-    css,
-    /border-top:\s*var\(--btn-bw,\s*1px\)\s+solid;\s*border-top-color:\s*inherit/,
-    "the stroke uses the width and the border colour",
   );
 });
