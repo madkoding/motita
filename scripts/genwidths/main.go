@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const unicodeVersion = "15.1.0"
@@ -107,6 +108,9 @@ func hex(s string) rune {
 	v, err := strconv.ParseUint(s, 16, 32)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if v > unicode.MaxRune {
+		log.Fatalf("code point %s is past the last one Unicode defines", s)
 	}
 	return rune(v)
 }
