@@ -40,8 +40,9 @@ func TestTheDocumentedSilenceTableHolds(t *testing.T) {
 		{"python3 /opt/other/build.py", Ask, "docs: a script from outside is asked about"},
 		{"python3 ../outside/build.py", Ask, "docs: including one reached by a relative path"},
 
-		// "python3 -c '...' — asked": inline code is as opaque as a shell line.
-		{"python3 -c 'print(1)'", Ask, "docs: inline code is asked about"},
+		// "python3 -c '...' — silent when it only computes, asked otherwise".
+		{"python3 -c 'print(1)'", Allow, "docs: inline code that only computes runs"},
+		{"python3 -c 'import os; os.remove(1)'", Ask, "docs: inline code is asked about"},
 
 		// "make, go build, npm test — silent": the local toolchain, which is the rule that
 		// keeps the confirmation layer from being switched off.

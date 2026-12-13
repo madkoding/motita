@@ -744,7 +744,7 @@ func TestWhatIsAskedAboutIsExactlyWhatCannotBePlaced(t *testing.T) {
 		"nmap -sS host":          "a network scanner",
 		"terraform apply":        "infrastructure, effect not in the arguments",
 		"ansible-playbook x.yml": "same",
-		"python3 -c 'x'":         "an inline program is as opaque as a shell line",
+		"python3 -c 'import os'": "an inline program that imports beyond computing is as opaque as a shell line",
 		"node -e 'x'":            "same",
 		"chmod 644":              "a writer whose target is not in its arguments",
 		"python3 /tmp/out.py":    "an interpreter handed a script OUTSIDE the workspace",
