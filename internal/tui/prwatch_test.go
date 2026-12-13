@@ -117,22 +117,48 @@ func TestRunWatchesPullRequestsOfAGatewayAndStopsWithIt(t *testing.T) {
 	}
 }
 
+// manualNoticeTimers replaces the notice timer with one the test fires itself, in any order,
+// so nothing depends on how fast the machine is.
+func manualNoticeTimers(t *testing.T) *[]func() {
+	t.Helper()
+	var due []func()
+	old := noticeAfter
+	noticeAfter = func(d time.Duration, f func()) *time.Timer {
+		if d != prNoticeFor {
+			t.Errorf("a notice is scheduled for %v, want %v", d, prNoticeFor)
+		}
+		due = append(due, f)
+		timer := time.NewTimer(time.Hour)
+		t.Cleanup(func() { timer.Stop() })
+		return timer
+	}
+	t.Cleanup(func() { noticeAfter = old })
+	return &due
+}
+
 func TestANoticeLeavesTheFooterAfterAWhileUnlessReplaced(t *testing.T) {
-	faster(t, time.Minute, 30*time.Millisecond)
+	due := manualNoticeTimers(t)
 	tu := newFakeTUI("", &fakeRunner{})
 	tu.raiseNotice("first")
-	eventually(t, "the notice to go", func() bool { return liveNoticeOf(tu) == "" })
+	if n := liveNoticeOf(tu); n != "first" {
+		t.Fatalf("the notice must show until its time is up: %q", n)
+	}
+	(*due)[0]()
+	if n := liveNoticeOf(tu); n != "" {
+		t.Errorf("the notice must go when its time is up: %q", n)
+	}
 
 	// A newer notice is not taken down by the timer of the one before it.
-	faster(t, time.Minute, 60*time.Millisecond)
 	tu.raiseNotice("one")
-	time.Sleep(30 * time.Millisecond)
 	tu.raiseNotice("two")
-	time.Sleep(45 * time.Millisecond)
+	(*due)[1]()
 	if n := liveNoticeOf(tu); n != "two" {
 		t.Errorf("the older timer must leave the newer notice alone: %q", n)
 	}
-	eventually(t, "the newer notice to go", func() bool { return liveNoticeOf(tu) == "" })
+	(*due)[2]()
+	if n := liveNoticeOf(tu); n != "" {
+		t.Errorf("the newer notice must go when its own time is up: %q", n)
+	}
 }
 
 func TestNothingMovedIsSilent(t *testing.T) {

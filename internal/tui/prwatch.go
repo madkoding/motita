@@ -17,6 +17,9 @@ var (
 	prPollEvery = 15 * time.Second
 	// prNoticeFor is how long a notice stays in the footer.
 	prNoticeFor = 90 * time.Second
+	// noticeAfter schedules a notice's removal; a var so tests fire it themselves instead of
+	// racing a real timer.
+	noticeAfter = time.AfterFunc
 )
 
 // prSeen is what was last known of a session's pull request.
@@ -132,7 +135,7 @@ func (t *TUI) raiseNotice(text string) {
 	t.draw.Lock()
 	fmt.Fprint(t.Out, "\a")
 	t.draw.Unlock()
-	time.AfterFunc(prNoticeFor, func() {
+	noticeAfter(prNoticeFor, func() {
 		t.draw.Lock()
 		cleared := t.liveNotice == text
 		if cleared {

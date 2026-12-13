@@ -27,20 +27,6 @@ const (
 	TrueColor              // 24-bit colour (SGR 38;2;r;g;b)
 )
 
-// String names a level the way MOTITA_COLOR spells it.
-func (l Level) String() string {
-	switch l {
-	case ANSI16:
-		return "16"
-	case ANSI256:
-		return "256"
-	case TrueColor:
-		return "truecolor"
-	default:
-		return "none"
-	}
-}
-
 // Profile is what an output can show.
 type Profile struct {
 	// Level is the colour depth. None means no colour escapes are written.

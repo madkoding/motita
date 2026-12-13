@@ -45,13 +45,7 @@ func onPlatform(t *testing.T, name string, vt bool) *int {
 	return calls
 }
 
-func TestLevelNames(t *testing.T) {
-	names := map[Level]string{None: "none", ANSI16: "16", ANSI256: "256", TrueColor: "truecolor", Level(9): "none"}
-	for l, want := range names {
-		if got := l.String(); got != want {
-			t.Errorf("Level(%d) = %q, want %q", int(l), got, want)
-		}
-	}
+func TestProfileColor(t *testing.T) {
 	if (Profile{}).Color() || !(Profile{Level: ANSI16}).Color() {
 		t.Error("Color must be true exactly when there is a level")
 	}

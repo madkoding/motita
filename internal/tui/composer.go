@@ -8,15 +8,6 @@ import (
 
 // The input box at the foot of the frame, its title, and the cursor walked back into it.
 
-// composerLines is the input row.
-//
-// It is one line, always present, always the same height: a composer that changes size
-// makes the whole screen jump as the user types. The prompt is written by the caller as the
-// LAST thing on the frame, which is what parks the cursor at the end of it.
-func (t *TUI) composerLines() []string {
-	return t.composerLinesCapped(0)
-}
-
 // composerLinesCapped draws the popup and the input row, with the popup limited to `popupCap`
 // rows (zero meaning no limit).
 //

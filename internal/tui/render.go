@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/llm"
@@ -448,26 +450,11 @@ func envInt(name string) int {
 	return v
 }
 
-// inner is the number of columns strictly between the two border glyphs of the
-// conversation panel. Everything drawn inside it — the title rule, the message
-// cells — is padded to exactly this width, which is what keeps the right border
-// straight.
-//
-// The arithmetic works out as: left margin (2) + border (1) + padding (1) +
-// inner + padding (1) + border (1), so inner is the frame width minus six. No
-// clamp is needed: size() already floors the width at minWidth, which leaves
-// minWidth-1-6 = 37 columns here. A clamp would be unreachable code pretending to
-// be a safety net.
-func (t *TUI) inner() int {
-	return t.frameCols() - 6
-}
-
 // conversationWidth is what the conversation rows are padded to: the drawing area, minus the
 // margins on both sides, minus the one column kept free so a terminal never wraps the last one.
 //
-// inner() above is the width the FRAMED layout used, and it is four columns narrower than
-// this. The conversation is no longer boxed, so using it here left four blank columns at the
-// right of every row and clipped long lines earlier than necessary.
+// It is also the width the scroll range is measured at (bodyLines): measuring at any other
+// width wraps a different number of rows than the frame draws.
 func (t *TUI) conversationWidth() int {
 	// No floor is needed, and writing one would be a lie: frameCols comes from size(), which
 	// clamps the width to minWidth, and minWidth (44) is greater than twice leftMargin (4). The
@@ -648,9 +635,11 @@ func toolLabel(text string) (string, bool) {
 	if rest == "" {
 		return "using a tool", true
 	}
-	// Keep it short: the arguments can be long and this is only an event marker.
-	if len(rest) > 44 {
-		rest = rest[:44] + "..."
+	// Keep it short: the arguments can be long and this is only an event marker. The cut is
+	// by columns, never by bytes, so a multi-byte rune is not split in half.
+	if visibleLen(rest) > 44 {
+		cut, _ := splitAtWidth(rest, 44)
+		rest = rest[:cut] + "..."
 	}
 	return "using " + rest, true
 }
@@ -692,27 +681,45 @@ func (t *TUI) railLines(text string, inner int, fg, railCol int) []string {
 }
 
 // highlight marks every occurrence of the query inside a line, keeping the rest in the
-// surrounding colour. The search is case-insensitive, so the match is located on the
-// lowercased copy and the ORIGINAL text is emitted — colouring a lowercased copy would
-// silently rewrite what the user asked the agent.
+// surrounding colour. The search is case-insensitive, so the match is located on a case-folded
+// copy and the ORIGINAL text is emitted — colouring a lowercased copy would silently rewrite
+// what the user asked the agent.
+//
+// The fold is rune by rune and each folded rune remembers where it starts in the original.
+// strings.ToLower cannot be used for the offsets: it changes the byte length of some runes (the
+// Kelvin sign is three bytes, its lower case "k" one; İ lowers to two runes), so its offsets cut
+// the original mid-rune or mark the wrong letters.
 func (t *TUI) highlight(line string, fg int) string {
-	needle := strings.ToLower(t.query)
-	lower := strings.ToLower(line)
-	if needle == "" || !strings.Contains(lower, needle) {
+	needle := []rune(t.query)
+	for i, r := range needle {
+		needle[i] = unicode.ToLower(r)
+	}
+	var folded []rune
+	var starts []int
+	for i, r := range line {
+		folded = append(folded, unicode.ToLower(r))
+		starts = append(starts, i)
+	}
+	starts = append(starts, len(line))
+
+	var b strings.Builder
+	last := 0
+	i := 0
+	for len(needle) > 0 && i+len(needle) <= len(folded) {
+		if !slices.Equal(folded[i:i+len(needle)], needle) {
+			i++
+			continue
+		}
+		from, to := starts[i], starts[i+len(needle)]
+		b.WriteString(t.color(fg, 0, line[last:from]))
+		b.WriteString(t.color(0, colAccent, line[from:to]))
+		last = to
+		i += len(needle)
+	}
+	if last == 0 {
 		return t.color(fg, 0, line)
 	}
-	var b strings.Builder
-	for {
-		i := strings.Index(lower, needle)
-		if i < 0 {
-			b.WriteString(t.color(fg, 0, line))
-			break
-		}
-		b.WriteString(t.color(fg, 0, line[:i]))
-		b.WriteString(t.color(0, colAccent, line[i:i+len(needle)]))
-		line = line[i+len(needle):]
-		lower = lower[i+len(needle):]
-	}
+	b.WriteString(t.color(fg, 0, line[last:]))
 	return b.String()
 }
 
@@ -734,7 +741,7 @@ func (t *TUI) cell(s string, available int) string {
 	// its width: the frame would gain a line, the layout would no longer fit the window, and
 	// the interface would scroll under itself.
 	room := available - leftMargin
-	s = clipLine(s, room)
+	s = clipStyled(s, room)
 	pad := room - visibleLen(s)
 	if pad < 0 {
 		pad = 0

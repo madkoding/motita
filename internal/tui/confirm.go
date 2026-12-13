@@ -82,7 +82,7 @@ func (t *TUI) confirmLines(max int) []string {
 
 // confirmLine draws one window row with the interface margin.
 func (t *TUI) confirmLine(s string, width int) string {
-	return t.plainLine(clipLine("│ "+s, width))
+	return t.plainLine(clipStyled("│ "+s, width))
 }
 
 // askConfirm hands a command to the interface and waits for the answer.

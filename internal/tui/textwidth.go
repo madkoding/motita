@@ -306,30 +306,26 @@ func inOSC(r rune) int {
 	return next
 }
 
-// isWide reports whether r is an East Asian wide or emoji rune, which takes two columns.
+//go:generate go run ../../scripts/genwidths
+
+// isWide reports whether r takes two columns: East_Asian_Width W or F, or an emoji with default
+// emoji presentation. The ranges live in widthtable.go, generated from the Unicode data files
+// by scripts/genwidths; a hand-kept list missed common emoji (✨ ⚡ ☕ 🟢) and counted text-style
+// ones such as 🛠 as two columns.
 func isWide(r rune) bool {
-	for _, span := range wideSpans {
-		if r >= span[0] && r <= span[1] {
-			return r != 0x303f
+	lo, hi := 0, len(wideTable)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		switch span := wideTable[mid]; {
+		case r < span[0]:
+			hi = mid
+		case r > span[1]:
+			lo = mid + 1
+		default:
+			return true
 		}
 	}
 	return false
-}
-
-// wideSpans are the ranges of two-column runes.
-var wideSpans = [...][2]rune{
-	{0x1100, 0x115f},   // Hangul Jamo
-	{0x2e80, 0xa4cf},   // CJK radicals .. Yi
-	{0xac00, 0xd7a3},   // Hangul syllables
-	{0xf900, 0xfaff},   // CJK compatibility ideographs
-	{0xfe30, 0xfe6f},   // CJK compatibility forms
-	{0xff00, 0xff60},   // fullwidth forms
-	{0xffe0, 0xffe6},   // fullwidth signs
-	{0x1f300, 0x1f64f}, // pictographs, emoticons
-	{0x1f680, 0x1f6ff}, // transport
-	{0x1f900, 0x1f9ff}, // supplemental pictographs
-	{0x20000, 0x3fffd}, // CJK extensions
-	{0x2705, 0x2705}, {0x274c, 0x274c}, {0x2b50, 0x2b50}, {0x231a, 0x231b},
 }
 
 // visibleLen returns how many COLUMNS a line occupies, escapes excluded.
@@ -437,24 +433,6 @@ func EscapeControls(s string) string {
 	return b.String()
 }
 
-// stripANSI removes every escape sequence, for no-colour mode.
-//
-// A line with no ESC byte is already stripped, so it is returned as-is instead of being copied
-// rune by rune through the state machine.
-func stripANSI(s string) string {
-	if strings.IndexByte(s, 0x1b) < 0 {
-		return s
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	scanEscapes(s, func(r rune, isEscape bool) {
-		if !isEscape {
-			b.WriteRune(r)
-		}
-	})
-	return b.String()
-}
-
 // guardRows is the last line of defence before a frame is written: no row may hold a tab or
 // reach past `cols` columns.
 //
@@ -500,4 +478,23 @@ func clipVisible(s string, cols int) string {
 		b.WriteString("\x1b[0m")
 	}
 	return b.String()
+}
+
+// clipStyled is clipLine for text that may carry colour: it measures only what is visible,
+// keeps escapes whole and closes any colour before the ellipsis, so a clipped row neither cuts
+// early (escape bytes are not columns) nor bleeds its colour into what is drawn after it.
+func clipStyled(s string, width int) string {
+	if strings.IndexByte(s, 0x1b) < 0 {
+		return clipLine(s, width)
+	}
+	if width <= 0 {
+		return ""
+	}
+	if visibleLen(s) <= width {
+		return s
+	}
+	if width == 1 {
+		return "…"
+	}
+	return clipVisible(s, width-1) + "…"
 }

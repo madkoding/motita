@@ -10,18 +10,6 @@ import (
 // to handle a terminal nobody would choose but that still must not break the
 // frame.
 
-// TestInnerHasAFloor: a terminal narrower than the panel arithmetic can express
-// must still produce a usable inner width instead of a negative one, which would
-// make every padding computation overflow.
-func TestInnerHasAFloor(t *testing.T) {
-	for _, w := range []int{1, 2, 5, 12, 20, minWidth} {
-		tui := &TUI{Width: w}
-		if got := tui.inner(); got < 8 {
-			t.Errorf("width %d: inner = %d, want at least 8", w, got)
-		}
-	}
-}
-
 // TestFrameColsLeavesTheLastColumn: the frame is deliberately one column short of
 // the terminal, so a full row never wraps.
 func TestFrameColsLeavesTheLastColumn(t *testing.T) {
@@ -121,7 +109,7 @@ func TestChatLinesMarksHiddenHistory(t *testing.T) {
 	for i := 0; i < maxScrollback+25; i++ {
 		tui.messages = append(tui.messages, Message{Author: AuthorSystem, Text: "line"})
 	}
-	out := stripANSI(strings.Join(tui.chatLines(tui.inner()), "\n"))
+	out := stripANSI(strings.Join(tui.chatLines(tui.conversationWidth()), "\n"))
 	if !strings.Contains(out, "earlier messages") {
 		t.Errorf("the overflow of the scrollback must be announced:\n%s", out)
 	}
@@ -132,7 +120,7 @@ func TestChatLinesMarksHiddenHistory(t *testing.T) {
 func TestMessageLinesForEveryAuthor(t *testing.T) {
 	tui := newFakeTUI("q\n", &fakeRunner{})
 	tui.Width = 80
-	inner := tui.inner()
+	inner := tui.conversationWidth()
 
 	for _, m := range []Message{
 		{Author: AuthorUser, Text: "hi"},

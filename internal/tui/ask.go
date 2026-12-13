@@ -274,7 +274,7 @@ func (t *TUI) askAnswerLine(width int) string {
 
 // askLine draws one window row with the interface margin and the window's colour.
 func (t *TUI) askLine(s string, width int) string {
-	return t.plainLine(clipLine("│ "+s, width))
+	return t.plainLine(clipStyled("│ "+s, width))
 }
 
 // allAnswered reports whether every question has an answer, which is what enables confirming.
