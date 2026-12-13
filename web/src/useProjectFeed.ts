@@ -31,6 +31,9 @@ function nextUrl(status: number, url: string): string {
 
 type Refresh = () => Promise<unknown>;
 
+// FEED_FRESH_MS is how old the start-up read may be for the first connect to skip reading again.
+export const FEED_FRESH_MS = 2000;
+
 // useChangeFeed follows the gateway's change stream: "projects" reads the projects again,
 // "sessions" the sessions, and both are read when it (re)connects and when the tab is shown again.
 export function useChangeFeed(
@@ -46,6 +49,10 @@ export function useChangeFeed(
     const ctrl = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
     let url = EVENTS_URL;
+    // The lists were just read when the app started: a first connect soon after has nothing new
+    // to fetch (audit W10). A later one, or a slow first one, might have missed a change.
+    const started = Date.now();
+    let first = true;
     const both = () => {
       void fetchProjects();
       void fetchSessions();
@@ -62,7 +69,10 @@ export function useChangeFeed(
       try {
         const res = await api(url, { signal: ctrl.signal });
         if (res.ok && res.body) {
-          both();
+          if (!first || Date.now() - started >= FEED_FRESH_MS) {
+            both();
+          }
+          first = false;
           // Only the combined stream carries "sessions": the projects' own does not.
           sessionFeed.live = url === EVENTS_URL;
           await readFrames(res.body.getReader(), onFrame);
