@@ -155,7 +155,7 @@ func TestPlanPhaseWithInvalidResponse(t *testing.T) {
 	server := phaseServer{
 		analysis:  `{"understandable":true,"summary":"x","needs_subtasks":false}`,
 		planError: true,
-		action:    `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:    `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -256,7 +256,7 @@ func TestPlanPhaseWithNoPlan(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":false}`,
 		plan:     `{}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -280,7 +280,7 @@ func TestSplitReachesTheLimit(t *testing.T) {
 	server := phaseServer{
 		analysis: `{"understandable":true,"summary":"x","needs_subtasks":true}`,
 		plan:     `{"plan":[],"subtasks":["another subtask"]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -311,7 +311,7 @@ func TestPlanPhaseWithNoAnalysisDetails(t *testing.T) {
 		// No summary, no success_criteria, no risks.
 		analysis: `{"understandable":true,"needs_subtasks":false}`,
 		plan:     `{"plan":[{"step":1,"action":"do it","command":"true"}]}`,
-		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`,
+		action:   `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`,
 	}
 	srv := httptest.NewServer(server.handler(t))
 	defer srv.Close()
@@ -358,7 +358,7 @@ func TestActionPhaseReportsATransportFailure(t *testing.T) {
 		case strings.Contains(text, "## ACTION PLAN"):
 			content = `{"plan":[]}`
 		case strings.Contains(text, "## ACTION"):
-			content = `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`
+			content = `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`
 		default:
 			content = "{}"
 		}
@@ -414,7 +414,7 @@ func TestPlanPhaseReportsATransportFailure(t *testing.T) {
 		case strings.Contains(text, "## ACTION PLAN"):
 			content = `{"plan":[]}`
 		default:
-			content = `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`
+			content = `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": map[string]string{"content": content}}},
@@ -460,7 +460,7 @@ func TestPlanWithSuccessCriteriaAndRisks(t *testing.T) {
 			planPrompt = text
 			content = `{"plan":[]}`
 		default:
-			content = `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""}}`
+			content = `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": map[string]string{"content": content}}},
@@ -516,7 +516,7 @@ func TestExecutePromptCarriesTheAttemptNumber(t *testing.T) {
 			executePrompt = text
 			// The command is a no-op that always satisfies the anchor: what is
 			// checked here is the prompt, not the action.
-			content = `{"reasoning":"try","actions":[{"command":"true"}],"final_action":{"command":""}}`
+			content = `{"reasoning":"try","actions":[{"command":"true"}],"final_action":{"command":""},"done":true}`
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": map[string]string{"content": content}}},
@@ -577,7 +577,7 @@ func TestWithNoUserTheAgentProceedsOnItsAssumption(t *testing.T) {
 	srv := httptest.NewServer(phaseServer{
 		analysisUnclear: true,
 		plan:            `{"plan":[],"expected_result":"st"}`,
-		action:          `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":"true"}}`,
+		action:          `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":"true"},"done":true}`,
 	}.handler(t))
 	defer srv.Close()
 
@@ -634,7 +634,8 @@ func TestAnAssumptionWithNoQuestionStillAsks(t *testing.T) {
 	srv := httptest.NewServer(phaseServer{
 		analysisAssumptionOnly: true,
 		plan:                   `{"plan":[],"expected_result":"st"}`,
-		action:                 `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":"true"}}`,
+		action: `{"reasoning":"r","actions":[{"command":"true"}],"final_action":{"command":"true"},` +
+			`"done":true}`,
 	}.handler(t))
 	defer srv.Close()
 
