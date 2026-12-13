@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -197,12 +198,27 @@ const briefHits = 4
 // says it is data and names every entry, so the model opens one before relying on it. Empty, 0 when
 // nothing matches.
 func (s *Store) Brief(query string, maxChars int) (string, int) {
+	return s.BriefExcept(query, maxChars, "")
+}
+
+// BriefExcept is Brief without the passages of the entry skip names (resolved the way an append
+// to it would be), for an entry the turn already carries in full. An empty skip leaves out nothing.
+func (s *Store) BriefExcept(query string, maxChars int, skip string) (string, int) {
 	q := ParseQuery(query)
 	if q.Text == "" || s == nil {
 		return "", 0
 	}
 	q.Limit = briefHits
+	skipPath := ""
+	if skip != "" {
+		skipPath = s.appendTarget(skip)
+		q.Limit++
+	}
 	res := s.Search(context.Background(), q)
+	res.Hits = slices.DeleteFunc(res.Hits, func(h Hit) bool { return h.Path == skipPath })
+	if len(res.Hits) > briefHits {
+		res.Hits = res.Hits[:briefHits]
+	}
 	if len(res.Hits) == 0 {
 		return "", 0
 	}

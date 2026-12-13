@@ -82,7 +82,17 @@ func (a *Agent) planPhase(ctx context.Context, t task.Task, analysis Analysis, d
 		return Plan{}
 	}
 	var plan Plan
-	if err := llm.DecodeJSON(text, &plan); err != nil {
+	err = llm.DecodeJSON(text, &plan)
+	if err != nil && ctx.Err() == nil {
+		// A broken plan used to drop its subtasks silently; it gets the analysis's second chance.
+		a.log.Warn("the plan has an unexpected format; asking once more", "error", err)
+		text, err = a.askWith(ctx, a.cfg.Prompts.Plan, vars, "plan", formatRetry(text, err))
+		if err == nil {
+			plan = Plan{}
+			err = llm.DecodeJSON(text, &plan)
+		}
+	}
+	if err != nil {
 		a.log.Error("the plan has an unexpected format", "error", err, "response", truncate(text, 300))
 		return Plan{}
 	}

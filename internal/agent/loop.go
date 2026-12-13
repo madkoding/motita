@@ -145,6 +145,7 @@ func (a *Agent) loop(ctx context.Context, t task.Task, depth int) TaskResult {
 	// subtasks, and it used to end as "only 0 of 0 subtasks passed validation" - a failure
 	// for a task nobody ever tried.
 	if subs := nonBlank(r.plan.Subtasks); len(subs) > 0 {
+		ctx := withParentBrief(ctx, r.analysis.brief)
 		switch {
 		case depth >= a.cfg.Agent.SubtaskDepth:
 			// The limit is reached: the warning below, then the task runs as one.
@@ -732,7 +733,7 @@ func (r *taskRun) progress(action Action, runOutput string, runErr error) (res T
 // stalled counts a progress round that repeats the one before it, and ends the run when it has
 // repeated too many times in a row.
 func (r *taskRun) stalled(action Action, runOutput string) bool {
-	signature := proposedCommands(action) + "\x00" + runOutput
+	signature := proposedCommands(action) + "\x00" + stallOutput(runOutput)
 	// A round that only asked for things it already holds did nothing, whatever
 	// its commands were: it counts as a repeat even when the wording differs. So does a
 	// round that is one of the last few again, same actions and same output: a run going
