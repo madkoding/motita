@@ -150,8 +150,8 @@ func (m Mode) DecisionFor(command string, args []string, dir string) Decision {
 // before `npm ci` on a run with nobody to answer), then `git fetch`, `xargs` into a reader and plain
 // exports.
 var namedRules = []func(name string, args []string) (Decision, bool){
-	commitMessageDecision, forgeDecision, ghReadDecision, projectToolDecision, gitFetchDecision, xargsDecision,
-	exportDecision,
+	commitMessageDecision, forgeDecision, ghReadDecision, versionQueryDecision, projectToolDecision,
+	gitFetchDecision, xargsDecision, exportDecision,
 }
 
 // namedRuleDecision is the first of namedRules that has a say about the line.
@@ -223,6 +223,9 @@ func (m Mode) decisionFor(command string, args []string, dir string) Decision {
 	// The rules about the work the agent does for the user's repository are judged before the
 	// generic ones, because the generic ones cannot see them.
 	if d, hit := namedRuleDecision(name, args); hit {
+		return d
+	}
+	if d, hit := m.pythonDecision(name, args, dir); hit {
 		return d
 	}
 	switch kind {
@@ -815,6 +818,14 @@ var subcommandScoped = map[string]func(sub string) bool{
 	"dotnet": func(sub string) bool { return sub == "nuget" || sub == "tool" || sub == "workload" },
 	"pip":    func(sub string) bool { return sub != "list" && sub != "show" && sub != "freeze" },
 	"pip3":   func(sub string) bool { return sub != "list" && sub != "show" && sub != "freeze" },
+	"pnpm": func(sub string) bool {
+		switch sub {
+		case "test", "t", "run", "run-script", "list", "ls", "why", "outdated", "audit":
+			return false
+		default:
+			return true
+		}
+	},
 	"yarn": func(sub string) bool {
 		switch sub {
 		case "test", "run", "list", "why", "outdated":
