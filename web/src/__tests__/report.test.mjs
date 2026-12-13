@@ -113,3 +113,31 @@ test("the report offers Apply and Ignore, in both languages, and only while noth
   assert.match(app, /\brunning,\s*undefined/);
   assert.match(app, /onAnswer=\{onAnswer\}/);
 });
+
+// Audit U9: the changed file's name was pale blue on a white card in light themes.
+test("a changed file's name is the dark accent in light themes, readable on white", () => {
+  assert.match(
+    css,
+    /html\[data-mode="light"\] \.rpt-path \{\s*color: var\(--color-accent\);/,
+  );
+  const themes = src("themes.css");
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const l = c.map((v) =>
+      v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+  };
+  const blocks = [
+    ...themes.matchAll(
+      /\[data-mode="light"\]\[data-scheme="[^"]+"\][^{]*\{([^}]*)\}/g,
+    ),
+  ];
+  assert.ok(blocks.length > 0, "light themes found");
+  for (const [, body] of blocks) {
+    const accent = body.match(/--color-accent: (#[0-9a-f]{6});/i);
+    assert.ok(accent, "each light theme names its accent");
+    const ratio = 1.05 / (lum(accent[1]) + 0.05);
+    assert.ok(ratio >= 4.5, `${accent[1]} on white is ${ratio.toFixed(2)}:1`);
+  }
+});
