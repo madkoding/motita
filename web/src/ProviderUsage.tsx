@@ -427,7 +427,7 @@ export function ProviderUsagePanel({
       )}
       {more > 0 && (
         <p
-          class="pt-1 text-[10px] text-[#7a7a8c]"
+          class="pt-1 text-[10px] text-[var(--t4)]"
           data-testid="provider-usage-more"
         >
           {tf("+{n} more", { n: more })}
