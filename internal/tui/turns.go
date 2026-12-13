@@ -169,11 +169,31 @@ func (t *TUI) queue(line string) {
 	// The turn in flight (a plan or a task) reads the message at once: the model call it waits on is
 	// cut and asked again with the message, which is what a person who keeps typing wants. A turn
 	// that cannot be steered still queues.
-	if st, ok := t.Runner.(steerer); ok && st.Steer(line) {
-		t.addMessage(AuthorUser, line)
-		t.addMessage(AuthorSystem, t.tr("Added to the turn in progress; it reads it now. Esc stops it."))
+	//
+	// Steering can be a request to a gateway, so it is made off the input loop (see offLoop): the
+	// spinner keeps turning and Escape is read while it is delivered. The gateway client bounds it.
+	if st, ok := t.Runner.(steerer); ok {
+		t.offLoop(func() func() {
+			steered := st.Steer(line)
+			return func() { t.steered(line, steered) }
+		})
 		return
 	}
+	t.queueLine(line)
+}
+
+// steered shows where a message typed during a turn went: into the turn, or into the queue.
+func (t *TUI) steered(line string, taken bool) {
+	if !taken {
+		t.queueLine(line)
+		return
+	}
+	t.addMessage(AuthorUser, line)
+	t.addMessage(AuthorSystem, t.tr("Added to the turn in progress; it reads it now. Esc stops it."))
+}
+
+// queueLine keeps line to send when the turn in flight ends.
+func (t *TUI) queueLine(line string) {
 	note := t.tr("Queued: it will be sent when the current task finishes. Esc stops the current one.")
 	if t.queued != "" {
 		note = t.tr("Queued, replacing the message queued before. Esc stops the current task.")

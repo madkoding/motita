@@ -156,6 +156,9 @@ type TUI struct {
 	term termSize
 	// paintedW and paintedH are the geometry the last frame was drawn for. Guarded by draw.
 	paintedW, paintedH int
+	// posted carries answers that were read off the input loop (see offLoop) back to it.
+	posted   chan func()
+	postOnce sync.Once
 
 	// lastFrame is the rows as they were last written, and paintedScreen says whether anything
 	// has been written yet. Together they let a repaint write only what changed instead of the

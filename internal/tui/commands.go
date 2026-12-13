@@ -167,7 +167,7 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 	// The session report: the window, what is in use, and what a compaction carried. A
 	// conversation the user cannot inspect is one they cannot trust.
 	"/session": func(t *TUI, _ context.Context, _ string) bool {
-		t.addPreformatted(AuthorSystem, t.Runner.ConversationReport())
+		t.sessionReport()
 		return false
 	},
 	// The list of conversations, and which one this interface is on. It is how a user discovers
