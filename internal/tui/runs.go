@@ -23,15 +23,15 @@ import (
 // It is one named function rather than the same select inlined twice, so the
 // behaviour is stated once and can be tested on its own.
 //
-// A live snapshot of the model's reasoning (agent.LivePrefix) or of the answer (agent.AnswerPrefix)
-// is dropped here: this view writes
-// every line as a frozen block, and a snapshot is meant to be REPLACED by the next one - kept,
-// they would fill the conversation with the same sentence growing a word at a time. The
-// phase's finished reasoning arrives as its own line and is kept.
+// A live snapshot of the model's reasoning (agent.LivePrefix) is dropped here: a snapshot is meant
+// to be REPLACED by the next one, and this view has nowhere to show the reasoning but the
+// conversation, where it would pile up a word at a time. The phase's finished reasoning arrives as
+// its own line and is kept. A snapshot of the answer (agent.AnswerPrefix) goes through: the turn
+// writes it into the block the answer is being written in (see answerSnapshot).
 func progressSender(ctx context.Context, ch chan string) func(format string, args ...any) {
 	return func(format string, args ...any) {
 		line := fmt.Sprintf(format, args...)
-		if strings.HasPrefix(line, agent.LivePrefix) || strings.HasPrefix(line, agent.AnswerPrefix) {
+		if strings.HasPrefix(line, agent.LivePrefix) {
 			return
 		}
 		select {
@@ -39,6 +39,14 @@ func progressSender(ctx context.Context, ch chan string) func(format string, arg
 		case <-ctx.Done():
 		}
 	}
+}
+
+// answerSnapshot reads a snapshot of the answer being written: ok says the line is one, and text
+// is the answer so far, "" for a snapshot that only says the answer starts again (a tool was
+// called, or the person wrote). The open block keeps what it shows until the next words arrive,
+// so a reset never blanks a block that is about to be closed with them.
+func answerSnapshot(line string) (text string, ok bool) {
+	return strings.CutPrefix(line, agent.AnswerPrefix)
 }
 
 // runOutcome is what a turn reports back: the text to show and, if it failed, why.
@@ -102,6 +110,8 @@ func (t *TUI) awaitRun(ctx context.Context, progress <-chan string, done <-chan 
 			// snapshot of its agents: lost, the panel showed them running forever.
 			drainProgress(progress, onProgress)
 			return out
+		case <-t.woken():
+			t.applyPosted()
 		case <-ctx.Done():
 			// Waiting here is bounded: the runner watches this very context, and
 			// it sends exactly once into a buffered channel.
@@ -120,6 +130,17 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 		t.drawFrame()
 		return
 	}
+	// Everything up to the start of the turn is one frame: the message, the open block and the
+	// spinner used to be three.
+	var tr *turn
+	var runCtx context.Context
+	t.coalesce(func() { runCtx, tr = t.openTask(ctx, task, shown) })
+	t.startTurn(runCtx, tr)
+}
+
+// openTask shows the task, starts its run and opens the block its answer is written into, and
+// returns the turn that drives it.
+func (t *TUI) openTask(ctx context.Context, task, shown string) (context.Context, *turn) {
 	t.addMessage(AuthorUser, shown)
 
 	// Cancel any previous run before starting a new one: a run followed from the gateway is
@@ -143,7 +164,7 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 	t.messages[pendingIdx].Pending = true
 	t.advance()
 
-	t.startTurn(runCtx, &turn{
+	return runCtx, &turn{
 		progress: progress,
 		done:     done,
 		leave:    cancel,
@@ -152,7 +173,12 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 		// visible one is replaced by the result. It is never frozen: unlike a plan tool call, a
 		// phase is not an event worth keeping.
 		onProgress: func(p string) {
-			t.messages[pendingIdx].Text = p
+			// The answer as it is being written replaces the block's text, like a phase does.
+			if answer, ok := answerSnapshot(p); !ok {
+				t.messages[pendingIdx].Text = p
+			} else if answer != "" {
+				t.messages[pendingIdx].Text = answer
+			}
 			t.advance()
 		},
 		onDone: func(outcome runOutcome) {
@@ -181,7 +207,7 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 			// put the window over a turn that is still writing to the conversation.
 			t.openAskIfPending()
 		},
-	})
+	}
 }
 
 // askSource is implemented by a runner that can hand over the questions of the last turn.
@@ -247,6 +273,14 @@ type planStream struct {
 func (s *planStream) handle(line string) {
 	// The drain at the end of a plan calls this directly, past the turn's wrapper.
 	if s.tui.takeAgents(line) {
+		return
+	}
+	if answer, ok := answerSnapshot(line); ok {
+		// The answer as it is being written: each snapshot replaces the one before.
+		if answer != "" {
+			s.text = answer
+			s.tui.messages[s.pendingIdx].Text = answer
+		}
 		return
 	}
 	if label, isStep, keep := planStepLabel(line); isStep {

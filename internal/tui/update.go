@@ -44,21 +44,15 @@ func (t *TUI) announceUpdate(ctx context.Context) {
 		return
 	}
 	offer := t.trf("motita %s is available (this is %s). Type /update to install it.", latest, current)
-	if t.Notice != "" {
-		offer = t.Notice + "\n" + offer
-	}
-	// Held because this runs beside the input loop, which reads the notice to paint.
-	t.draw.Lock()
-	t.Notice = offer
-	busy := t.busy
-	t.draw.Unlock()
-	// While a turn runs, the turn's goroutine is mutating the conversation and repaints after
-	// every step: the notice rides on the next of those frames. Painting from here as well would
-	// read the conversation while it is written.
-	if busy {
-		return
-	}
-	t.drawFrame()
+	// The check ran beside the input loop; the notice is written and painted by the loop, which
+	// owns the view.
+	t.post(func() {
+		if t.Notice != "" {
+			offer = t.Notice + "\n" + offer
+		}
+		t.Notice = offer
+		t.drawFrame()
+	})
 }
 
 // runUpdate is /update: check again, and install when there is something to install.

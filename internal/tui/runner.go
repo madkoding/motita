@@ -745,7 +745,7 @@ var liveAnswerEvery = 100 * time.Millisecond
 // actions". Each fragment of the streamed answer was forwarded as a progress line, so the web filed
 // every one as a step of the turn's trail - the answer, the same text the voice reads aloud, cut
 // into dozens of "actions". A snapshot is shown growing where the answer will be instead (the
-// terminal drops it), and the answer still arrives whole when the plan ends. A tool announcement
+// terminal shows it too), and the answer still arrives whole when the plan ends. A tool announcement
 // starts a new snapshot: the text before it was the model talking while it worked, and the tool
 // itself is already reported through the trace, and so does plan.StreamReset: the person wrote and
 // the model starts its reply again.

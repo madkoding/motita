@@ -81,3 +81,19 @@ func BenchmarkMessageLines(b *testing.B) {
 		tu.messageLines(m, 100)
 	}
 }
+
+// BenchmarkScrollWheel measures one notch of the mouse wheel in the live editor: the scroll, its
+// clamp and the repaint, which is what the user feels while reading back through a long answer.
+func BenchmarkScrollWheel(b *testing.B) {
+	tu, out := benchTUI(100)
+	notches := [2]string{"[<64;10;10M", "[<65;10;10M"} // up, then back down
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		tu.In = strings.NewReader(notches[i%2])
+		tu.reader = nil
+		tu.input().Peek(1) // the terminal sends the report in one write: it is all buffered
+		tu.handleEscapeLive()
+		out.Reset()
+	}
+}

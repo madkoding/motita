@@ -261,6 +261,15 @@ type TUI struct {
 	// clock is what elapsed times are measured against; nil is the wall clock. Tests pin it.
 	clock func() time.Time
 
+	// holding counts the coalesce calls in progress and dirty says a frame was asked for during
+	// them (see coalesce). Both are guarded by draw.
+	holding int
+	dirty   bool
+	// posts is the work the goroutines beside the input loop hand to it (see viewowner.go).
+	posts viewPosts
+	// wrapped keeps the rows of the messages already laid out (see wrapcache.go).
+	wrapped wrapCache
+
 	// The git login seams (git.go): the store of logins, the browser opener and the line reader
 	// a login prompts with. Nil means the real one. gitNudged is set once the startup nudge has
 	// been decided, and gitNudge turns the nudge on (New does; a bare struct literal stays quiet).
@@ -290,6 +299,8 @@ func New(runner Runner) *TUI {
 // context is cancelled.
 func (t *TUI) Run(ctx context.Context) int {
 	t.loopCtx = ctx
+	// From here on the input loop is the only goroutine that changes or paints the view.
+	t.ownView()
 	t.drawFrame()
 
 	// The confirmation channel is installed before anything can run: a turn that proposes a
@@ -312,6 +323,9 @@ func (t *TUI) Run(ctx context.Context) int {
 	// that unwinds through here — because a cleanup attached to one of them is a cleanup that
 	// leaks on the others.
 	defer t.clearOnExit()
+	// What the goroutines beside the loop posted while it was ending (the upgrade offer of a
+	// session that lasted an instant) is applied on the way out, after they were waited for.
+	defer t.applyPosted()
 
 	// A resize repaints at the new geometry. The read below cannot be interrupted by
 	// a signal — the terminal is not in raw mode, so ReadByte blocks until a line
@@ -406,8 +420,8 @@ func (t *TUI) paintOnResize() func() {
 	go func() {
 		defer painting.Done()
 		for range resized {
-			t.refreshSize()
-			t.drawFrame()
+			t.refreshSize()     // the probe runs here, off the input loop
+			t.post(t.drawFrame) // painted by the input loop, which owns what the frame reads
 		}
 	}()
 	return func() {
