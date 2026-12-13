@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/madkoding/motita/internal/llm"
 )
@@ -297,7 +298,7 @@ func (s *Session) Compact(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	summary, err := s.summarise(ctx, sum, carried, removed)
+	summary, err := summarise(ctx, sum, carried, removed, s.Usable())
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -420,14 +421,59 @@ Write in the third person, as notes to be read before continuing. Be specific: n
 paths and numbers, never "some files" or "the version". Do not invent anything that is
 not in the conversation.`
 
+// maxToolText is how much of one tool result, or of one call's arguments, the summariser reads:
+// the start and the end, with the middle cut. A file read or a test log of a megabyte went whole
+// into the summary request, which overflowed the very window the compaction was freeing.
+const maxToolText = 4 << 10
+
+// minChunk is the fewest tokens a chunk of transcript is given, however small the window: below
+// it the instruction alone fills the request, and chunking would only multiply the calls.
+const minChunk = 2048
+
 // summarise asks for the account. The messages being removed are handed over as a
-// transcript, which is what the model can read without ambiguity.
+// transcript, which is what the model can read without ambiguity. A request larger than usable
+// tokens (the instruction, the account carried and the transcript) is split: the transcript is
+// folded in chunks, each one into the account the chunk before it produced, so no request is
+// larger than the window it is meant to relieve. An ordinary compaction fits in one.
 //
 // sum and carried are the summariser and the account already held, passed in rather than read:
 // this runs without the lock.
-func (s *Session) summarise(
-	ctx context.Context, sum Summariser, carried string, removed []llm.Message,
-) (string, error) {
+func summarise(ctx context.Context, sum Summariser, carried string, removed []llm.Message, usable int) (string, error) {
+	limit := max(usable-estimateText(compactPrompt)-estimateText(carried), minChunk)
+	account := carried
+	for _, chunk := range chunkTranscript(removed, limit) {
+		out, err := summariseChunk(ctx, sum, account, chunk)
+		if err != nil {
+			return "", err
+		}
+		account = out
+	}
+	return account, nil
+}
+
+// chunkTranscript renders the messages and groups them, in order, into chunks of at most limit
+// estimated tokens. A message larger than limit alone is a chunk of its own.
+func chunkTranscript(removed []llm.Message, limit int) []string {
+	var chunks []string
+	var b strings.Builder
+	size := 0
+	for _, m := range removed {
+		text := renderMessage(m)
+		n := estimateText(text)
+		if size > 0 && size+n > limit {
+			chunks = append(chunks, b.String())
+			b.Reset()
+			size = 0
+		}
+		b.WriteString(text)
+		size += n
+	}
+	return append(chunks, b.String())
+}
+
+// summariseChunk asks for the account of one chunk of transcript, folded into the account
+// carried so far.
+func summariseChunk(ctx context.Context, sum Summariser, carried, transcript string) (string, error) {
 	var b strings.Builder
 	if carried != "" {
 		// The account already carried is compacted together with what is being removed,
@@ -437,9 +483,7 @@ func (s *Session) summarise(
 		b.WriteString("\n\n")
 	}
 	b.WriteString("## Conversation to fold in\n\n")
-	for _, m := range removed {
-		b.WriteString(renderMessage(m))
-	}
+	b.WriteString(transcript)
 
 	req := []llm.Message{
 		{Role: "system", Content: compactPrompt},
@@ -458,6 +502,22 @@ func (s *Session) summarise(
 	return out, nil
 }
 
+// cutMiddle keeps the first and last max/2 bytes of text, on rune boundaries, and says how much
+// was cut between them.
+func cutMiddle(text string, max int) string {
+	if len(text) <= max {
+		return text
+	}
+	head, tail := max/2, len(text)-max/2
+	for head > 0 && !utf8.RuneStart(text[head]) {
+		head--
+	}
+	for tail < len(text) && !utf8.RuneStart(text[tail]) {
+		tail++
+	}
+	return fmt.Sprintf("%s\n[... %d bytes cut ...]\n%s", text[:head], tail-head, text[tail:])
+}
+
 // renderMessage writes one message as a transcript line. Tool calls and their results are
 // rendered explicitly: they are where the discovered facts live, and a transcript that
 // flattens them to their text loses the very thing being preserved.
@@ -474,10 +534,14 @@ func renderMessage(m llm.Message) string {
 		b.WriteString(m.Role + ": ")
 	}
 	if text := strings.TrimSpace(m.Content); text != "" {
+		if m.Role == "tool" {
+			text = cutMiddle(text, maxToolText)
+		}
 		b.WriteString(text)
 	}
 	for _, call := range m.ToolCalls {
-		fmt.Fprintf(&b, "\n  [called %s with %s]", call.Function.Name, strings.TrimSpace(string(call.Function.Arguments)))
+		args := cutMiddle(strings.TrimSpace(string(call.Function.Arguments)), maxToolText)
+		fmt.Fprintf(&b, "\n  [called %s with %s]", call.Function.Name, args)
 	}
 	b.WriteString("\n\n")
 	return b.String()
