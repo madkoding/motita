@@ -95,7 +95,7 @@ test("a Spanish browser reads the page in Spanish, icons carried over in order",
   const w = open({ languages: ["fr-FR", "es-CL"] });
   const d = w.document;
   assert.equal(d.documentElement.lang, "es");
-  assert.equal(d.title, "Motita — el agente de programación que verifica cada cambio");
+  assert.equal(d.title, "Motita");
   assert.equal(
     d.getElementById("h").innerHTML,
     'Hola <svg id="a"></svg> y <svg id="b"></svg> ',
@@ -105,7 +105,7 @@ test("a Spanish browser reads the page in Spanish, icons carried over in order",
   assert.equal(d.getElementById("img").getAttribute("alt"), "una imagen");
   assert.equal(d.getElementById("noalt").getAttribute("alt"), "sin alt");
   assert.equal(d.getElementById("aria").getAttribute("aria-label"), "abrir");
-  assert.match(meta(w, 'meta[property="og:title"]'), /^Motita — el agente/);
+  assert.match(meta(w, 'meta[property="og:title"]'), /^Motita$/);
   assert.match(
     meta(w, 'meta[property="og:description"]'),
     /^Una verificación real/,
@@ -179,8 +179,5 @@ test("a page without the switch or the meta tags still translates", () => {
     languages: ["es"],
   });
   assert.equal(w.document.querySelector("p").textContent, "hola");
-  assert.equal(
-    w.document.title,
-    "Motita — el agente de programación que verifica cada cambio",
-  );
+  assert.equal(w.document.title, "Motita");
 });
