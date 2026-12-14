@@ -27,9 +27,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # semantic-release 26 refuses to start on Node older than 26.13 ("node version >=26.13 is
+      # required"). The job ran on 22 after the bump, and no release was published from then on:
+      # every merge reached main but never releases/latest, so `/update` kept offering nothing.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
 
       # --ignore-scripts: no install script in the release tree ever runs, and
       # none is needed (the lockfile has no package with one). This job holds the

@@ -498,7 +498,12 @@ func (t *TUI) runModels(ctx context.Context) {
 		onDone: func(out runOutcome) {
 			t.clearCancel()
 			cancel()
-			t.messages[pendingIdx] = t.modelsMessage(out.result, out.err)
+			msg := t.modelsMessage(out.result, out.err)
+			// Under the draw lock like every other change to the conversation: the screen is
+			// read from other goroutines (go test -race caught viewContains reading it here).
+			t.draw.Lock()
+			t.messages[pendingIdx] = msg
+			t.draw.Unlock()
 			t.endTurn()
 		},
 	})
