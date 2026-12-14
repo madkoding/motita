@@ -25,7 +25,7 @@ func OpenStore(path string) *Store {
 	if path == "" {
 		return s
 	}
-	if raw, err := os.ReadFile(path); err == nil {
+	if raw, err := os.ReadFile(path); err == nil { // #nosec G304 -- motita's own evals.json under its configuration folder.
 		_ = json.Unmarshal(raw, &s.runs)
 	}
 	return s
@@ -61,7 +61,7 @@ func (s *Store) Add(r Run) error {
 		return nil
 	}
 	raw, _ := json.Marshal(s.runs)
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
 	tmp := s.path + ".tmp"
