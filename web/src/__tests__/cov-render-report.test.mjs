@@ -54,6 +54,20 @@ const lb = () => document.querySelector("[data-testid=lightbox]");
 const zoomText = () =>
   document.querySelector("[data-testid=lightbox-zoom]").textContent;
 const imgEl = () => lb().querySelector("img.lb-img");
+// The picture's pan and zoom, read from its transform. jsdom 31 serializes
+// translate(x, 0px) as translate(x), so the second offset is optional.
+const view = () => {
+  const t = imgEl().style.transform;
+  const m =
+    /translate\(([-\d.e]+)px(?:, ([-\d.e]+)px)?\) scale\(([-\d.e]+)\)/.exec(t);
+  assert.ok(m, t);
+  // + 0 turns -0 into 0, so a strict deepEqual on { x: 0 } holds.
+  return { x: Number(m[1]) + 0, y: Number(m[2] ?? 0) + 0, zoom: Number(m[3]) };
+};
+const pan = () => {
+  const { x, y } = view();
+  return { x, y };
+};
 const button = (label) =>
   [...lb().querySelectorAll("button")].find(
     (b) =>
@@ -141,7 +155,7 @@ test("zoom by buttons and keys, between 10% and 1600%, and back to fit", async (
   assert.equal(zoomText(), "10%");
   await fire(button("Fit"), "click");
   assert.equal(zoomText(), "100%");
-  assert.match(imgEl().style.transform, /translate\(0px, 0px\) scale\(1\)/);
+  assert.deepEqual(view(), { x: 0, y: 0, zoom: 1 });
   const other = await press("q");
   assert.equal(other.defaultPrevented, false);
   await done();
@@ -189,10 +203,7 @@ test("the wheel zooms around the pointer; a double click zooms in and then fits 
   assert.equal(wheel.defaultPrevented, true);
   assert.equal(zoomText(), "115%");
   // The point under the pointer (100px right of the centre) stays put: x = 100 - 100 * 1.15.
-  const [x, y] = /translate\(([-\d.e]+)px, ([-\d.e]+)px\)/
-    .exec(imgEl().style.transform)
-    .slice(1)
-    .map(Number);
+  const { x, y } = pan();
   assert.ok(Math.abs(x + 15) < 1e-9, imgEl().style.transform);
   assert.equal(y, 0, imgEl().style.transform);
   await fire(
@@ -215,13 +226,13 @@ test("dragging pans the picture; a move without a press does nothing", async () 
   );
   const stage = lb().querySelector(".lb-stage");
   await fire(stage, "pointermove", { clientX: 50, clientY: 50 });
-  assert.match(imgEl().style.transform, /translate\(0px, 0px\)/);
+  assert.deepEqual(pan(), { x: 0, y: 0 });
   await fire(stage, "pointerdown", { clientX: 10, clientY: 10 });
   await fire(stage, "pointermove", { clientX: 40, clientY: 25 });
-  assert.match(imgEl().style.transform, /translate\(30px, 15px\)/);
+  assert.deepEqual(pan(), { x: 30, y: 15 });
   await fire(stage, "pointerup");
   await fire(stage, "pointermove", { clientX: 90, clientY: 90 });
-  assert.match(imgEl().style.transform, /translate\(30px, 15px\)/);
+  assert.deepEqual(pan(), { x: 30, y: 15 });
   // Where the browser has pointer capture, the drag keeps the pointer.
   const captured = [];
   stage.setPointerCapture = (id) => captured.push(id);
@@ -237,7 +248,7 @@ test("dragging pans the picture; a move without a press does nothing", async () 
   assert.deepEqual(captured, [7]);
   await fire(stage, "pointermove", { clientX: 40, clientY: 15 });
   await fire(stage, "pointercancel");
-  assert.match(imgEl().style.transform, /translate\(40px, 15px\)/);
+  assert.deepEqual(pan(), { x: 40, y: 15 });
   await done();
 });
 

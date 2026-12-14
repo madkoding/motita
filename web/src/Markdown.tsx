@@ -383,10 +383,13 @@ const MESSAGE_CONFIG: PurifyConfig = {
  * block then gets the interface's own copy button, which only copies the block.
  */
 export function sanitizeMessage(html: string): string {
+  // DOMPurify types this as nullable since 3.5.1: it returns null only when the parser
+  // fails, which happens with PARSER_MEDIA_TYPE application/xhtml+xml. MESSAGE_CONFIG
+  // parses as HTML, which always yields a body, so the fragment is never null here.
   const frag = messagePurify.sanitize(html, {
     ...MESSAGE_CONFIG,
     RETURN_DOM_FRAGMENT: true,
-  });
+  }) as DocumentFragment;
   for (const pre of Array.from(frag.querySelectorAll("pre.code-block"))) {
     const button = document.createElement("button");
     button.className = "copy-btn";
