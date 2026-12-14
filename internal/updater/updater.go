@@ -47,6 +47,23 @@ const Repo = "madkoding/motita"
 // to the checksum-only behaviour with a warning). The installers carry the same value.
 const ReleasePublicKey = "MCowBQYDK2VwAyEATTRttsn9nWcTFcGhxtds07k8PH0B3QhlO6dySfmRvdo="
 
+// NextReleasePublicKey is the key the releases will be signed with after the next rotation, in
+// the same format, or "" when no rotation is under way. A build accepts a signature by either key,
+// so a rotation never strands installed copies the way the v5.26.0 one did (every build up to
+// v5.25.2 trusted only the old key and refused every later release):
+//
+//  1. `make release-key`, paste the new public key HERE (not in ReleasePublicKey), and release:
+//     that release is still signed with the current key, and teaches clients the next one.
+//  2. Once users have had time to update, store the new private key as RELEASE_SIGNING_KEY, move
+//     this value into ReleasePublicKey (and the installers), clear this one, and release again.
+const NextReleasePublicKey = ""
+
+// reinstallHint closes a refused signature: a build too old to know the current key can only
+// get past it by installing once with the installer, which always carries the current key.
+const reinstallHint = "; if this motita is older than the release key, reinstall it once " +
+	"with the installer: curl -fsSL https://motita.kodingvibes.com/install.sh | sh " +
+	"(Windows: irm https://motita.kodingvibes.com/install.ps1 | iex)"
+
 // DefaultAssetHosts are the hosts release files may be fetched from, always over https: the
 // download URL itself and the CDN hosts GitHub redirects it to.
 var DefaultAssetHosts = []string{
@@ -128,6 +145,9 @@ type Updater struct {
 	// PublicKey verifies SHA256SUMS.sig. Nil means no release key is configured: the checksum
 	// alone is checked, and a warning says so.
 	PublicKey ed25519.PublicKey
+	// NextPublicKey is also accepted for SHA256SUMS.sig, so a key rotation does not strand
+	// installed copies (see NextReleasePublicKey). Nil means no rotation is under way.
+	NextPublicKey ed25519.PublicKey
 	// AssetHosts are the hosts release files may come from (https only). Nil means
 	// DefaultAssetHosts. Injectable for tests.
 	AssetHosts []string
@@ -165,6 +185,7 @@ func New(version, exePath string) *Updater {
 		ExePath:        exePath,
 		APIURL:         apiURLFor,
 		PublicKey:      mustPublicKey(ReleasePublicKey),
+		NextPublicKey:  mustPublicKey(NextReleasePublicKey),
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = headerTimeout
@@ -579,6 +600,15 @@ func signedVersion(sums []byte) string {
 	return ""
 }
 
+// signedByAReleaseKey reports whether sig signs body with the current release key or, during a
+// rotation, with the next one.
+func (u *Updater) signedByAReleaseKey(body, sig []byte) bool {
+	if ed25519.Verify(u.PublicKey, body, sig) {
+		return true
+	}
+	return u.NextPublicKey != nil && ed25519.Verify(u.NextPublicKey, body, sig)
+}
+
 // verifyChecksum downloads SHA256SUMS, checks its signature when a release key is configured,
 // finds the entry for our asset, and compares it with the downloaded file's SHA-256.
 func (u *Updater) verifyChecksum(ctx context.Context, checksumsURL, sigURL, binPath, tag string) error {
@@ -591,8 +621,8 @@ func (u *Updater) verifyChecksum(ctx context.Context, checksumsURL, sigURL, binP
 		if err != nil {
 			return err
 		}
-		if !ed25519.Verify(u.PublicKey, body, sig) {
-			return errors.New("SHA256SUMS.sig is not a valid signature by the release key")
+		if !u.signedByAReleaseKey(body, sig) {
+			return errors.New("SHA256SUMS.sig is not a valid signature by the release key" + reinstallHint)
 		}
 		// The signature covers the file, and the file used to say nothing about WHICH release it
 		// belongs to, so any older signed release could be published again as the newest. The
