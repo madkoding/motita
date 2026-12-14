@@ -24,10 +24,10 @@
   };
   const META = {
     es: {
-      title: "Motita — el agente de IA que demuestra que terminó",
+      title: "Motita — el agente de programación que verifica cada cambio",
       description:
         "Dile lo que necesitas con palabras simples: motita escribe el cambio, ejecuta tus pruebas reales, lee los fallos, los corrige y solo dice listo cuando la verificación pasa. Funciona con tu suscripción de Claude, ChatGPT o Copilot, o con cualquier API. Un binario estático, cero dependencias.",
-      ogTitle: "Motita — el agente de IA que demuestra que terminó",
+      ogTitle: "Motita — el agente de programación que verifica cada cambio",
       ogDescription:
         "Una verificación real, no el modelo, decide cuándo una tarea está terminada. Un binario, cualquier modelo, tu terminal, tu navegador o tu teléfono.",
     },

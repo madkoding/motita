@@ -95,7 +95,7 @@ test("a Spanish browser reads the page in Spanish, icons carried over in order",
   const w = open({ languages: ["fr-FR", "es-CL"] });
   const d = w.document;
   assert.equal(d.documentElement.lang, "es");
-  assert.equal(d.title, "Motita — el agente de IA que demuestra que terminó");
+  assert.equal(d.title, "Motita — el agente de programación que verifica cada cambio");
   assert.equal(
     d.getElementById("h").innerHTML,
     'Hola <svg id="a"></svg> y <svg id="b"></svg> ',
@@ -181,6 +181,6 @@ test("a page without the switch or the meta tags still translates", () => {
   assert.equal(w.document.querySelector("p").textContent, "hola");
   assert.equal(
     w.document.title,
-    "Motita — el agente de IA que demuestra que terminó",
+    "Motita — el agente de programación que verifica cada cambio",
   );
 });
