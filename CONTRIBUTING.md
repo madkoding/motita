@@ -153,7 +153,7 @@ The CI pipeline (`.github/workflows/ci.yml`) runs on every push to
 `main`, every tag, and every pull request:
 
 Jobs run in parallel. The web UI is built once (`web`) and every Go job downloads the same
-assets; the coverage reports the gates produce are reused by the Sonar analysis.
+assets.
 
 | Job                                | What it does                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -162,12 +162,11 @@ assets; the coverage reports the gates produce are reused by the Sonar analysis.
 | **vet**                            | `go vet` and a cross-platform `go build` (windows, darwin, android)                              |
 | **staticcheck** / **govulncheck**  | One job each                                                                                     |
 | **test**                           | `go test -race` and the 100% coverage gate per package                                           |
-| **coverage**                       | Aggregate coverage (`-coverpkg`), kept as an artifact for Sonar                                  |
+| **coverage**                       | Merges the race run's profiles and applies the 100% coverage gate per package                    |
 | **windows**                        | PowerShell, policy and procedures on a Windows runner                                            |
 | **gateway**                        | HTTP E2E test of the gateway + binary size ceiling                                               |
 | **verify** (`fmt · vet · test`)    | The required check: green only when every quality job above is green                             |
 | **sast**                           | Semgrep and CodeQL (`sast.yml`); on a PR only new findings count                                 |
-| **sonar**                          | Only on `main` / by hand: Sonar analysis + quality gate from the reports above, nothing rerun    |
 | **build** (10 platforms)           | Only on tags (`v*`) or by hand: cross-compiles, checks the binary format, smoke and E2E tests    |
 | **release**                        | Only on tags (`v*`): publishes binaries + SHA256SUMS to GitHub Releases                          |
 
