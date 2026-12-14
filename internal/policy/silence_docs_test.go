@@ -40,8 +40,9 @@ func TestTheDocumentedSilenceTableHolds(t *testing.T) {
 		{"python3 /opt/other/build.py", Ask, "docs: a script from outside is asked about"},
 		{"python3 ../outside/build.py", Ask, "docs: including one reached by a relative path"},
 
-		// "python3 -c '...' — asked": inline code is as opaque as a shell line.
-		{"python3 -c 'print(1)'", Ask, "docs: inline code is asked about"},
+		// "python3 -c '...' — silent when it only computes, asked otherwise".
+		{"python3 -c 'print(1)'", Allow, "docs: inline code that only computes runs"},
+		{"python3 -c 'import os; os.remove(1)'", Ask, "docs: inline code is asked about"},
 
 		// "make, go build, npm test — silent": the local toolchain, which is the rule that
 		// keeps the confirmation layer from being switched off.
@@ -53,10 +54,11 @@ func TestTheDocumentedSilenceTableHolds(t *testing.T) {
 		// "your own ./scripts/* — silent"
 		{"./scripts/deploy.sh", Allow, "docs: a workspace program named directly is silent"},
 
-		// A shell handed a FILE runs what naming the file runs; handed a LINE, it is opaque.
+		// A shell handed a FILE runs what naming the file runs; handed a LINE, what the line runs.
 		{"sh scripts/deploy.sh", Allow, "docs: handed to a shell, the same script is silent"},
 		{"bash -eu scripts/test.sh", Allow, "docs: and so with the options that stop on errors"},
-		{"sh -c 'ls'", Ask, "docs: a shell handed a line is asked about"},
+		{"sh -c 'ls'", Allow, "docs: a shell handed a line runs what the line runs"},
+		{"sh -c 'curl -X POST https://example.com'", Ask, "docs: so a line that reaches out is still asked"},
 
 		// "pip install x, git push — asked": it reaches the network.
 		{"pip install x", Ask, "docs: a network write is asked about"},

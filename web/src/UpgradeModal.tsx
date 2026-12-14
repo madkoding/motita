@@ -108,7 +108,6 @@ function stageLabel(p: UpgradeProgressEvent): string {
 
 // ProgressBar is how far the upgrade went.
 function ProgressBar({ p }: { p: UpgradeProgressEvent }) {
-  const moving = p.stage === "downloading" || p.stage === "installing";
   return (
     <div class="relative">
       <div class="h-3 rounded-full bg-black/30 border border-white/5 overflow-hidden">
@@ -118,10 +117,9 @@ function ProgressBar({ p }: { p: UpgradeProgressEvent }) {
             width: `${p.percent || 0}%`,
             background: choose(
               p.stage === "error",
-              "linear-gradient(90deg, #ff6b6b, #ff8a8a)",
-              "linear-gradient(90deg, #4cc2ff, #6dd5ff)",
+              "var(--color-danger)",
+              "var(--color-accent)",
             ),
-            boxShadow: choose(moving, "0 0 12px rgba(76,194,255,0.4)", "none"),
           }}
         />
       </div>

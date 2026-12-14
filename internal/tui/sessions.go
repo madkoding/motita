@@ -495,6 +495,7 @@ func (t *TUI) addProgress(text string) {
 		t.advance()
 		return
 	}
+	t.noteActivity(text)
 	t.draw.Lock()
 	t.messages = append(t.messages, Message{Author: AuthorAgent, Text: text, Frozen: true})
 	t.draw.Unlock()

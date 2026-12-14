@@ -11,6 +11,8 @@
 import { t, tf } from "./i18n";
 import { useApp } from "./appStore";
 import { chatTitle, reasoningOf } from "./appFormat";
+import { pillActivity } from "./appParse";
+import { choose } from "./choose";
 import { IconMonitor } from "./icons";
 import type { ConfigView } from "./appTypes";
 
@@ -39,8 +41,18 @@ function ModelPill({ config }: { config: ConfigView }) {
   );
 }
 
+// stateLabel is the pill's text: while a turn runs, what the agent is doing right now; otherwise
+// the state ("ready", "working" before the first step, "reconnecting").
+function stateLabel(stateText: string, activity: string | null): string {
+  if (stateText === "working" && activity) {
+    return pillActivity(activity);
+  }
+  return t(stateText);
+}
+
 export function ChatHeader() {
   const { rs, lists, status, model, shell, selectedSession } = useApp();
+  const live: string | null = choose(rs.running, rs.activity, null);
   return (
     <header class="frosted flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 sm:gap-3 px-3 sm:px-5 py-2.5 max-sm:py-1.5 sm:py-3 border-b border-white/5 flex-none overflow-hidden z-10">
       {!lists.sidebarOpen && (
@@ -85,10 +97,12 @@ export function ChatHeader() {
         <span
           class={`state-pill flex-none whitespace-nowrap text-xs max-sm:text-[10px] px-2 sm:px-2.5 py-1 max-sm:py-0 rounded-full bg-black/20 border border-white/5 ${status.stateClass}`}
           aria-live="polite"
+          title={choose(live, live as string, undefined)}
         >
-          {/* Keyed by the state, so each change rises in; the live region itself stays mounted. */}
+          {/* Keyed by the state, so each change of state rises in while each new step of the
+              turn only changes the words; the live region itself stays mounted. */}
           <span key={status.stateText} class="state-pill-text">
-            {t(status.stateText)}
+            {stateLabel(status.stateText, live)}
           </span>
         </span>
         {model.config && !rs.noSession && <ModelPill config={model.config} />}

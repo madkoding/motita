@@ -126,6 +126,11 @@ not on its `PATH`. The same kind of task now finishes in about a minute.
   started from (`anchor.baseline`). A check that failed there too is reported as
   already failing; one that passed there is a breakage the run caused, and the rejection
   says so. A check you configured states the goal and is never excused this way.
+- **An answer does not wait for the gate.** A request that only needed reading (an
+  investigation, a question about the code) claims done over a tree it never changed. The
+  project's own gate is not run then: it judges a change, and there is none. A run that
+  changed a file at any point, a gate the run rewrote, and a check you configured are
+  still judged as before.
 
 ## It runs where nothing else runs
 
@@ -1220,12 +1225,21 @@ The subtle middle row is the whole design. `make`, `go build`, `npm test`,
 work and run **without a question** — because a policy that asks about those gets
 switched off in a week, and then it protects nothing. What gets asked about is
 what nobody can predict: an infrastructure tool, a binary nobody knows, an
-interpreter handed code inline, or a script from outside the workspace.
+interpreter handed code that does more than compute and read, or a script from
+outside the workspace. `python3 -c 'import json, sys; print(json.load(sys.stdin))'`
+runs; `python3 -m pytest` is judged as pytest and `python3 -m pip install` as pip;
+`node --version` and the like only print what the tool is, so they run too.
 
-A shell is asked about when it is handed a line (`sh -c 'ls'` and
-`sh -c 'rm -rf /'` have the same shape), not when it is handed a file:
-`sh scripts/deploy.sh` runs as silently as `./scripts/deploy.sh`, because the
-policy can see the script is yours. An in-place `sed -i 's/a/b/' file` on a file
+A shell handed a line is judged by the line: `bash -lc 'go test ./...'` runs like
+`go test ./...`, `sh -c 'git push'` is asked like `git push`, and
+`sh -c 'rm -rf /'` is refused like `rm -rf /`. It stays a question when the policy
+cannot see through it: arguments after the line (`sh -c '...' _ x` hands them in
+as `$1`), an option it does not know, or PowerShell/cmd.exe reading the lines.
+Handed a file it runs too: `sh scripts/deploy.sh` runs as silently as
+`./scripts/deploy.sh`, because the policy can see the script is yours. The GitHub
+CLI's reads (`gh pr view`, `gh pr checks`, `gh run view`, `gh issue list`...) run
+without a question; what acts on your account (`gh pr create`, `gh api`, `--web`)
+is still asked. An in-place `sed -i 's/a/b/' file` on a file
 of the workspace is a write inside the workspace and runs too; one whose script
 writes or runs something else (`w`, `e`) is still a question.
 

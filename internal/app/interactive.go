@@ -219,6 +219,9 @@ func outputProfile(out io.Writer) termcap.Profile { return termcap.Detect(os.Loo
 func applyProfile(ui *tui.TUI, out io.Writer) {
 	p := outputProfile(out)
 	ui.NoColor = !p.Color()
+	// The braille spinner needs a font beyond CP437: a terminal that reports 256 colours or more is
+	// a modern emulator, where TERM=linux (16 colours) and a console on ASCII stand-ins are not.
+	ui.SmoothMotion = p.Level >= termcap.ANSI256 && !p.ASCII
 	if p.ASCII {
 		ui.Out = p.Writer(out)
 	}

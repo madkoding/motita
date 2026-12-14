@@ -708,6 +708,12 @@ func (s *Server) approverFor(c *conversation, rn *run) agent.Approver {
 			rn.append(EventProgress, progressEvent{Text: "approved (always allowed in this project): " + req.Command})
 			return true, nil
 		}
+		// The same line, said yes to earlier in this session, under a rule whose yes answers it
+		// again: a build or test run where nothing confines it, a shell line.
+		if !notCommand && c.linesApproved(req.Items()) {
+			rn.append(EventProgress, progressEvent{Text: "approved (already approved in this session): " + req.Command})
+			return true, nil
+		}
 		if req.Background {
 			// One question is open at a time, and it belongs to the agent the user is watching.
 			return false, errors.New("a background agent cannot ask for approval: allow all commands for this " +
@@ -854,6 +860,9 @@ func (s *Server) deliverApproval(c *conversation, p *pendingApproval, approve bo
 	}
 	if approve && scope == "project" {
 		kept = s.rememberApprovals(c, p.items)
+	}
+	if approve {
+		c.rememberLines(p.items)
 	}
 	if !approve {
 		turn := 0

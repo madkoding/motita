@@ -32,7 +32,7 @@ const MAXP_CFF = 0x00005000;
 const MAXP_TRUETYPE = 0x00010000;
 const MAX_ZONES_AT = 14;
 // Fonts bundled in public/ and site/fonts/.
-const BUNDLED_FONTS = 12;
+const BUNDLED_FONTS = 13;
 // A font is named in a test title by its folder and file name.
 const DIR_AND_FILE = 2;
 
@@ -97,7 +97,7 @@ const fonts = dirs.flatMap((d) =>
 );
 
 test("every bundled font is found", () => {
-  assert.ok(fonts.some((f) => f.endsWith("Sansation-Regular.woff2")));
+  assert.ok(fonts.some((f) => f.endsWith("IBMPlexSans-Variable.woff2")));
   assert.ok(fonts.length >= BUNDLED_FONTS, `only ${fonts.length} fonts found`);
 });
 

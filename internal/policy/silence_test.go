@@ -62,7 +62,7 @@ func TestAnInterpreterWithNoScriptIsStillALocalTool(t *testing.T) {
 	dir := t.TempDir()
 	for _, line := range []string{"python3 --version", "node --version", "python3 -V", "python3"} {
 		d := testMode().DecideLine(line, dir)
-		if d.Verdict != Allow || d.Rule != "local-tool" {
+		if d.Verdict != Allow || (d.Rule != "local-tool" && d.Rule != "reader") {
 			t.Errorf("%q names no script and must stay silent, got %s (rule %s): %s",
 				line, d.Verdict, d.Rule, d.Reason)
 		}

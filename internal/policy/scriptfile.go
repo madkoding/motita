@@ -134,3 +134,43 @@ func exportDecision(name string, args []string) (Decision, bool) {
 	}
 	return Decision{Allow, "export only sets a variable for the commands after it", "export", false}, true
 }
+
+// shellLineFlags are the options a shell may carry beside -c without changing what the line
+// does: stop on errors, trace, read the login profile. `-lc`, `-ec` and `-euxc` are the same
+// options run together.
+var (
+	shellLineFlags  = regexp.MustCompile(`^-[eluxv]+$`)
+	shellLineOption = regexp.MustCompile(`^-[eluxv]*c[eluxv]*$`)
+)
+
+// shellLineDecision answers a shell handed one line with -c (`bash -lc 'go test ./...'`) by
+// judging that line, the way it is judged when the model writes it without the shell around it.
+// Asked about as a whole, `sh -c 'ls'` was a question about a reader: models wrap ordinary
+// commands in `bash -c` all the time, and every one of them stopped the run. The line inside is
+// what runs, so it meets the same floor and the same rules, and a line that would be asked about
+// on its own is still asked about here.
+//
+// It answers false - the shell stays a question - when the shell gets anything it cannot see
+// through: an option it does not know, no line after -c, or arguments after the line. Those
+// become $0, $1... inside it, so `sh -c 'rm -rf $1' _ /` names its target where no rule reads it.
+// And where lines are read by PowerShell or cmd.exe, the line inside would be judged in their
+// grammar instead of the shell's.
+func (m Mode) shellLineDecision(name string, args []string, dir string) (Decision, bool) {
+	if !posixShells[name] || m.PowerShell || m.Cmd {
+		return Decision{}, false
+	}
+	i := 0
+	for i < len(args) && shellLineFlags.MatchString(args[i]) {
+		i++
+	}
+	if i >= len(args) || !shellLineOption.MatchString(args[i]) || len(args) != i+2 {
+		return Decision{}, false
+	}
+	line := args[i+1]
+	if strings.TrimSpace(line) == "" {
+		return Decision{}, false
+	}
+	d := m.DecideLine(line, dir)
+	d.Reason = fmt.Sprintf("the line %s runs is judged as written: %s", name, d.Reason)
+	return d, true
+}

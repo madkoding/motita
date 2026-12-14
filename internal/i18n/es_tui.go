@@ -109,6 +109,8 @@ var esTUI = map[string]string{
 		"permitido siempre aquí desde ahora] %s",
 	"[allowed earlier in this folder, ran without asking] %s": "[permitido antes en esta carpeta, " +
 		"ejecutado sin preguntar] %s",
+	"[approved earlier in this session, ran without asking] %s": "[aprobado antes en esta sesión, " +
+		"ejecutado sin preguntar] %s",
 	"[rejected by the user] %s": "[rechazado por el usuario] %s",
 
 	// Errors and their hints.
@@ -217,6 +219,19 @@ var esTUI = map[string]string{
 	"using a tool":                           "usando una herramienta",
 	"%d actions":                             "%d acciones",
 	"1 action":                               "1 acción",
+	// What the spinner says while a turn runs, and the line a turn closes with.
+	"writing the answer":        "escribiendo la respuesta",
+	"thinking":                  "pensando",
+	"waiting for your approval": "esperando tu aprobación",
+	"running %s":                "ejecutando %s",
+	"assuming: %s":              "asumo: %s",
+	"done in %s":                "listo en %s",
+	"stopped after %s":          "detenido tras %s",
+	"failed after %s":           "falló tras %s",
+	"1 file change":             "1 cambio de archivo",
+	"%d file changes":           "%d cambios de archivo",
+	"1 command failed":          "1 comando falló",
+	"%d commands failed":        "%d comandos fallaron",
 
 	// The welcome screen.
 	"Plan mode: ask anything about your project.": "Modo plan: pregunta lo " +

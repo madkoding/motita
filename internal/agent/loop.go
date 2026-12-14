@@ -38,7 +38,10 @@ type taskRun struct {
 	baseline    string
 	baselineOK  bool
 	lastSources string
-	before      *runBaseline
+	// touched records that the sources differed from the baseline at some point of the run, even
+	// if a later round put them back: such a run is judged by the gate (see untouched).
+	touched bool
+	before  *runBaseline
 	// pinned is what a goal's closing round measures against instead of taking a new baseline.
 	pinned         *goalBaseline
 	readOnlyRounds int
@@ -334,17 +337,38 @@ func (r *taskRun) askOrAssume() (res TaskResult, done bool) {
 }
 
 // shouldAssume says whether a question with a stated assumption is answered by the agent itself:
-// a person is there, the setting is on, and the request does not carry several independent gaps.
+// a person is there, the setting is on, and every gap has a default to act on. Several gaps used
+// to stop the turn even when each had one, which is the window of questions people met at every
+// other request; a gap with no default is still asked, because nothing reasonable can be assumed.
 func (r *taskRun) shouldAssume() bool {
-	return r.a.cfg.Agent.AssumeFirst && r.res.Assumption != "" &&
-		len(r.res.Questions) < 2
+	if !r.a.cfg.Agent.AssumeFirst || r.res.Assumption == "" {
+		return false
+	}
+	for _, q := range r.res.Questions {
+		if q.Assumption == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// assumed is every default the turn will act on, one after another.
+func (r *taskRun) assumed() string {
+	if len(r.res.Questions) < 2 {
+		return r.res.Assumption
+	}
+	parts := make([]string, 0, len(r.res.Questions))
+	for _, q := range r.res.Questions {
+		parts = append(parts, q.Assumption)
+	}
+	return strings.Join(parts, "; ")
 }
 
 // assumeAndGo proceeds on the assumption the analysis stated, with a person who could have been
 // asked: the report says what was assumed, so they correct it with the next message instead of
 // answering a question before any work starts.
 func (r *taskRun) assumeAndGo() {
-	assumed := r.res.Assumption
+	assumed := r.assumed()
 	r.a.log.Info("assuming instead of asking", "question", truncate(r.res.Question, 160),
 		"assumption", truncate(assumed, 200))
 	r.a.report("assuming: %s", assumed)
@@ -560,8 +584,13 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 		return TaskResult{}, false
 	}
 
-	// [8] The model claims the task is done: validate with the anchor, always.
-	r.a.report("validating with anchor...")
+	// [8] The model claims the task is done: validate with the anchor, unless it changed nothing
+	// the project's own gate could judge (see untouched).
+	if r.untouched() {
+		r.a.report("%s", untouchedReason)
+	} else {
+		r.a.report("validating with anchor...")
+	}
 	validation := r.validate()
 	r.res.Validation = &validation
 
@@ -813,6 +842,7 @@ func (r *taskRun) progressNotes() string {
 	// long it has been reading, and that what it read is in front of it.
 	if cur, ok := r.mem.sources(r.a.cfg.Agent.WorkspaceDir); ok && cur != r.lastSources {
 		r.lastSources, r.readOnlyRounds = cur, 0
+		r.touched = r.touched || cur != r.baseline
 	} else {
 		r.readOnlyRounds++
 	}

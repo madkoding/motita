@@ -378,11 +378,12 @@ func TestAFileDescriptorRedirectIsNotAFile(t *testing.T) {
 	}
 }
 
-// TestAShellIsNeverRunUnreviewed: a shell handed a line, its standard input or a script from
-// outside cannot be classified, so it is always offered to the user, whatever the settings.
+// TestAShellIsNeverRunUnreviewed: a shell handed its standard input, a script from outside or a
+// line with arguments after it cannot be classified, so it is always offered to the user,
+// whatever the settings.
 func TestAShellIsNeverRunUnreviewed(t *testing.T) {
 	dir := t.TempDir()
-	for _, line := range []string{"sh -c 'echo hi'", "bash /opt/build.sh", "zsh -i", "bash", "bash -s",
+	for _, line := range []string{"sh -c 'echo $1' hi", "bash /opt/build.sh", "zsh -i", "bash", "bash -s",
 		"sh -o pipefail build.sh", "bash ''"} {
 		d := testMode().DecideLine(line, dir)
 		if d.Verdict != Ask && d.Verdict != Deny {

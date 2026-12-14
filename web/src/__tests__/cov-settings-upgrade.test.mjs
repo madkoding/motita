@@ -339,7 +339,8 @@ test("the progress stream moves the bar, ignores noise, and ends without a resta
   assert.match(text(m.root), /Downloaded 40%/);
   const bar = m.root.querySelector("[style*='width']");
   assert.match(bar.getAttribute("style"), /width: 40%/);
-  assert.match(bar.getAttribute("style"), /box-shadow: 0 0 12px/);
+  assert.match(bar.getAttribute("style"), /background: var\(--color-accent\)/);
+  assert.doesNotMatch(bar.getAttribute("style"), /box-shadow/);
 
   // A frame split across chunks, one with no data line, and one that is not JSON are ignored.
   s.raw("event: ping\n\n");
@@ -359,7 +360,7 @@ test("the progress stream moves the bar, ignores noise, and ends without a resta
   assert.equal(m.ref.u.awaitingReload, false);
   assert.match(
     bar.getAttribute("style"),
-    /width: 100%.*rgb\(76, 194, 255\).*box-shadow: none/,
+    /width: 100%; background: var\(--color-accent\)/,
   );
   // No confirm view comes back while the result is shown; Close forgets it.
   assert.equal(button(m.root, "Download & Install"), undefined);
@@ -396,7 +397,7 @@ test("an error stage shows the failure, with a default message when the gateway 
     assert.match(text(m.root), /The upgrade did not finish/);
     assert.match(
       m.root.querySelector("[style*='width']").getAttribute("style"),
-      /rgb\(255, 107, 107\)/,
+      /background: var\(--color-danger\)/,
     );
     click(button(m.root, "Details"));
     await settle();

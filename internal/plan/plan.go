@@ -534,6 +534,7 @@ func (p *Planner) Run(ctx context.Context, input string) (string, error) {
 			Role:      "assistant",
 			Content:   reply.Content,
 			ToolCalls: reply.Calls,
+			Thinking:  reply.Thinking,
 		})
 
 		if !reply.WantsTools() && look.sendBack(reply.Content) {
@@ -848,6 +849,7 @@ func (p *Planner) streamTools(ctx context.Context, messages []llm.Message) (llm.
 			// Reasoning tokens are not part of a plan's answer: they are shown while they are
 			// written, and kept as a thought once the reply is complete.
 			thought.WriteString(chunk.Text)
+			acc.Handle(chunk)
 			if p.steps != nil && time.Since(lastLive) >= liveThoughtEvery {
 				lastLive = time.Now()
 				p.steps.Live(thought.String())

@@ -1,10 +1,12 @@
 package llm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -66,10 +68,76 @@ func (c *Client) openAIBody(messages []Message, tools []Tool) map[string]any {
 		// OpenAI's own chat models reject reasoning_effort; every other host (Ollama,
 		// DeepSeek, OpenRouter, Copilot, Qwen) either uses it or ignores it.
 		if reasoning || !isOfficialOpenAI(c.baseURL(DefaultBaseURL(c.cfg.Provider))) {
-			body["reasoning_effort"] = c.cfg.Reasoning.Level
+			body["reasoning_effort"] = c.effort()
 		}
+	} else if isDeepSeekModel(c.cfg.Model) && !c.noThinkingOff.Load() {
+		c.thinkingOff(body)
 	}
 	return body
+}
+
+// isDeepSeekModel reports whether a model id is one of DeepSeek's, on any host ("deepseek-v4.1-flash",
+// "deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-chat").
+func isDeepSeekModel(model string) bool {
+	return strings.Contains(bareModel(model), "deepseek")
+}
+
+// isDeepSeekAPI reports whether a base URL is DeepSeek's own API.
+func isDeepSeekAPI(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && strings.EqualFold(u.Hostname(), "api.deepseek.com")
+}
+
+// effort is the reasoning_effort sent for the configured level. DeepSeek's levels are low, high and
+// max: its own API reads medium as high, and the servers that host its open weights (vLLM) refuse
+// medium outright, so a DeepSeek model is asked for high by name.
+func (c *Client) effort() string {
+	if c.cfg.Reasoning.Level == "medium" && isDeepSeekModel(c.cfg.Model) {
+		return "high"
+	}
+	return c.cfg.Reasoning.Level
+}
+
+// thinkingOff tells a DeepSeek model not to think. Its V4 models think by default, at high effort,
+// when the request says nothing: reasoning "off" used to send nothing, so every call that was
+// meant to be quick (the criteria audit, the summary, the turn's kind) waited for a full chain of
+// thought it never used. DeepSeek's own API turns thinking off with its thinking field; the other
+// hosts (Ollama, vLLM, OpenRouter) read reasoning_effort "none".
+func (c *Client) thinkingOff(body map[string]any) {
+	if isDeepSeekAPI(c.baseURL(DefaultBaseURL(c.cfg.Provider))) {
+		body["thinking"] = map[string]any{"type": "disabled"}
+		return
+	}
+	body["reasoning_effort"] = "none"
+}
+
+// refusedThinkingOff reports whether a refusal is about the field that turned thinking off (see
+// thinkingOff), and if so stops sending it: data is then asked once more without it, and the model
+// thinks as its host decides.
+func (c *Client) refusedThinkingOff(data *[]byte, status int, answer []byte) bool {
+	if status != http.StatusBadRequest {
+		return false
+	}
+	var body map[string]any
+	if json.Unmarshal(*data, &body) != nil {
+		return false
+	}
+	_, thinking := body["thinking"]
+	none := body["reasoning_effort"] == "none"
+	lower := bytes.ToLower(answer)
+	if !thinking && !none || !bytes.Contains(lower, []byte("thinking")) && !bytes.Contains(lower, []byte("reasoning")) {
+		return false
+	}
+	delete(body, "thinking")
+	if none {
+		delete(body, "reasoning_effort")
+	}
+	stripped, _ := json.Marshal(body)
+	*data = stripped
+	c.noThinkingOff.Store(true)
+	c.log.Warn("the provider refused the field that turns thinking off; asking again without it",
+		"model", c.cfg.Model)
+	return true
 }
 
 // addResponseFormat asks a /chat/completions server for a reply that follows the schema of ctx,

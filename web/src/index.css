@@ -2,18 +2,18 @@
 @import "./motion.css";
 
 @theme {
-  --color-accent: #4cc2ff;
-  --color-neon-cyan: #00f0ff;
-  --color-neon-magenta: #ff2bd6;
-  --color-neon-yellow: #fcee0a;
-  --color-accent-glow: rgba(76, 194, 255, 0.2);
-  --color-surface-solid: #16161e;
-  --color-surface-opaque: #1a1a22;
-  --color-danger: #ff6b6b;
-  --color-warning: #ffb020;
+  --color-accent: #78a3f0;
+  --color-neon-cyan: #78a3f0;
+  --color-neon-magenta: #e5737f;
+  --color-neon-yellow: #e3b05a;
+  --color-accent-glow: rgba(120, 163, 240, 0.16);
+  --color-surface-solid: #1b1e22;
+  --color-surface-opaque: #1b1e22;
+  --color-danger: #f07a7a;
+  --color-warning: #e3b05a;
 
   --font-sans:
-    Sansation, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    "IBM Plex Sans", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   --font-mono:
     JetBrainsMonoNF, ui-monospace, SF Mono, Menlo, Consolas, monospace;
 }
@@ -55,48 +55,30 @@
   }
 }
 
-/* ─── Sansation font (embedded, self-contained) ─────────────────── */
+/* ─── IBM Plex Sans (embedded, self-contained) ────────────────────
+ * The interface face. Plex was drawn for engineering software: it is plain enough to disappear in
+ * a settings form and has the tabular figures and clear 1/l/I a log or a model name needs. Two
+ * variable files (upright and italic, weights 100-700, Latin incl. Spanish) replace the six static
+ * Sansation files and weigh less. OFL-1.1, see third_party/ibm-plex-sans. */
 @font-face {
-  font-family: "Sansation";
-  font-weight: 300;
+  font-family: "IBM Plex Sans";
+  font-weight: 100 700;
   font-style: normal;
-  src: url(/Sansation-Light.woff2) format("woff2");
+  src: url(/IBMPlexSans-Variable.woff2) format("woff2");
   font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: "Sansation";
-  font-weight: 300;
+  font-family: "IBM Plex Sans";
+  font-weight: 100 700;
   font-style: italic;
-  src: url(/Sansation-LightItalic.woff2) format("woff2");
+  src: url(/IBMPlexSans-VariableItalic.woff2) format("woff2");
   font-display: swap;
-}
-@font-face {
-  font-family: "Sansation";
-  font-weight: 400;
-  font-style: normal;
-  src: url(/Sansation-Regular.woff2) format("woff2");
-  font-display: swap;
-}
-@font-face {
-  font-family: "Sansation";
-  font-weight: 400;
-  font-style: italic;
-  src: url(/Sansation-Italic.woff2) format("woff2");
-  font-display: swap;
-}
-@font-face {
-  font-family: "Sansation";
-  font-weight: 700;
-  font-style: normal;
-  src: url(/Sansation-Bold.woff2) format("woff2");
-  font-display: swap;
-}
-@font-face {
-  font-family: "Sansation";
-  font-weight: 700;
-  font-style: italic;
-  src: url(/Sansation-BoldItalic.woff2) format("woff2");
-  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
 }
 
 /* ─── JetBrains Mono Nerd Font (code blocks) ──────────────────────
@@ -150,21 +132,36 @@
   /* The one measure of the live blocks (activity line, steps trail). */
   --live-w: min(90%, 44rem);
   color-scheme: dark;
-  --font-sans: "Sansation", system-ui, -apple-system, sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --font-mono:
     "JetBrainsMonoNF", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  /* The Motita design system's neon tokens (see the cyberpunk layer below). */
-  --neon-cyan: #00f0ff;
-  --neon-magenta: #ff2bd6;
-  --neon-yellow: #fcee0a;
-  --radius-cut: 2px;
-  --glow-cyan: 0 0 12px rgb(var(--neon-rgb) / 0.55);
-  --glow-magenta: 0 0 12px rgba(255, 43, 214, 0.55);
+  /* The legacy names of the old neon tokens. They now resolve to the scheme's own accent and to
+   * muted status colours, so nothing that still reads them can glow. */
+  --neon-cyan: var(--color-accent);
+  --neon-magenta: #e5737f;
+  --neon-yellow: #e3b05a;
+  /* The radius scale: small for chips and inline code, medium for buttons, fields and cards, large
+   * for dialogs and menus. Hierarchy is carried by the radius, not by one value everywhere. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-cut: var(--radius-sm);
+  /* Elevation instead of glow: a surface that floats casts a soft shadow, nothing emits light.
+   * The hairline is the one border colour of the chrome. */
+  --hairline: rgb(var(--ov-rgb) / 0.09);
+  --hairline-strong: rgb(var(--ov-rgb) / 0.16);
+  --elev-1: 0 1px 2px rgb(0 0 0 / 0.18);
+  --elev-2: 0 8px 24px -6px rgb(0 0 0 / 0.35), 0 2px 6px rgb(0 0 0 / 0.18);
+  --glow-cyan: var(--elev-2);
+  --glow-magenta: var(--elev-2);
 }
 
 body {
   margin: 0;
   font-family: var(--font-sans);
+  font-feature-settings: "kern", "liga", "calt";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 /* ─── App background image ────────────────────────────────────────
@@ -172,8 +169,9 @@ body {
  * frosted panel (header, composer, approval). On desktop it is
  * centered with cover; on mobile it anchors to the right edge
  * (right-to-left alignment) while keeping its aspect ratio. */
+/* The illustration is opt-in (Settings → Appearance → Background image, uiPrefs.ts): by default
+ * the page is the scheme's flat canvas, which is what a team expects of a work tool. */
 .app-bg {
-  background-image: url(/chat-bg.webp);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -198,9 +196,9 @@ body {
 .no-session-card {
   color: var(--t1);
   background-color: var(--s1);
-  border: 1px solid rgb(var(--neon-rgb) / 0.35);
-  box-shadow: 0 0 12px rgb(var(--neon-rgb) / 0.18);
-  border-radius: var(--radius-cut);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--elev-2);
+  border-radius: var(--radius-lg);
 }
 .no-session-card .no-session-hint {
   color: var(--t2);
@@ -315,9 +313,9 @@ body {
  * Plain CSS on purpose: these are geometry declarations, and the Tailwind
  * utilities this project's config disables emit nothing. */
 .tasks-heading {
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
   color: var(--t4);
   margin: 0 0 0.5rem;
 }
@@ -541,10 +539,10 @@ body {
   word-break: normal;
   overflow-wrap: anywhere;
   padding: 8px 12px;
-  border-radius: 12px;
-  background: rgb(var(--bg-rgb) / 0.82);
+  border-radius: var(--radius-lg);
+  background: rgb(var(--bg-rgb) / 0.9);
   backdrop-filter: blur(14px);
-  border: 1px solid rgb(var(--accent-rgb) / 0.12);
+  border: 1px solid var(--hairline);
   max-width: 85%;
   width: fit-content;
   min-width: 0;
@@ -558,15 +556,15 @@ body {
 }
 .msg.user {
   transform-origin: bottom right;
-  border-color: rgb(var(--accent-rgb) / 0.3);
-  background: rgb(var(--accent-rgb) / 0.1);
+  border-color: var(--hairline);
+  background: color-mix(in srgb, var(--s2) 88%, var(--color-accent));
   backdrop-filter: blur(14px);
-  border-left: 3px solid var(--color-accent);
+  border-left: 2px solid var(--color-accent);
 }
 @keyframes msg-in {
   from {
     opacity: 0;
-    transform: translateY(var(--motion-shift)) scale(calc((1 + var(--motion-scale)) / 2));
+    transform: translateY(calc(var(--motion-shift) / 2));
   }
 }
 /* A note on an opaque chip: as bare grey text it sat straight on the background image and could
@@ -575,12 +573,11 @@ body {
   font-size: 11px;
   color: var(--t2);
   background-color: var(--s1);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   backdrop-filter: none;
-  border: none;
+  border: 1px solid var(--hairline);
   padding: 3px 10px;
-  border-radius: var(--radius-cut);
+  border-radius: var(--radius-sm);
 }
 /* The placeholder of an empty conversation is an empty state, not a note: centred on an opaque
  * card like the waiting-for-a-session one, in sentence case and at a readable size. Title text
@@ -596,8 +593,9 @@ body {
   padding: 24px;
   color: var(--t1);
   background-color: var(--s1);
-  border: 1px solid rgb(var(--neon-rgb) / 0.35);
-  box-shadow: 0 0 12px rgb(var(--neon-rgb) / 0.18);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--elev-1);
+  border-radius: var(--radius-lg);
   font-size: 0.9rem;
   text-transform: none;
   letter-spacing: normal;
@@ -784,82 +782,70 @@ body {
 /* The standing "allow all commands" answer, and the way to take it back, is styled as a Pill in
  * the cyberpunk layer below. */
 
-/* ─── Markdown body — cyberpunk ────────────────────────────────────
- * Each tag has a distinct visual identity: neon borders, glow shadows,
- * monospace accents, hard angles. Margins are tight — no wasted space. */
+/* ─── Markdown body ────────────────────────────────────────────────
+ * An answer reads like a well set document: hierarchy from size and weight, one accent for what
+ * can be acted on (links, inline code), no coloured bands. Margins stay tight. */
 .markdown-body {
   line-height: 1;
 }
 .markdown-body p {
   margin: 0 0 1px;
-  line-height: 1.5em;
+  line-height: 1.55em;
   animation: motion-fade-in var(--motion-slow) var(--ease-out);
 }
 .markdown-body p:last-child {
   margin-bottom: 0;
 }
 
-/* Headings: cyberpunk colors, border-left accent, gradient background.
- * Only h1 is inverted: bright gradient fill, dark text. */
+/* Headings: a type scale (1.25 / 1.125 / 1 / 0.9) in the text colour. Only h1 and h2 carry a
+ * hairline under them, so a long answer still shows its sections at a glance. */
+.markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--t1);
+  padding: 0;
+  background: none;
+  border: 0;
+  letter-spacing: -0.005em;
+  line-height: 1.3;
+}
 .markdown-body h1 {
-  font-size: 1.28em;
-  font-weight: 800;
-  margin: 3px 0 1px;
-  color: var(--s0);
-  padding: 6px 8px;
-  letter-spacing: 0.03em;
-  border-left: 4px solid var(--color-accent);
-  background: linear-gradient(
-    90deg,
-    rgb(var(--accent-rgb) / 0.85),
-    rgb(var(--accent-rgb) / 0.3) 60%,
-    transparent
-  );
+  font-size: 1.25em;
+  font-weight: 650;
+  margin: 10px 0 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--hairline-strong);
 }
 .markdown-body h2 {
-  font-size: 1.14em;
-  font-weight: 700;
-  margin: 2px 0 1px;
-  color: var(--c-violet);
-  padding: 6px 8px;
-  border-left: 4px solid var(--c-violet);
-  background: linear-gradient(90deg, rgba(53, 38, 77, 0.58), transparent 70%);
+  font-size: 1.125em;
+  font-weight: 600;
+  margin: 8px 0 3px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--hairline);
 }
 .markdown-body h3 {
-  font-size: 1.06em;
-  font-weight: 700;
-  margin: 2px 0 1px;
-  color: var(--c-green);
-  padding: 6px 8px;
-  border-left: 4px solid var(--c-green);
-  background: linear-gradient(90deg, rgba(36, 87, 54, 0.32), transparent 70%);
+  font-size: 1em;
+  font-weight: 600;
+  margin: 6px 0 2px;
 }
 .markdown-body h4 {
-  font-size: 0.96em;
+  font-size: 0.95em;
   font-weight: 600;
-  margin: 2px 0 1px;
-  color: var(--c-amber);
-  padding: 6px 8px;
-  border-left: 4px solid var(--c-amber);
-  background: linear-gradient(90deg, rgba(102, 72, 21, 0.32), transparent 70%);
+  margin: 4px 0 1px;
+  color: var(--t2);
 }
 .markdown-body h5 {
-  font-size: 0.88em;
+  font-size: 0.9em;
   font-weight: 600;
-  margin: 1px 0 1px;
-  color: var(--c-red);
-  padding: 6px 8px;
-  border-left: 4px solid var(--c-red);
-  background: linear-gradient(90deg, rgba(80, 38, 41, 0.35), transparent 70%);
+  margin: 3px 0 1px;
+  color: var(--t2);
 }
 .markdown-body h6 {
-  font-size: 0.82em;
+  font-size: 0.85em;
   font-weight: 500;
-  margin: 1px 0 1px;
+  margin: 3px 0 1px;
   color: var(--t3);
-  padding: 6px 8px;
-  border-left: 4px solid var(--t3);
-  background: linear-gradient(90deg, rgba(36, 36, 44, 0.39), transparent 70%);
+}
+.markdown-body :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
 }
 
 /* Lists: tight margins, mono bullet markers, but a READABLE line height.
@@ -883,22 +869,22 @@ body {
   line-height: 1.5em;
 }
 .markdown-body ul li::marker {
-  color: var(--color-accent);
+  color: var(--t3);
 }
 .markdown-body ol li::marker {
-  color: var(--c-violet);
-  font-family: var(--font-mono);
+  color: var(--t3);
+  font-variant-numeric: tabular-nums;
 }
 
-/* Inline code: neon box, sharp corners. */
+/* Inline code: a quiet chip in the text colour, told apart by its face and a faint well. */
 .markdown-body code {
   font-family: var(--font-mono);
-  font-size: 1em;
-  color: var(--color-accent);
-  background: rgba(34, 77, 102, 0.22);
-  border: 1px solid rgb(var(--accent-rgb) / 0.2);
+  font-size: 0.92em;
+  color: var(--t1);
+  background: rgb(var(--ov-rgb) / 0.06);
+  border: 1px solid var(--hairline);
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   line-height: 1.3em;
   animation: motion-fade-in var(--motion-base) var(--ease-out);
   transition:
@@ -906,15 +892,14 @@ body {
     background-color 0.2s ease-out;
 }
 
-/* Code blocks: dark terminal, neon border, no radius. */
+/* Code blocks: a recessed well with a hairline, the same radius as a card. */
 .markdown-body pre {
   position: relative;
-  margin: 2px 0;
-  padding: 6px 9px;
-  background: rgba(0, 0, 0, 0.55);
-  border: 1px solid rgb(var(--accent-rgb) / 0.25);
-  border-left: 3px solid var(--color-accent);
-  border-radius: 0;
+  margin: 4px 0;
+  padding: 8px 10px;
+  background: rgb(0 0 0 / calc(0.32 * var(--well-k)));
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
   overflow-x: auto;
   line-height: 1.3em;
   max-width: 100%;
@@ -1562,15 +1547,13 @@ div[role="log"]:not(.chat-loading) > * {
   color: var(--color-accent);
   text-decoration: none;
   border-bottom: 1px solid rgb(var(--accent-rgb) / 0.3);
-  /* Links: smooth underline + glow. */
+  /* Links: the underline firms up on hover. */
   transition:
-    text-shadow 0.2s ease-out,
-    border-bottom-color 0.2s ease-out,
-    color 0.2s ease-out;
+    border-bottom-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
 }
 .markdown-body a:hover {
   border-bottom-color: var(--color-accent);
-  text-shadow: 0 0 4px rgb(var(--accent-rgb) / 0.5);
 }
 .markdown-body strong {
   font-weight: 700;
@@ -1578,7 +1561,7 @@ div[role="log"]:not(.chat-loading) > * {
 }
 .markdown-body em {
   font-style: italic;
-  color: var(--k-c8b8f0, #c8b8f0);
+  color: inherit;
 }
 .markdown-body del {
   text-decoration: line-through;
@@ -1612,7 +1595,6 @@ div[role="log"]:not(.chat-loading) > * {
 }
 .markdown-body .checkbox.checked {
   color: var(--c-green);
-  text-shadow: 0 0 4px rgba(80, 216, 120, 0.4);
 }
 
 /* Footnotes: superscript links + definitions section. */
@@ -1627,7 +1609,7 @@ div[role="log"]:not(.chat-loading) > * {
   border-bottom: none;
 }
 .markdown-body sup a:hover {
-  text-shadow: 0 0 4px rgb(var(--accent-rgb) / 0.5);
+  border-bottom: 1px solid var(--color-accent);
 }
 .markdown-body .footnotes {
   margin: 6px 0 0;
@@ -2015,6 +1997,10 @@ header .text-xs {
 }
 .state-pill-text {
   display: inline-block;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
   animation: motion-rise-in var(--motion-base) var(--ease-out) backwards;
   --motion-shift: 4px;
 }
@@ -2053,10 +2039,7 @@ section.frosted,
 .markdown-body h6 {
   animation: motion-fade-in var(--motion-slow) var(--ease-out);
 }
-/* Inline code glows on hover. */
-.markdown-body code:hover {
-  box-shadow: 0 0 6px rgb(var(--accent-rgb) / 0.3);
-}
+
 
 /* Hamburger / close icon: rotate on toggle. */
 header button svg,
@@ -2801,9 +2784,7 @@ html[data-density="compact"] .provider-choice .git-account-icon {
   border: 1px solid rgba(var(--tx-rgb), 0.45);
   border-right: none;
   border-radius: 8px 0 0 8px;
-  box-shadow:
-    -4px 0 14px rgba(0, 0, 0, 0.5),
-    0 0 10px rgba(var(--tx-rgb), 0.15);
+  box-shadow: -4px 0 14px rgba(0, 0, 0, 0.35);
   cursor: pointer;
 }
 .term-tab:hover {
@@ -2869,17 +2850,16 @@ html[data-density="compact"] .provider-choice .git-account-icon {
   padding: 10px 12px 16px;
   font-size: 11px;
   line-height: 1.45;
-  /* A soft glow, not a smear: the halo stays under the text's own weight so the glyph
-     edges remain crisp. */
-  text-shadow: 0 0 5px rgba(var(--tx-rgb), 0.35);
-  animation: termFlicker 6s infinite;
+  /* Crisp text on a still screen: no halo and no flicker, so a long log reads like an editor. */
+  text-shadow: none;
 }
-/* The effects. Each is a layer above the text with a LOW alpha: together they take under
-   a fifth of the text's contrast, which is what keeps it readable. */
+/* The CRT effects (interlace, sweep, grain, vignette). Their layers stay in the markup but are
+   not drawn: a terminal that scans and crawls reads as a toy, and it cost a repaint every 80ms. */
 .term-fx {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  display: none;
 }
 .term-fx-scan {
   z-index: 2;
@@ -3037,7 +3017,6 @@ html[data-density="compact"] .provider-choice .git-account-icon {
 }
 .term-status.bad {
   color: var(--c-red);
-  text-shadow: 0 0 6px rgba(255, 123, 114, 0.45);
 }
 .term-status.running {
   color: var(--k-e3c56a, #e3c56a);
@@ -3072,7 +3051,7 @@ html[data-density="compact"] .provider-choice .git-account-icon {
   cursor: progress;
 }
 .term-input-line:focus-within .term-prompt {
-  text-shadow: 0 0 8px rgba(var(--tx-rgb), 0.6);
+  font-weight: 700;
 }
 /* The way to a real terminal, and back: plain buttons on the violet screen. */
 .term-pty-open,
@@ -3286,7 +3265,6 @@ html[data-density="compact"] .provider-choice .git-account-icon {
   margin-left: 1px;
   vertical-align: -0.15em;
   background: var(--c-green);
-  box-shadow: 0 0 6px rgba(126, 231, 135, 0.6);
 }
 @media (prefers-reduced-motion: reduce) {
   .is-typing::after {
@@ -3342,10 +3320,9 @@ html[data-density="compact"] .provider-choice .git-account-icon {
   pointer-events: none;
 }
 .turn-who {
-  font-size: 0.72em;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.005em;
   color: var(--color-accent);
 }
 .turn-bar .cp-wrap {
@@ -3633,217 +3610,96 @@ html[data-density="compact"] .rpt-sec ul {
   }
 }
 
-/* ─── Cyberpunk layer (Motita design system) ──────────────────────
- * Neon edges and glow over the same dark ground. Corners are hard (2px) with a
- * complete border on every side: clip-paths only on Pill and Button corners, no grids or textures. Tailwind's
- * rounded-* utilities are overridden here, after `@tailwind utilities`, so no
+/* ─── Surfaces, edges and controls (Motita design system) ─────────
+ * One neutral ground, hairline edges, and a soft shadow only under what floats (menus, dialogs).
+ * Nothing glows: emphasis comes from the accent, from weight and from position. Tailwind's
+ * rounded-* utilities are mapped onto the radius scale here, after `@tailwind utilities`, so no
  * markup changes; rounded-full (dots, avatars, spinners) is left alone. */
 .rounded,
-.rounded-md,
+.rounded-md {
+  border-radius: var(--radius-md);
+}
 .rounded-lg,
 .rounded-xl,
 .rounded-2xl {
-  border-radius: var(--radius-cut);
+  border-radius: var(--radius-lg);
 }
-/* Frosted glass panels: a semi-transparent background and a backdrop blur for the header,
- * composer and approval panel, so the background image is visible through them. */
+/* Frosted panels (header, composer, approval): nearly opaque, so text never depends on what is
+ * behind them, with a hairline instead of a lit edge. */
 .frosted {
-  background: rgb(var(--bg-rgb) / 0.78);
-  backdrop-filter: blur(20px) saturate(1.3);
-  border: 1px solid rgb(var(--neon-rgb) / 0.35);
-  box-shadow: 0 0 12px rgb(var(--neon-rgb) / 0.18);
+  background: rgb(var(--bg-rgb) / 0.92);
+  backdrop-filter: blur(20px) saturate(1.1);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--elev-1);
 }
-/* The session sidebar is a frosted panel too, a little more opaque, sliding in from the left. */
+/* The session sidebar slides in from the left, separated by a hairline. */
 .sidebar {
-  background: rgb(var(--bg-rgb) / 0.88);
-  backdrop-filter: blur(20px) saturate(1.3);
+  background: rgb(var(--bg-rgb) / 0.96);
+  backdrop-filter: blur(20px) saturate(1.1);
   animation: motion-slide-in-left var(--motion-slow) var(--ease-out) backwards;
-  border-right: 1px solid rgb(var(--neon-rgb) / 0.3);
+  border-right: 1px solid var(--hairline);
 }
 .chat-modal,
 .row-menu,
 .cp-menu {
-  border-radius: var(--radius-cut);
-  border: 1px solid var(--neon-cyan);
-  box-shadow: var(--glow-cyan);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--elev-2);
 }
+/* Tags and badges: sentence case, medium weight, a small radius. Upper case with wide tracking
+ * read as decoration and made every label shout. */
 .task-tag,
 .skill-tag,
 .agent-tag,
 .rpt-badge,
 .rpt-kind {
-  border-radius: var(--radius-cut);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  border-radius: var(--radius-sm);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-weight: 600;
 }
-/* Pill: top-left and bottom-right 45deg cuts (design system Pill); the 1px edge is a
- * clip-path ring in ::before, the glow a drop-shadow so both follow the cut. As a status chip it
- * is small and sentence case, so it takes little of the header. */
+/* Pill: the auto-approve status chip, a rounded amber outline. It is small and sentence case,
+ * so it takes little of the header. */
 .auto-approve-pill {
-  --cut: 5px;
-  --in: calc(var(--cut) + 0.41px);
   position: relative;
   isolation: isolate;
-  border: 0;
-  border-radius: 0;
-  background: none;
+  border: 1px solid rgb(from var(--c-amber) r g b / 0.55);
+  border-radius: 999px;
+  background: rgb(from var(--c-amber) r g b / 0.1);
   color: var(--c-amber);
   font-size: 10px;
+  font-weight: 600;
   text-transform: none;
   letter-spacing: 0.02em;
   cursor: pointer;
-  filter: drop-shadow(0 0 6px rgba(255, 176, 32, 0.45));
+  transition: background-color var(--motion-fast) var(--ease-out);
 }
-.auto-approve-pill::before,
-.auto-approve-pill::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-.auto-approve-pill::after {
-  background: rgba(255, 176, 32, 0.12);
-  clip-path: polygon(
-    var(--cut) 0,
-    100% 0,
-    100% calc(100% - var(--cut)),
-    calc(100% - var(--cut)) 100%,
-    0 100%,
-    0 var(--cut)
-  );
-}
-.auto-approve-pill::before {
-  background: var(--c-amber);
-  clip-path: polygon(
-    evenodd,
-    var(--cut) 0,
-    100% 0,
-    100% calc(100% - var(--cut)),
-    calc(100% - var(--cut)) 100%,
-    0 100%,
-    0 var(--cut),
-    var(--cut) 0,
-    var(--in) 1px,
-    calc(100% - 1px) 1px,
-    calc(100% - 1px) calc(100% - var(--in)),
-    calc(100% - var(--in)) calc(100% - 1px),
-    1px calc(100% - 1px),
-    1px var(--in),
-    var(--in) 1px
-  );
-}
-.auto-approve-pill:hover::after {
-  background: rgba(255, 176, 32, 0.22);
+.auto-approve-pill:hover {
+  background: rgb(from var(--c-amber) r g b / 0.18);
 }
 .rpt-badge {
-  box-shadow: 0 0 10px rgba(var(--rpt-accent), 0.45);
+  box-shadow: none;
 }
 .rpt-partial {
-  --rpt-accent: 252, 238, 10;
+  --rpt-accent: 227, 176, 90;
 }
 .rpt-failed {
-  --rpt-accent: 255, 43, 214;
-}
-.markdown-body h1,
-.markdown-body h2,
-.markdown-body h3 {
-  font-family: var(--font-mono);
-  letter-spacing: -0.01em;
+  --rpt-accent: 229, 115, 127;
 }
 :focus-visible {
-  outline: 2px solid var(--neon-cyan);
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
-/* ─── Buttons: the design system's diagonal corners ────────────────
- * Every button carries the cut corners of the design system (the same shape as
- * the Pill, at a smaller cut). It is applied to the `button` element itself, so
- * no markup has to change and no button is left behind with the old rounded
- * style. `clip-path` also clips the button's own border along the diagonal, which made
- * the cut read as a notch; corner strokes redraw the edge along each cut of bordered buttons only.
- *
- * The auto-approve pill is excluded — it already draws its own, larger cut with a
- * `::before` ring, and clipping it again would shave that ring off. The terminal
- * drawer's tab is excluded too: it is flush with the panel edge, where a cut would
- * leave a notch. */
-button:not(.auto-approve-pill):not(.term-tab) {
-  --btn-cut: 4px;
-  border-radius: 0;
-  clip-path: polygon(
-    var(--btn-cut) 0,
-    100% 0,
-    100% calc(100% - var(--btn-cut)),
-    calc(100% - var(--btn-cut)) 100%,
-    0 100%,
-    0 var(--btn-cut)
-  );
+/* ─── Buttons ──────────────────────────────────────────────────────
+ * One shape for every button: the medium radius of the scale, applied to the element itself so
+ * no markup has to change. `:where` keeps it at the weight of a bare `button`, so a component that
+ * draws its own shape (a round close button, a flush tab) still wins. */
+button:where(:not(.auto-approve-pill, .term-tab, .rounded-full)) {
+  border-radius: var(--radius-md);
 }
-
-/* The cut corners of bordered buttons get a stroke in the button's own border colour: two
- * pseudo-elements, each a 1px line rotated 45deg over its cut, with `border-top-color: inherit`
- * so they follow whatever border colour (hover, focus, utility) the button has. Together with the
- * real border this closes the outline. Only buttons with a border get it: a `border*` utility
- * other than border-transparent, `.btn-outline`, or a CSS-bordered class. Borderless and
- * transparent buttons keep the cut with no stroke. Stroke width follows --btn-bw (border-2 → 2px). */
 :where(button) {
   position: relative;
-}
-button.border-2 {
-  --btn-bw: 2px;
-}
-button.border-4 {
-  --btn-bw: 4px;
-}
-:is(
-    button[class*="border"]:not([class*="border-transparent"]),
-    button.btn-outline,
-    .cp-btn,
-    .copy-btn,
-    .copy-msg-btn
-  ):not(.auto-approve-pill):not(.term-tab)::before,
-:is(
-    button[class*="border"]:not([class*="border-transparent"]),
-    button.btn-outline,
-    .cp-btn,
-    .copy-btn,
-    .copy-msg-btn
-  ):not(.auto-approve-pill):not(.term-tab)::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  width: calc((var(--btn-cut) + 0.7px) * 1.4142);
-  height: 0;
-  border-top: var(--btn-bw, 1px) solid;
-  border-top-color: inherit;
-}
-:is(
-    button[class*="border"]:not([class*="border-transparent"]),
-    button.btn-outline,
-    .cp-btn,
-    .copy-btn,
-    .copy-msg-btn
-  ):not(.auto-approve-pill):not(.term-tab)::before {
-  left: calc(
-    (var(--btn-cut) + 0.7px) / 2 - var(--btn-bw, 1px) -
-      (var(--btn-cut) + 0.7px) * 0.7071
-  );
-  top: calc((var(--btn-cut) + 0.7px) / 2 - 1.5 * var(--btn-bw, 1px));
-  transform: rotate(-45deg);
-}
-:is(
-    button[class*="border"]:not([class*="border-transparent"]),
-    button.btn-outline,
-    .cp-btn,
-    .copy-btn,
-    .copy-msg-btn
-  ):not(.auto-approve-pill):not(.term-tab)::after {
-  right: calc(
-    (var(--btn-cut) + 0.7px) / 2 - var(--btn-bw, 1px) -
-      (var(--btn-cut) + 0.7px) * 0.7071
-  );
-  bottom: calc((var(--btn-cut) + 0.7px) / 2 - 1.5 * var(--btn-bw, 1px));
-  transform: rotate(-45deg);
 }
 
 /* The spinner a button shows while it works: the "+" that creates a session in a
@@ -3892,19 +3748,19 @@ button.border-4 {
 /* An agent message keeps its bar after .msg.kind took the other borders away. */
 .msg.agent {
   position: relative;
-  border-left: 3px solid rgb(var(--ov-rgb) / 0.14);
+  border-left: 2px solid var(--hairline-strong);
 }
+/* Who is speaking: a small sentence-case label in the secondary text colour. */
 .msg[data-who]::before {
   display: block;
   margin-bottom: 2px;
-  font-size: 0.72em;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.76em;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 .msg.user[data-who]::before {
   content: attr(data-who);
-  color: var(--color-accent);
+  color: var(--t2);
 }
 .msg.agent[data-who]::before {
   content: attr(data-who);
@@ -3924,13 +3780,11 @@ button.border-4 {
 .approval-panel button.is-picked {
   outline: 2px solid var(--c-amber);
   outline-offset: 2px;
-  box-shadow: 0 0 12px rgba(255, 176, 32, 0.4);
 }
 
 /* The send button while the line is a shell command: terminal green, like the drawer's prompt. */
 .send-shell {
   background: #1f8a4c;
-  box-shadow: 0 0 10px rgba(126, 231, 135, 0.35);
 }
 .send-shell:hover:not(:disabled) {
   background: #26a259;
@@ -4322,10 +4176,9 @@ html[data-keyboard="open"] .app-shell {
 }
 .settings-group-title {
   margin-bottom: 0.5rem;
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.005em;
   color: var(--k-7a7a8c, #7a7a8c);
 }
 .settings-card {
@@ -5254,10 +5107,9 @@ html[data-density="compact"] .settings-warn {
 .msg.agent[data-who]::before {
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.66em;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.76em;
+  font-weight: 600;
+  letter-spacing: 0.005em;
   /* Opaque, so the border does not show through the pill. */
   background: var(--s2);
   border: 1px solid rgb(var(--accent-rgb) / 0.35);
@@ -5398,27 +5250,11 @@ html .project-bar button.project-new-session {
   background: linear-gradient(to top, rgb(var(--bg-rgb) / 0.6), transparent);
 }
 
-/* The map of the memory: a dark neon room, a canvas from three.js (or the flat drawing) and the
-   names of the notes floating over it as buttons. */
+/* The map of the memory: a canvas from three.js (or the flat drawing) on the darkest surface, and
+   the names of the notes floating over it as buttons. */
 .graph3d {
-  background:
-    radial-gradient(ellipse at 50% 120%, rgba(255, 43, 214, 0.22), transparent 60%),
-    radial-gradient(ellipse at 50% -20%, rgba(0, 240, 255, 0.16), transparent 55%),
-    #07010f;
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 240, 255, 0.25),
-    inset 0 0 40px rgba(157, 77, 255, 0.25);
-}
-.graph3d::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.03) 0 1px,
-    transparent 1px 3px
-  );
+  background: #0b0c0e;
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 .graph3d-canvas {
   display: block;
@@ -5449,22 +5285,19 @@ html .project-bar button.project-new-session {
   border-radius: 4px;
   font: 600 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.04em;
-  color: #cffcff;
-  background: rgba(7, 1, 15, 0.55);
-  border: 1px solid rgba(0, 240, 255, 0.35);
-  text-shadow: 0 0 6px rgba(0, 240, 255, 0.9);
-  transition: color 0.15s, border-color 0.15s, box-shadow 0.15s;
+  color: #dfe3ea;
+  background: rgba(11, 12, 14, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
 }
 .graph3d-label:hover,
 .graph3d-label:focus-visible {
   color: #fff;
-  border-color: #ff2bd6;
-  box-shadow: 0 0 12px rgba(255, 43, 214, 0.7);
+  border-color: #78a3f0;
+  background: rgba(30, 40, 60, 0.9);
   z-index: 1;
 }
-.graph2d-node circle {
-  filter: drop-shadow(0 0 6px currentColor);
-}
+
 .graph2d-node text {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -5486,12 +5319,11 @@ html .project-bar button.project-new-session {
   transform: rotate(90deg);
 }
 
-/* What a search on the map finds glows yellow; the rest fades. */
+/* What a search on the map finds is outlined in amber; the rest fades. */
 .graph3d-label.is-hit {
   color: #fff;
-  border-color: #f5f500;
-  box-shadow: 0 0 14px rgba(245, 245, 0, 0.8);
-  text-shadow: 0 0 6px rgba(245, 245, 0, 0.9);
+  border-color: #e3b05a;
+  background: rgba(60, 45, 20, 0.9);
   z-index: 2;
 }
 .graph3d-label.is-dim,
@@ -5499,7 +5331,7 @@ html .project-bar button.project-new-session {
   opacity: 0.22;
 }
 .graph2d-node.is-hit circle {
-  stroke: #f5f500;
+  stroke: #e3b05a;
   stroke-width: 3;
 }
 .graph3d-label.is-minor:not(.is-hit) {
@@ -5512,20 +5344,18 @@ html .project-bar button.project-new-session {
   opacity: 1;
 }
 
-/* The legend of the map's colours and the entry looked at beside it, as neon glass panels. */
+/* The legend of the map's colours and the entry looked at beside it, as quiet panels. */
 .graph-legend-item {
-  color: #c8c8d2;
-  background: rgba(7, 1, 15, 0.72);
-  border: 1px solid rgba(0, 240, 255, 0.25);
+  color: #c8ccd4;
+  background: rgba(11, 12, 14, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   max-width: 12rem;
 }
 .graph-peek {
-  background: rgba(7, 1, 15, 0.9);
-  border: 1px solid rgba(255, 43, 214, 0.45);
-  box-shadow:
-    0 0 24px rgba(255, 43, 214, 0.25),
-    inset 0 0 24px rgba(0, 240, 255, 0.08);
+  background: rgba(15, 16, 18, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--elev-2);
   backdrop-filter: blur(6px);
 }
 /* On a phone the legend names only the biggest parts, so it does not cover the map. */

@@ -199,15 +199,18 @@ test("the page loads theme-init.js before anything paints, and the two theme lis
 });
 
 // run executes theme-init.js on a bare page, with what the browser would hold.
-function run({ saved, prefersLight = false, broken = false }) {
+function run({ saved, wallpaper, prefersLight = false, broken = false }) {
   const dom = new JSDOM(
-    '<!doctype html><html style="color-scheme: dark"><head><meta name="color-scheme" content="dark"><meta name="theme-color" content="#0a0a0f"></head></html>',
+    '<!doctype html><html style="color-scheme: dark"><head><meta name="color-scheme" content="dark"><meta name="theme-color" content="#0f1012"></head></html>',
     { url: "http://localhost/", runScripts: "dangerously" },
   );
   const w = dom.window;
   w.matchMedia = () => ({ matches: prefersLight });
   if (saved !== undefined) {
     w.localStorage.setItem("motita.ui.theme", saved);
+  }
+  if (wallpaper !== undefined) {
+    w.localStorage.setItem("motita.ui.wallpaper", wallpaper);
   }
   if (broken) {
     Object.defineProperty(w, "localStorage", {
@@ -223,6 +226,7 @@ function run({ saved, prefersLight = false, broken = false }) {
   return {
     mode: root.dataset.mode,
     scheme: root.dataset.scheme,
+    wallpaper: root.dataset.wallpaper,
     scheme_hint: root.style.colorScheme,
     meta: w.document
       .querySelector('meta[name="color-scheme"]')
@@ -237,9 +241,10 @@ test("theme-init.js applies the saved theme before the first paint, like theme.t
   assert.deepEqual(run({}), {
     mode: "dark",
     scheme: "motita",
+    wallpaper: "off",
     scheme_hint: "dark",
     meta: "dark",
-    bar: "#0a0a0f",
+    bar: "#0f1012",
   });
   const light = run({
     saved: JSON.stringify({ mode: "light", scheme: "rose" }),
@@ -247,9 +252,10 @@ test("theme-init.js applies the saved theme before the first paint, like theme.t
   assert.deepEqual(light, {
     mode: "light",
     scheme: "rose",
+    wallpaper: "off",
     scheme_hint: "light",
     meta: "light",
-    bar: "#f4f6fa",
+    bar: "#f6f7f9",
   });
   assert.equal(
     run({
@@ -268,6 +274,12 @@ test("theme-init.js applies the saved theme before the first paint, like theme.t
     "no choice follows the system",
   );
   assert.equal(run({ prefersLight: false }).mode, "dark");
+  assert.equal(
+    run({ wallpaper: "on" }).wallpaper,
+    "on",
+    "the background image is drawn from the first paint when it was switched on",
+  );
+  assert.equal(run({ wallpaper: "yes" }).wallpaper, "off");
   const odd = run({ saved: JSON.stringify({ mode: "sepia", scheme: "neon" }) });
   assert.deepEqual(
     [odd.mode, odd.scheme],

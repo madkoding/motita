@@ -119,7 +119,7 @@ func TestTheREADMEsGuardrailDiagramHolds(t *testing.T) {
 		"git push origin main",        // reaches outside the machine
 		"echo x > /tmp/outside.txt",   // writes outside the workspace
 		"htop",                        // nobody can classify it
-		"python3 -c 'x'",              // an inline program, as opaque as a shell line
+		"python3 -c 'import os'",      // an inline program the policy does not read as safe
 		"python3 /opt/other/build.py", // a script from outside the workspace
 	}
 	for _, line := range asked {

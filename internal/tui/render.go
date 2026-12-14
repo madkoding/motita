@@ -14,8 +14,9 @@ import (
 )
 
 // The palette is the standard 16-colour one, so any terminal can render it.
-// Colour carries information here: the brand mark, the active mode, the state of
-// a run and who is speaking. Everything else is base or muted, which is what
+// Colour carries information here: the active mode, the state of a run and who is
+// speaking. The brand mark is the accent star and the name in bold, the same mark the agent's
+// answers carry, so the program has one identity instead of a colour per place it appears. Everything else is base or muted, which is what
 // keeps the hierarchy readable instead of decorative.
 const (
 	colBase    = 7
@@ -24,14 +25,14 @@ const (
 	colSuccess = 2
 	colWarning = 3
 	colError   = 1
-	colBrand   = 5
 )
 
 // The glyphs are chosen from the CP437 repertoire on purpose: the same interface
 // has to look right on a physical Linux console with a VGA font (which covers
 // box drawing, block elements and Latin-1, and nothing else) and on a modern
 // terminal emulator. Anything outside that set — rounded corners, braille
-// spinners, geometric shapes — is avoided, so nothing degrades into a blank box.
+// spinners, geometric shapes — is avoided, so nothing degrades into a blank box. The one exception
+// is the braille spinner, and only where the terminal says it can draw it (TUI.SmoothMotion).
 const (
 	glyphRule     = "\u2500" // ─ horizontal rule
 	glyphRail     = "\u2502" // │ vertical rail and panel side
@@ -104,6 +105,20 @@ const (
 // spinner is advanced on every repaint of a running turn. It is plain ASCII so
 // it animates on every terminal, including a text console with a VGA font.
 var spinner = [...]string{"|", "/", "-", "\\"}
+
+// smoothSpinner is the spinner a capable terminal gets (see TUI.SmoothMotion): one braille dot
+// travelling round a cell, ten frames to the turn, so the movement reads as continuous instead of
+// the four hard jumps of the ASCII bar. Braille is outside the CP437 repertoire, which is why it is
+// never the default: a VGA console would draw every frame as a blank box.
+var smoothSpinner = [...]string{"\u280b", "\u2819", "\u2839", "\u2838", "\u283c", "\u2834", "\u2826", "\u2827", "\u2807", "\u280f"}
+
+// spinFrame is the spinner's current frame, smooth or ASCII as the terminal allows.
+func (t *TUI) spinFrame() string {
+	if t.SmoothMotion {
+		return smoothSpinner[t.spin%len(smoothSpinner)]
+	}
+	return spinner[t.spin%len(spinner)]
+}
 
 // layout is the whole interface, top to bottom, fitted to the terminal:
 //
@@ -615,11 +630,13 @@ func (t *TUI) agentMessageLines(m Message, inner int) []string {
 	if label, ok := toolLabel(m.Text); ok {
 		return []string{t.cell(t.muted("  "+glyphAgent+" ")+t.color(colAccent, 0, t.eventLabel(label)), inner)}
 	}
-	head := t.color(colSuccess, 0, glyphAgent+" motita")
+	// The answer's header is the brand mark itself, and the text keeps the base colour while it
+	// streams in: the spinner beside the name is what says it is still moving. Painting the whole
+	// answer in the warning colour until it finished made every normal turn read as an alert.
+	head := t.brandMark()
 	body := colBase
 	if m.Pending {
-		head += "  " + t.color(colWarning, 0, spinner[t.spin%len(spinner)]+" "+t.tr("working"))
-		body = colWarning
+		head += "  " + t.color(colAccent, 0, t.spinFrame()+" "+t.activityLabel())
 	}
 	if m.Preformatted {
 		lines := []string{t.cell(head, inner)}
@@ -815,8 +832,20 @@ func (t *TUI) visibleMessages() []Message {
 // muted renders secondary text: labels, hints, rails and rules.
 func (t *TUI) muted(s string) string { return t.color(colMuted, 0, s) }
 
-// brand renders the wordmark in the brand colour.
-func (t *TUI) brand(s string) string { return t.color(colBrand, 0, s) }
+// brandMark is motita's mark: the star in the accent colour and the name in bold. The top bar and
+// the header of every answer draw the same mark.
+func (t *TUI) brandMark() string {
+	return t.color(colAccent, 0, glyphAgent) + " " + t.strong("motita")
+}
+
+// strong renders s in bold, the one emphasis that reads on a dark and a light terminal alike (a
+// bright white would vanish on a light background). NO_COLOR drops it like any other escape.
+func (t *TUI) strong(s string) string {
+	if t.NoColor {
+		return s
+	}
+	return "\x1b[1m" + s + "\x1b[0m"
+}
 
 // color returns an ANSI-coloured string. fg/bg use the 16-colour palette.
 //
@@ -897,7 +926,7 @@ func (t *TUI) statusLines(w int) []string {
 		reasoning = cfg.LLM.Reasoning.Level
 	}
 
-	left := t.brand(glyphAgent + " motita")
+	left := t.brandMark()
 	if v := strings.TrimSpace(t.Version); v != "" {
 		left += "  " + t.muted(v)
 	}

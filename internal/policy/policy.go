@@ -150,7 +150,8 @@ func (m Mode) DecisionFor(command string, args []string, dir string) Decision {
 // before `npm ci` on a run with nobody to answer), then `git fetch`, `xargs` into a reader and plain
 // exports.
 var namedRules = []func(name string, args []string) (Decision, bool){
-	commitMessageDecision, forgeDecision, projectToolDecision, gitFetchDecision, xargsDecision, exportDecision,
+	commitMessageDecision, forgeDecision, ghReadDecision, versionQueryDecision, projectToolDecision,
+	gitFetchDecision, xargsDecision, exportDecision,
 }
 
 // namedRuleDecision is the first of namedRules that has a say about the line.
@@ -224,6 +225,9 @@ func (m Mode) decisionFor(command string, args []string, dir string) Decision {
 	if d, hit := namedRuleDecision(name, args); hit {
 		return d
 	}
+	if d, hit := m.pythonDecision(name, args, dir); hit {
+		return d
+	}
 	switch kind {
 	case readonly.KindReader:
 		return Decision{Allow, reason, "reader", false}
@@ -235,6 +239,9 @@ func (m Mode) decisionFor(command string, args []string, dir string) Decision {
 		// shape. It is offered to the user rather than refused, because they can read the
 		// line and decide — but it is never run unreviewed.
 		if d, hit := shellScriptDecision(name, args, dir); hit {
+			return d
+		}
+		if d, hit := m.shellLineDecision(name, args, dir); hit {
 			return d
 		}
 		return Decision{Ask, reason + ": a shell line has to be approved as a whole", "shell", false}
@@ -347,6 +354,31 @@ func forgeDecision(name string, args []string) (Decision, bool) {
 			categoryExternalEffect, false}, true
 	}
 	return Decision{Allow, "this only reads from the git host", "reader", false}, true
+}
+
+// ghReads are the GitHub CLI's subcommands that only read from the host, by group: what a model
+// runs to see a pull request, its checks or an issue. Everything else gh does (create, merge,
+// comment, edit, close, api) acts under the user's account and is still asked about.
+var ghReads = map[string]map[string]bool{
+	"pr":       {"list": true, "view": true, "status": true, "checks": true, "diff": true},
+	"issue":    {"list": true, "view": true, "status": true},
+	"run":      {"list": true, "view": true},
+	"repo":     {"view": true},
+	"release":  {"list": true, "view": true},
+	"workflow": {"list": true, "view": true},
+	"auth":     {"status": true},
+}
+
+// ghReadDecision allows `gh pr view 12`, `gh run list` and the other reads of ghReads. They were
+// asked about as an unknown program, a question about reading the pull request the task is
+// about. `--web` opens a browser on the person's screen, so a read that carries it is not this
+// rule's.
+func ghReadDecision(name string, args []string) (Decision, bool) {
+	if name != "gh" || len(args) < 2 || !ghReads[args[0]][args[1]] ||
+		slices.Contains(args, "--web") || slices.Contains(args, "-w") {
+		return Decision{}, false
+	}
+	return Decision{Allow, "gh " + args[0] + " " + args[1] + " only reads from the git host", "reader", false}, true
 }
 
 // shellBuiltins are the words a shell runs itself, which no PATH lookup can find.
@@ -504,6 +536,7 @@ var localTools = map[string]bool{
 	"pytest": true, "ruff": true, "black": true, "mypy": true, "flake8": true,
 	"eslint": true, "prettier": true, "tsc": true, "jest": true, "vitest": true,
 	"gofmt": true, "golangci-lint": true, "shfmt": true, "shellcheck": true,
+	"staticcheck": true, "revive": true, "biome": true, "pylint": true, "isort": true,
 	// interpreters: the script's own location is checked below
 	"python": true, "python3": true, "node": true, "ruby": true, "perl": true, "php": true,
 	"deno": true, "bun": true, "java": true, tsNode: true,
@@ -785,6 +818,14 @@ var subcommandScoped = map[string]func(sub string) bool{
 	"dotnet": func(sub string) bool { return sub == "nuget" || sub == "tool" || sub == "workload" },
 	"pip":    func(sub string) bool { return sub != "list" && sub != "show" && sub != "freeze" },
 	"pip3":   func(sub string) bool { return sub != "list" && sub != "show" && sub != "freeze" },
+	"pnpm": func(sub string) bool {
+		switch sub {
+		case "test", "t", "run", "run-script", "list", "ls", "why", "outdated", "audit":
+			return false
+		default:
+			return true
+		}
+	},
 	"yarn": func(sub string) bool {
 		switch sub {
 		case "test", "run", "list", "why", "outdated":

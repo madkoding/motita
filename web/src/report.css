@@ -21,11 +21,10 @@
   gap: 8px;
 }
 .rpt-badge {
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  padding: 3px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  padding: 2px 10px;
   border-radius: 999px;
   color: rgb(var(--rpt-accent));
   background: rgba(var(--rpt-accent), 0.12);
@@ -50,10 +49,9 @@
 .rpt-fold > summary {
   cursor: pointer;
   list-style: none;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
   color: var(--t3);
   padding-top: 10px;
   border-top: 1px solid rgb(var(--ov-rgb) / 0.07);
@@ -73,10 +71,9 @@
 }
 .rpt-sec h4 {
   margin: 0 0 6px;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
   color: var(--t3);
 }
 .rpt-sec ul {
@@ -237,10 +234,9 @@ html[data-mode="light"] .rpt-path {
   min-width: 0;
 }
 .rpt-shot figcaption {
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
   color: var(--t3);
 }
 .rpt-shot.after figcaption {
@@ -423,10 +419,9 @@ html[data-mode="light"] .rpt-path {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
   color: var(--t3);
 }
 .qcard-ok {

@@ -22,14 +22,24 @@
     }
   }
   var root = document.documentElement;
+  // The background image is opt-in (Settings -> Appearance), the same rule as src/uiPrefs.ts.
+  var wallpaper = "off";
+  try {
+    if (localStorage.getItem("motita.ui.wallpaper") === "on") {
+      wallpaper = "on";
+    }
+  } catch (e) {
+    /* off */
+  }
+  root.dataset.wallpaper = wallpaper;
   root.dataset.mode = mode;
   root.dataset.scheme = scheme;
   root.style.colorScheme = mode;
   var bar = document.querySelector('meta[name="theme-color"]');
   if (bar) {
-    var color = "#0a0a0f";
+    var color = "#0f1012";
     if (mode === "light") {
-      color = "#f4f6fa";
+      color = "#f6f7f9";
     }
     bar.setAttribute("content", color);
   }

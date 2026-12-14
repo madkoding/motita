@@ -90,8 +90,8 @@ func TestAutoRunRestsAModelThatDidNotAnswer(t *testing.T) {
 	srv := newTestServer(t, svc, func(o *Options) { o.Log = sink.log })
 	path := sessionPath(srv, DefaultSession, "/run")
 	for body, note := range map[string]string{
-		`{"task":"the retry policy"}`:     `mode: task (default; the model did not decide)`,
-		`{"task":"fix the retry policy"}`: `mode: task (action \"fix\"; the model did not decide)`,
+		`{"task":"the retry policy"}`:                `mode: task (default; the model did not decide)`,
+		`{"task":"how does the retry policy work?"}`: `mode: plan (question; the model did not decide)`,
 	} {
 		events := withoutPreamble(t, collect(t, srv, http.MethodPost, path, body))
 		if len(events) == 0 || !strings.Contains(events[0].Data, note) {
@@ -106,8 +106,8 @@ func TestAutoRunRestsAModelThatDidNotAnswer(t *testing.T) {
 	}
 }
 
-// The service's model decides every message that does not name its mode, even one the rules would
-// have read as an order; an explicit /task is never asked about.
+// The service's model decides every message the rules are not sure of; an order with a clear verb
+// and an explicit /task are never asked about, so they start without waiting on it.
 func TestAutoRunLetsTheModelDecide(t *testing.T) {
 	var got []string
 	svc := &modelService{fakeService: autoService(&got), answer: `{"kind":"plan"}`}
@@ -120,10 +120,10 @@ func TestAutoRunLetsTheModelDecide(t *testing.T) {
 	}
 	collect(t, srv, http.MethodPost, path, `{"task":"fix the retry policy"}`)
 	collect(t, srv, http.MethodPost, path, `{"task":"/task fix the retry policy"}`)
-	if svc.asked != 2 {
-		t.Errorf("the model was asked %d times, want 2", svc.asked)
+	if svc.asked != 1 {
+		t.Errorf("the model was asked %d times, want 1", svc.asked)
 	}
-	want := "plan:the retry policy,plan:fix the retry policy,task:fix the retry policy"
+	want := "plan:the retry policy,task:fix the retry policy,task:fix the retry policy"
 	if strings.Join(got, ",") != want {
 		t.Errorf("ran %v", got)
 	}
