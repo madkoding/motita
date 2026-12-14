@@ -91,14 +91,11 @@ func (a *Anchor) TestCount() int {
 		if !isTestFile(d.Name()) && !strings.HasSuffix(d.Name(), ".rs") {
 			return nil
 		}
-		if body, ok := readLimited(p); ok {
-			found := len(testMarker.FindAllStringIndex(body, -1))
-			n += found
-			perDir[filepath.Dir(p)] += found
-			if strings.HasSuffix(p, "_test.go") && strings.Contains(body, "func TestMain(") &&
-				!strings.Contains(body, ".Run()") {
-				muted[filepath.Dir(p)] = true
-			}
+		found, mutes := countTestsIn(p)
+		n += found
+		perDir[filepath.Dir(p)] += found
+		if mutes {
+			muted[filepath.Dir(p)] = true
 		}
 		return nil
 	})
@@ -106,6 +103,16 @@ func (a *Anchor) TestCount() int {
 		n -= perDir[dir]
 	}
 	return n
+}
+
+// countTestsIn is how many tests the file at p declares, and whether it is a Go test file whose
+// TestMain never calls m.Run(), which mutes every test of its package. An unreadable file reads
+// as empty, so it counts none and mutes nothing.
+func countTestsIn(p string) (found int, mutes bool) {
+	body, _ := readLimited(p)
+	mutes = strings.HasSuffix(p, "_test.go") && strings.Contains(body, "func TestMain(") &&
+		!strings.Contains(body, ".Run()")
+	return len(testMarker.FindAllStringIndex(body, -1)), mutes
 }
 
 // readLimited reads a file up to maxGateFile bytes.
