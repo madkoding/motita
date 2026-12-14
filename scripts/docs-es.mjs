@@ -49,7 +49,7 @@ ${flow("Los cinco pasos de la configuración", [["Proveedor", "Qué modelo respo
     ],
     body: `
 <p>Ejecuta <code>motita</code> sin argumentos y obtienes una interfaz de terminal completa, escrita solo con la biblioteca estándar de Go.</p>
-<img src="shots/tui-welcome.webp" alt="La interfaz de terminal justo después de la configuración" width="987" height="659" loading="lazy" />
+<img src="shots/tui-welcome.webp" alt="La interfaz de terminal justo después de la configuración" width="948" height="632" loading="lazy" />
 <h2>Lo que ves</h2>
 <ul>
 <li><strong>Quién responde.</strong> Una línea nombra el proveedor y el modelo, y cuánto piensa. Si falta la clave, lo dice con palabras y cómo agregarla.</li>
@@ -94,7 +94,7 @@ ${flow("Cómo corre una tarea", [["Tú pides", "Escribe una tarea en modo Tarea"
     ],
     body: `
 <p>Cada proceso de motita es también un <strong>gateway</strong>: escucha en <code>127.0.0.1:7477</code> detrás de un token, y la terminal que miras es solo uno de sus clientes. Una página web o un teléfono pueden unirse a la misma conversación, con las mismas skills y el mismo historial.</p>
-<img src="shots/webui-phone.webp" alt="La interfaz del navegador en un teléfono" class="phone" width="600" height="1298" loading="lazy" />
+<img src="shots/webui-phone.webp" alt="La interfaz del navegador en un teléfono" class="phone" width="600" height="1022" loading="lazy" />
 <h2>Cómo se conecta todo</h2>
 ${hub("La terminal, el navegador, el teléfono y los scripts hablan con un solo gateway, que ejecuta las sesiones", [{ name: "Terminal", sub: "-connect" }, { name: "Navegador", sub: "mismo puerto" }, { name: "Teléfono", sub: "PWA instalada" }, { name: "Scripts", sub: "HTTP · SSE · WS" }], { name: "Gateway", sub: "127.0.0.1:7477 · un token" }, { name: "Sesiones y el agente", sub: "cada una con su worktree y su sandbox" })}
 <h2>La interfaz del navegador</h2>
