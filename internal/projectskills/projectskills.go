@@ -103,7 +103,7 @@ func Prepare(projectDir string) error {
 			return fmt.Errorf("%s is a symbolic link: the project's skills are not written through it", cur)
 		}
 	}
-	return os.MkdirAll(filepath.Join(projectDir, SharedDirName), 0o755)
+	return os.MkdirAll(filepath.Join(projectDir, SharedDirName), 0o755) // #nosec G301 -- the shared skills folder of the project, meant to be read.
 }
 
 // ProjectDirFor picks the directory a session's procedures belong to, from the two paths a

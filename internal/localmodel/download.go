@@ -42,7 +42,7 @@ func (d download) run(ctx context.Context, progress Progress) error {
 	if d.sha256 == "" {
 		return errors.New("no SHA-256 to check the download against")
 	}
-	if err := os.MkdirAll(filepath.Dir(d.dest), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(d.dest), 0o755); err != nil { // #nosec G301 -- the local models folder; model files are not secret.
 		return err
 	}
 	part := d.dest + ".part"
@@ -73,7 +73,7 @@ func (d download) run(ctx context.Context, progress Progress) error {
 
 // rehash feeds what an earlier attempt left in part to h, and says how much that was.
 func rehash(part string, h hash.Hash) (int64, error) {
-	f, err := os.Open(part)
+	f, err := os.Open(part) // #nosec G304 -- the partial download motita is writing itself.
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -115,7 +115,7 @@ func (d download) fetch(ctx context.Context, part string, have int64, h hash.Has
 	if total == 0 && resp.ContentLength > 0 {
 		total = have + resp.ContentLength
 	}
-	f, err := os.OpenFile(part, flags, 0o600)
+	f, err := os.OpenFile(part, flags, 0o600) // #nosec G304 -- the partial download motita is writing itself, 0600.
 	if err != nil {
 		return have, err
 	}

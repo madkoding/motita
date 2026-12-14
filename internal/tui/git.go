@@ -416,7 +416,7 @@ func (t *TUI) openBrowser(url string) {
 // startProcess starts a command without waiting for it; a variable so a test can stand in. The
 // process is reaped in the background, so a finished browser opener is not left a zombie.
 var startProcess = func(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) // #nosec G204 -- name is the system's browser opener (xdg-open, open), fixed by the callers.
 	if err := cmd.Start(); err != nil {
 		return err
 	}

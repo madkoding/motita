@@ -51,7 +51,7 @@ func main() {
 	ranges := append([][2]rune{}, defaultWide...)
 	ranges = append(ranges, parse(open(*ucd, "EastAsianWidth.txt"), isWideWidth)...)
 	ranges = append(ranges, parse(open(*ucd, "emoji-data.txt"), isEmojiPresentation)...)
-	if err := os.WriteFile(*out, []byte(render(merge(ranges))), 0o644); err != nil {
+	if err := os.WriteFile(*out, []byte(render(merge(ranges))), 0o644); err != nil { // #nosec G306 -- a generated source file, readable like any other.
 		log.Fatal(err)
 	}
 }
@@ -59,7 +59,7 @@ func main() {
 // open reads a data file from dir, or downloads it when dir is empty.
 func open(dir, name string) string {
 	if dir != "" {
-		b, err := os.ReadFile(filepath.Join(dir, name))
+		b, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- a Unicode data file of the folder this developer script was given.
 		if err != nil {
 			log.Fatal(err)
 		}

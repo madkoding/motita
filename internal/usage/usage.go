@@ -120,7 +120,7 @@ func Open(path string) (*Ledger, error) {
 	if path == "" {
 		return l, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the usage ledger beside the skills folder.
 	if err != nil {
 		if os.IsNotExist(err) {
 			return l, nil
@@ -371,7 +371,7 @@ func (l *Ledger) save() error {
 	l.mu.Unlock()
 
 	dir := filepath.Dir(l.Path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- the skills folder the ledger sits beside, meant to be read.
 		return fmt.Errorf("could not create the usage ledger directory: %w", err)
 	}
 	data, err := jsonMarshalIndent(map[string]any{"entries": entries}, "", "  ")
@@ -384,7 +384,7 @@ func (l *Ledger) save() error {
 	}
 	defer os.Remove(tmp.Name())
 	if _, err := tmp.Write(data); err != nil {
-		closeFile(tmp)
+		_ = closeFile(tmp)
 		return err
 	}
 	if err := closeFile(tmp); err != nil {

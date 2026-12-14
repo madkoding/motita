@@ -264,7 +264,7 @@ func (t *TUI) readEscape() string {
 		return keyEsc
 	}
 	seq := []byte{0x1b, '['}
-	t.input().Discard(1) // the introducer, now that it is known to be one
+	_, _ = t.input().Discard(1) // the introducer, now that it is known to be one
 	for {
 		c, err := t.input().ReadByte()
 		if err != nil {
@@ -720,7 +720,7 @@ func (t *TUI) readRuneFrom(first byte) (string, bool) {
 			// broken character — it is the start of whatever the user typed next, so it is
 			// pushed back and will be read as its own character. Consuming it silently is how
 			// a broken sequence used to swallow the letter that followed it.
-			t.input().UnreadByte()
+			_ = t.input().UnreadByte()
 			return "", false
 		}
 		buf = append(buf, c)

@@ -182,7 +182,7 @@ func (l *ledger) load(file string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.file = file
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(file) // #nosec G304 -- motita's own usage ledger file.
 	if err != nil {
 		return
 	}

@@ -28,7 +28,7 @@ func readInstructionFile(dir string) (name, text string) {
 			continue
 		}
 		var data []byte
-		f, err := os.Open(p)
+		f, err := os.Open(p) // #nosec G304 -- a fixed instructions file name inside the project's own folder.
 		if err == nil {
 			data, err = io.ReadAll(io.LimitReader(f, maxInstructionBytes+1))
 			_ = f.Close()

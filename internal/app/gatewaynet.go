@@ -176,6 +176,7 @@ func (op Options) offerAppArmor(in *bufio.Reader) {
 // sudoAppArmor is `sudo <this binary> sandbox apparmor install`, with the terminal handed to sudo
 // so it can ask for the password.
 func (op Options) sudoAppArmor(exe string) error {
+	// #nosec G204 -- sudo runs this same motita binary with fixed arguments, after the person agreed.
 	cmd := exec.Command("sudo", exe, "sandbox", "apparmor", "install")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, op.Out, op.Err
 	return cmd.Run()

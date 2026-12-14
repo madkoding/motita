@@ -62,7 +62,7 @@ func (s *Sandbox) toolsDir() string {
 	// HOME must exist for the programs that write to it. A failure to create it is not a
 	// failure of the run (the command may not need a HOME), and it shows in the command's
 	// own output when it does.
-	_ = os.MkdirAll(s.homeIn(tools), 0o755)
+	_ = os.MkdirAll(s.homeIn(tools), 0o755) // #nosec G301 -- the sandbox's tools folder; the run must read it.
 	return tools
 }
 
@@ -106,7 +106,7 @@ func (s *Sandbox) tempRoot() string {
 		return s.base
 	}
 	root := filepath.Join(tools, "tmp")
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	if err := os.MkdirAll(root, 0o755); err != nil { // #nosec G301 -- the sandbox's tools folder; the run must read it.
 		s.log.Warn("could not prepare the temporary root in the tools directory; using the working directory",
 			"dir", root, "error", err)
 		return s.base

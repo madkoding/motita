@@ -37,7 +37,7 @@ func newCgroup(root string, l Limits) (*cgroup, error) {
 		return nil, fmt.Errorf("there does not seem to be cgroups v1 in %s (the memory controller is missing)", root)
 	}
 	base := filepath.Join(root, "memory", "motita")
-	if err := os.MkdirAll(base, 0o755); err != nil {
+	if err := os.MkdirAll(base, 0o755); err != nil { // #nosec G301 -- a cgroup folder; the kernel decides its access.
 		return nil, fmt.Errorf("no permission to create the cgroup in %s: %w", base, err)
 	}
 
@@ -62,7 +62,7 @@ func newCgroup(root string, l Limits) (*cgroup, error) {
 			pids := filepath.Join(root, "pids", "motita")
 			// The PIDs limit is optional: if the group cannot be created or the
 			// limit cannot be written, it carries on with the memory one.
-			if err := os.MkdirAll(pids, 0o755); err == nil {
+			if err := os.MkdirAll(pids, 0o755); err == nil { // #nosec G301 -- a cgroup folder; the kernel decides its access.
 				if err := writeLimit(filepath.Join(pids, "pids.max"), strconv.Itoa(l.Processes)); err == nil {
 					cg.pids = pids
 				}
@@ -74,12 +74,12 @@ func newCgroup(root string, l Limits) (*cgroup, error) {
 
 // fileExists reports whether the path can be stat'ed.
 func fileExists(path string) bool {
-	_, err := os.Stat(path)
+	_, err := os.Stat(path) // #nosec G703 -- metadata only, inside the cgroup tree.
 	return err == nil
 }
 
 func writeLimit(path, value string) error {
-	if err := os.WriteFile(path, []byte(value), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(value), 0o644); err != nil { // #nosec G306 -- a cgroup control file; the kernel decides its access.
 		return fmt.Errorf("could not write the limit %s: %w", path, err)
 	}
 	return nil
@@ -94,7 +94,7 @@ func (c *cgroup) addProcess(pid int) error {
 	}
 	var last error
 	for _, p := range paths {
-		if err := os.WriteFile(p, []byte(strconv.Itoa(pid)), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte(strconv.Itoa(pid)), 0o644); err != nil { // #nosec G306 -- a cgroup control file; the kernel decides its access.
 			last = err
 		}
 	}
@@ -133,7 +133,7 @@ func (c *cgroup) remove() error {
 				// Writing an empty list moves whatever can be moved; some
 				// processes cannot be moved and that must not prevent the
 				// removal attempt.
-				_ = os.WriteFile(path, []byte{}, 0o644)
+				_ = os.WriteFile(path, []byte{}, 0o644) // #nosec G306 -- a cgroup control file; the kernel decides its access.
 			}
 		}
 

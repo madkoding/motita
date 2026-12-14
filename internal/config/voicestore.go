@@ -41,7 +41,7 @@ func SetVoice(path string, ch VoiceChange) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("the configuration file cannot be read: %w", err)
 	}
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- the configuration file this process was started with.
 	if err != nil {
 		return Config{}, fmt.Errorf("the configuration file cannot be read: %w", err)
 	}

@@ -70,7 +70,7 @@ func statMode(f *os.File) (os.FileMode, error) {
 // test drives this with a command that exists everywhere, and `stty` itself is validated
 // separately, under a pty the test allocates.
 func runCommand(tty *os.File, name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) // #nosec G204 -- name is stty, a parameter only so a test can reach this branch.
 	cmd.Stdin = tty
 	var out bytes.Buffer
 	cmd.Stdout = &out

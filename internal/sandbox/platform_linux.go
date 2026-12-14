@@ -34,6 +34,7 @@ func childAttributes(l Limits, dropPrivs bool, uid, gid int) (*syscall.SysProcAt
 		attr.Cloneflags |= syscall.CLONE_NEWNET
 	}
 	if dropPrivs {
+		// #nosec G115 -- uid and gid come from the operating system, which keeps them in uint32.
 		attr.Credential = &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
 	}
 	return attr, warnings

@@ -188,7 +188,7 @@ func YAMLAPIKey(path string) string {
 	if path == "" {
 		return ""
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- motita's own model settings file under its configuration folder.
 	if err != nil {
 		return ""
 	}
@@ -230,7 +230,7 @@ func SetCredential(configPath, name, value string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("the credentials file cannot be written: %w", err)
 	}
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- motita's own model settings file under its configuration folder.
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("the credentials file cannot be read: %w", err)
 	}
@@ -303,7 +303,7 @@ func SetLLMDefault(path, provider, model, baseURL string) error {
 	if err != nil {
 		return fmt.Errorf("the configuration file cannot be read: %w", err)
 	}
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- motita's own model settings file under its configuration folder.
 	if err != nil {
 		return fmt.Errorf("the configuration file cannot be read: %w", err)
 	}
@@ -418,7 +418,7 @@ var readConfigForClear = func(path string) (os.FileMode, []byte, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- motita's own model settings file under its configuration folder.
 	return info.Mode().Perm(), body, err
 }
 

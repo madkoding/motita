@@ -156,7 +156,7 @@ func (ps *projectStore) update(id string, change func(*Project)) (*Project, erro
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(file) // #nosec G304 -- motita's own project list under its state folder.
 	if os.IsNotExist(err) {
 		return nil, errProjectGone
 	}
@@ -203,7 +203,7 @@ func (ps *projectStore) load(id string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(file) // #nosec G304 -- motita's own project list under its state folder.
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -280,6 +280,7 @@ func sameOrigin(dir, gitURL string, env []string) bool {
 func originOf(dir string, env []string) string {
 	// The folder is the working directory, not a "-C" argument: nothing that came from a
 	// request ends up among git's arguments.
+	// #nosec G204 -- the program is git with fixed arguments.
 	cmd := exec.Command("git", append(gitx.HardeningFor(context.Background(), dir), "remote", "get-url", "origin")...)
 	cmd.Dir = dir
 	cmd.Env = env
@@ -339,7 +340,7 @@ func cloneGitRepo(gitURL, destDir string, env []string) (string, error) {
 	if strings.TrimSpace(gitURL) == "" {
 		return "", fmt.Errorf("the git URL is empty")
 	}
-	if err := os.MkdirAll(filepath.Dir(destDir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(destDir), 0o755); err != nil { // #nosec G301 -- the parent of the folder the person asked to clone into.
 		return "", fmt.Errorf("could not create the parent directory: %w", err)
 	}
 	// A folder left by an earlier attempt (a project that was deleted, a clone that was
@@ -356,6 +357,7 @@ func cloneGitRepo(gitURL, destDir string, env []string) (string, error) {
 		return "", fmt.Errorf("%q is not a repository URL: use https://, ssh://, user@host:path or an absolute path", gitURL)
 	}
 	// "--" ends the options: the URL and the folder are never read as flags.
+	// #nosec G204 -- the program is git; the URL follows "--", so it cannot be read as a flag.
 	cmd := exec.Command("git", append(gitx.Hardening(), "clone", "--progress", "--", gitURL, destDir)...)
 	// env carries the credential helper, so a repository of a host the user connected clones
 	// without a prompt nobody can answer. Nil keeps the process environment.

@@ -47,7 +47,7 @@ func newRunGroup() *runGroup {
 		return nil
 	}
 	dir := filepath.Join(base, fmt.Sprintf("motita-run-%d-%d", os.Getpid(), runGroupSeq.Add(1)))
-	if err := os.Mkdir(dir, 0o755); err != nil {
+	if err := os.Mkdir(dir, 0o755); err != nil { // #nosec G301 -- a folder of the run, inside the workspace.
 		return nil
 	}
 	fd, err := openRunGroup(dir)

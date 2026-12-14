@@ -230,7 +230,7 @@ func (s *Server) discardedRepoChanges(ctx context.Context, p *Project, wipe bool
 // fastForward moves the branch checked out at dir forward to ref, when it can without a merge.
 func fastForward(ctx context.Context, dir, ref string) error {
 	args := append(append([]string{"-C", dir}, gitx.HardeningFor(ctx, dir)...), "merge", "--ff-only", ref)
-	return exec.CommandContext(ctx, "git", args...).Run()
+	return exec.CommandContext(ctx, "git", args...).Run() // #nosec G204 -- the program is git; the arguments are built here.
 }
 
 // syncSharedRepos brings the folders of the project's shared repositories up to each one's main

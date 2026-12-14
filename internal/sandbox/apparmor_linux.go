@@ -24,7 +24,7 @@ var appArmorHooks = struct {
 	stat:      os.Stat,
 	run: func(name string, args ...string) ([]byte, error) {
 		// nosemgrep: dangerous-exec-command -- fixed program, flag and profile path.
-		return exec.Command(name, args...).CombinedOutput()
+		return exec.Command(name, args...).CombinedOutput() // #nosec G204 -- fixed program, flag and profile path.
 	},
 	readLabel: func() ([]byte, error) { return os.ReadFile("/proc/self/attr/current") },
 }

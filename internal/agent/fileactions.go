@@ -57,9 +57,11 @@ func (a *Agent) runFileAction(kind string, action Command) (handled bool, out st
 		return true, refusedText(why), err
 	}
 	if kind == "write_file" {
+		// #nosec G301 -- a folder of the project, checked to be inside its root by resolve.
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return true, fmt.Sprintf("[failed: %v]", err), nil
 		}
+		// #nosec G306 -- a project file, inside the root resolve checked; it keeps the usual mode of source files.
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			return true, fmt.Sprintf("[failed: %v]", err), nil
 		}
@@ -103,7 +105,7 @@ func editFile(path, rel, block string) string {
 	if !ok || search == "" {
 		return "[failed: the block needs the current text, a ======= line, and the new text]"
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- a project file, inside the root resolve checked.
 	if err != nil {
 		return fmt.Sprintf("[failed: %v]", err)
 	}
@@ -117,6 +119,7 @@ func editFile(path, rel, block string) string {
 			"lines to make it unique]", n, rel)
 	}
 	updated := strings.Replace(string(data), search, replace, 1)
+	// #nosec G306 G703 -- a project file, inside the root resolve checked; it keeps the usual mode of source files.
 	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
 		return fmt.Sprintf("[failed: %v]", err)
 	}

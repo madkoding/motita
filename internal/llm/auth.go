@@ -303,7 +303,7 @@ func (c *Client) send(ctx context.Context, path string, body any, stream bool) (
 			return resp, t, nil
 		}
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if c.loginRefused(t, resp.StatusCode, renewed) {
 			renewed, renew = true, true
 			continue

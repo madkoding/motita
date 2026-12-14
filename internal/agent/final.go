@@ -159,7 +159,7 @@ func (a *Agent) finalAPI(ctx context.Context, c Command, prefix string) (string,
 		return "error: " + err.Error(), fmt.Errorf("the final action (API) failed: %w", err)
 	}
 	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	description := fmt.Sprintf("api %s %s -> HTTP %d", method, final.URL, resp.StatusCode)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return description, fmt.Errorf("the final action (API) returned HTTP %d", resp.StatusCode)

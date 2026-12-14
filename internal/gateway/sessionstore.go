@@ -203,7 +203,7 @@ const trashDir = "trash"
 // old file is atomic, but only the CONTENT of the new one is durable once it is synced: a
 // power cut between the rename and the flush leaves an empty file where the session was.
 func writeSynced(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- a session file under motita's own state folder, written 0600.
 	if err != nil {
 		return err
 	}
@@ -221,7 +221,7 @@ func writeSynced(path string, data []byte) error {
 // readRecord reads one session file.
 func readRecord(path string) (sessionRecord, error) {
 	var rec sessionRecord
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- a session file under motita's own state folder.
 	if err != nil {
 		return rec, err
 	}

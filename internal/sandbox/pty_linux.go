@@ -44,18 +44,18 @@ func openPTY() (*os.File, *os.File, error) {
 	}
 	// Both arguments are a C int: 0 unlocks, and the number comes back in it.
 	if errno := ptyHooks.ioctl(master.Fd(), syscall.TIOCSPTLCK, make([]byte, 4)); errno != 0 {
-		master.Close()
+		_ = master.Close()
 		return nil, nil, fmt.Errorf("could not unlock the pseudo-terminal: %w", errno)
 	}
 	n := make([]byte, 4)
 	if errno := ptyHooks.ioctl(master.Fd(), syscall.TIOCGPTN, n); errno != 0 {
-		master.Close()
+		_ = master.Close()
 		return nil, nil, fmt.Errorf("could not name the pseudo-terminal: %w", errno)
 	}
 	name := "/dev/pts/" + strconv.FormatUint(uint64(binary.NativeEndian.Uint32(n)), 10)
 	slave, err := ptyHooks.open(name, os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
-		master.Close()
+		_ = master.Close()
 		return nil, nil, fmt.Errorf("could not open the pseudo-terminal's other end: %w", err)
 	}
 	return master, slave, nil

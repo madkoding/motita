@@ -177,7 +177,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	madeFolder := !pathExists(absDir)
-	if err := os.MkdirAll(absDir, 0o755); err != nil {
+	if err := os.MkdirAll(absDir, 0o755); err != nil { // #nosec G301 -- the project folder the person asked for.
 		writeError(w, http.StatusInternalServerError, "could not create the project directory: "+err.Error())
 		return
 	}

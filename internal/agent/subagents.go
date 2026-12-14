@@ -381,6 +381,7 @@ func (a *Agent) childPlace(ctx context.Context, id string, write bool) (childPla
 	parent := ""
 	if tools := strings.TrimSpace(a.cfg.Sandbox.ToolsDir); tools != "" {
 		parent = filepath.Join(tools, "worktrees")
+		// #nosec G301 -- the parent of a subagent's working copy, inside the project the person opened.
 		if err := os.MkdirAll(parent, 0o755); err != nil {
 			return childPlace{}, err
 		}
@@ -397,7 +398,7 @@ func (a *Agent) childPlace(ctx context.Context, id string, write bool) (childPla
 		err = subagentDetached(ctx, dir, place.dir, snap)
 	}
 	if err != nil {
-		os.RemoveAll(tmp)
+		_ = os.RemoveAll(tmp)
 		return childPlace{}, err
 	}
 	gitx.LinkDependencyDirs(dir, place.dir)
@@ -539,7 +540,7 @@ func (a *Agent) finishChild(c *subagent, child *Agent, place childPlace, r TaskR
 		if err := gitx.RemoveWorktree(ctx, a.cfg.Agent.WorkspaceDir, place.dir, true); err != nil {
 			a.log.Warn("a background agent's worktree could not be removed", "id", c.id, "error", err)
 		}
-		os.RemoveAll(place.tmp)
+		_ = os.RemoveAll(place.tmp)
 	}
 	if summary != "" {
 		b.WriteString(summary + "\n")

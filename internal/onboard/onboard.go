@@ -992,7 +992,7 @@ func writeFileAtomic(path string, content []byte) error {
 	defer os.Remove(tmpName) // no-op after a successful rename
 
 	if _, err := tmp.Write(content); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return fmt.Errorf("could not write %s: %w", tmpName, err)
 	}
 	if err := closeFile(tmp); err != nil {

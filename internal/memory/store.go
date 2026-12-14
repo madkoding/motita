@@ -225,6 +225,7 @@ func (v *Store) Write(p, body string, create bool) (Entry, error) {
 	default:
 		// an overwrite, or room for a new entry
 	}
+	// #nosec G301 -- the memory vault is a folder the person reads with their own tools (Obsidian).
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return Entry{}, err
 	}
@@ -236,7 +237,7 @@ func (v *Store) Write(p, body string, create bool) (Entry, error) {
 	}
 	_, werr := tmp.WriteString(body)
 	if err := errors.Join(werr, tmp.Close(), moveFile(tmp.Name(), full)); err != nil {
-		os.Remove(tmp.Name())
+		_ = os.Remove(tmp.Name())
 		return Entry{}, err
 	}
 	v.touched(rel)
@@ -287,6 +288,7 @@ func (v *Store) Rename(from, to string) error {
 	if _, err := os.Stat(dstFull); err == nil {
 		return ErrExists
 	}
+	// #nosec G301 -- the memory vault is a folder the person reads with their own tools (Obsidian).
 	if err := os.MkdirAll(filepath.Dir(dstFull), 0o755); err != nil {
 		return err
 	}

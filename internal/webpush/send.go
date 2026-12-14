@@ -168,7 +168,7 @@ func Encrypt(sub Subscription, plain []byte) ([]byte, error) {
 	out := make([]byte, 0, 16+4+1+len(asRaw)+len(sealed))
 	out = append(out, salt...)
 	out = binary.BigEndian.AppendUint32(out, recordSize)
-	out = append(out, byte(len(asRaw)))
+	out = append(out, byte(len(asRaw))) // #nosec G115 -- asRaw is an uncompressed P-256 point, always 65 bytes.
 	out = append(out, asRaw...)
 	return append(out, sealed...), nil
 }

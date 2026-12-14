@@ -167,7 +167,7 @@ const manifestFile = ".reorganized.json"
 // readManifest is the entries the reorganization that took the copy in dir changed. ok is false for
 // a copy that has no such list (one taken by hand, or by an earlier version).
 func readManifest(dir string) (touched []string, ok bool) {
-	data, err := os.ReadFile(filepath.Join(dir, manifestFile))
+	data, err := os.ReadFile(filepath.Join(dir, manifestFile)) // #nosec G304 -- the fixed manifest name inside the memory folder.
 	if err != nil {
 		return nil, false
 	}

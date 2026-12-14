@@ -641,7 +641,7 @@ func (l *Library) Save(name, body string) (Skill, error) {
 		return Skill{}, fmt.Errorf("the skill %q is built in, and a project's document cannot replace it: "+
 			"save it under another name", n)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- a skills folder; skills are meant to be read and shared.
 		return Skill{}, fmt.Errorf("could not create the skills directory %s: %w", dir, err)
 	}
 
@@ -654,7 +654,7 @@ func (l *Library) Save(name, body string) (Skill, error) {
 	defer os.Remove(tmp.Name()) // no-op once the rename has happened
 
 	if _, err := writeTemp(tmp, body); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return Skill{}, fmt.Errorf("could not write the skill: %w", err)
 	}
 	if err := closeTemp(tmp); err != nil {
@@ -690,7 +690,7 @@ func (l *Library) Archive(name string) error {
 	if err := l.writable(dir); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- a skills folder; skills are meant to be read and shared.
 		return fmt.Errorf("could not create the archive directory %s: %w", dir, err)
 	}
 	// Through the seam, not os.Rename: the rename is the call whose failure a test cannot
@@ -728,7 +728,7 @@ func (l *Library) Restore(name string) error {
 		if err := l.writable(filepath.Join(d, archiveDir)); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(d, 0o755); err != nil {
+		if err := os.MkdirAll(d, 0o755); err != nil { // #nosec G301 -- a skills folder; skills are meant to be read and shared.
 			return fmt.Errorf("could not create the skills directory %s: %w", d, err)
 		}
 		src := filepath.Join(d, archiveDir, n+".md")
@@ -982,7 +982,7 @@ func (l *Library) read(path string) (string, error) {
 	if l.MaxFileBytes > 0 && info.Size() > int64(l.MaxFileBytes) {
 		return "", fmt.Errorf("%s is %d bytes, past the %d-byte limit", path, info.Size(), l.MaxFileBytes)
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- a skill file listed from a skills folder.
 	if err != nil {
 		return "", err
 	}

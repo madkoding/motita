@@ -950,7 +950,7 @@ func ClaudeCodeModels(ctx context.Context) (ClaudeCodeCatalogue, error) {
 // JSON-RPC that lists the tools in the manifest and refuses to run any of them,
 // because motita executes its tools itself.
 func ServeClaudeCodeMCP(in io.Reader, out io.Writer, manifestPath string) error {
-	data, err := os.ReadFile(manifestPath)
+	data, err := os.ReadFile(manifestPath) // #nosec G304 -- the plugin manifest motita writes itself.
 	if err != nil {
 		return err
 	}

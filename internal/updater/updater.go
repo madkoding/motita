@@ -487,14 +487,14 @@ func (u *Updater) copyDownload(
 	}
 
 	total := resp.ContentLength
-	out, err := os.Create(dest)
+	out, err := os.Create(dest) // #nosec G304 -- the destination of a download motita checks before it installs.
 	if err != nil {
 		return err
 	}
 	defer func() { _ = out.Close() }()
 
 	// Make it executable before renaming.
-	_ = os.Chmod(dest, 0o755)
+	_ = os.Chmod(dest, 0o755) // #nosec G302 -- a program must be executable.
 
 	body := io.LimitReader(resp.Body, limit+1)
 	buf := make([]byte, 32*1024)
@@ -621,7 +621,7 @@ func (u *Updater) verifyChecksum(ctx context.Context, checksumsURL, sigURL, binP
 	}
 
 	// Compute the file's hash.
-	f, err := os.Open(binPath)
+	f, err := os.Open(binPath) // #nosec G304 -- the binary motita is replacing, to read its checksum.
 	if err != nil {
 		return err
 	}
@@ -672,7 +672,7 @@ func (u *Updater) install(tempPath string) error {
 	}
 
 	// Linux/macOS: atomic rename over the running binary.
-	if err := os.Chmod(tempPath, 0o755); err != nil {
+	if err := os.Chmod(tempPath, 0o755); err != nil { // #nosec G302 -- the new binary must be executable.
 		return err
 	}
 	return os.Rename(tempPath, target)

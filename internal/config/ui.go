@@ -64,7 +64,7 @@ func SetUILanguage(path, lang string) error {
 	if err != nil {
 		return fmt.Errorf("the configuration file cannot be read: %w", err)
 	}
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- the configuration file this process was started with.
 	if err != nil {
 		return fmt.Errorf("the configuration file cannot be read: %w", err)
 	}
@@ -149,7 +149,7 @@ func Transaction(path string, fn func(Tx) error) error {
 	if err != nil {
 		return fmt.Errorf("the configuration file cannot be read: %w", err)
 	}
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- the configuration file this process was started with.
 	if err != nil {
 		return fmt.Errorf("the configuration file cannot be read: %w", err)
 	}

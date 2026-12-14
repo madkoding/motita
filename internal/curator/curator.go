@@ -381,7 +381,7 @@ func (c *Curator) saveState(report *PassReport) error {
 		return err
 	}
 	dir := filepath.Dir(c.cfg.StateFile)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	return os.WriteFile(c.cfg.StateFile, data, 0o600)

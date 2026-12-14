@@ -259,7 +259,7 @@ func (f *queueSource) claim(path string) (Task, bool) {
 		f.log.Warn("could not claim the queue file; skipping it", "path", path, "error", err)
 		return Task{}, false
 	}
-	data, err := os.ReadFile(claimed)
+	data, err := os.ReadFile(claimed) // #nosec G304 -- a task file motita claimed by renaming it itself.
 	if err != nil {
 		// Not consumed: the file goes back under its name, so the task is not lost, and out of the
 		// listings so the failure is not logged on every poll.

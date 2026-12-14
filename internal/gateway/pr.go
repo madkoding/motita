@@ -100,7 +100,7 @@ func (s *Server) repoRemote(ctx context.Context, c *conversation, dir string) st
 // originOf is the URL of the remote named origin of the repository at dir, or "" when it has none.
 func (s *Server) originOf(ctx context.Context, dir string) string {
 	gitArgs := append([]string{"-C", dir}, gitx.HardeningFor(ctx, dir)...)
-	cmd := exec.CommandContext(ctx, "git", append(gitArgs, "remote", "get-url", "origin")...)
+	cmd := exec.CommandContext(ctx, "git", append(gitArgs, "remote", "get-url", "origin")...) // #nosec G204 -- the program is git with fixed arguments.
 	cmd.Env = s.gitCommandEnv()
 	out, err := cmd.Output()
 	if err != nil {
@@ -457,7 +457,7 @@ func (s *Server) syncProject(ctx context.Context, c *conversation, base string) 
 	defer cancel()
 	for _, args := range [][]string{{"fetch", "origin", base}, {"merge", "--ff-only", "origin/" + base}} {
 		gitArgs := append(append([]string{"-C", p.Dir}, gitx.HardeningFor(ctx, p.Dir)...), args...)
-		cmd := exec.CommandContext(ctx, "git", gitArgs...)
+		cmd := exec.CommandContext(ctx, "git", gitArgs...) // #nosec G204 -- the program is git; the arguments are built here.
 		cmd.Env = s.gitCommandEnv()
 		if out, err := cmd.CombinedOutput(); err != nil {
 			if s.opts.Log != nil {

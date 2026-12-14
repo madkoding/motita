@@ -64,12 +64,12 @@ func (s *Sandbox) OpenTerminal(ctx context.Context, p execx.Request, cols, rows 
 	// master reads end-of-file when the shell and everything it left are gone.
 	defer slave.Close()
 	if err := resizePTY(master, cols, rows); err != nil {
-		master.Close()
+		_ = master.Close()
 		return nil, err
 	}
 	run, err := s.prepare(p, terminalEnv(p.Command))
 	if err != nil {
-		master.Close()
+		_ = master.Close()
 		return nil, err
 	}
 
@@ -88,7 +88,7 @@ func (s *Sandbox) OpenTerminal(ctx context.Context, p execx.Request, cols, rows 
 		err = cmd.Start()
 	}
 	if err != nil {
-		master.Close()
+		_ = master.Close()
 		run.cleanup()
 		return nil, fmt.Errorf("could not start the terminal: %w", err)
 	}

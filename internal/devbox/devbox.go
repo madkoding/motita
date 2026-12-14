@@ -67,6 +67,7 @@ var (
 	lookPath = exec.LookPath
 	// runCmd runs the runtime with args and returns what it printed (both streams).
 	runCmd = func(ctx context.Context, bin string, args ...string) ([]byte, error) {
+		// #nosec G204 -- bin is the container runtime found by lookPath (docker or podman); args are built here.
 		return exec.CommandContext(ctx, bin, args...).CombinedOutput()
 	}
 	getURL = func(ctx context.Context, url string) (*http.Response, error) {
@@ -420,7 +421,7 @@ func (m *Manager) Shot(ctx context.Context, name, path, out string, width, heigh
 	if width < 200 || width > 3000 || height < 200 || height > 3000 {
 		return fmt.Errorf("a %dx%d window is out of range (200 to 3000)", width, height)
 	}
-	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil { // #nosec G301 -- a folder of the project the person opened.
 		return err
 	}
 	if b.internal {

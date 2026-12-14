@@ -31,6 +31,7 @@ package gateway
 
 import (
 	"crypto"
+	// #nosec G505 -- RFC 6455 requires SHA-1 for the WebSocket handshake; it protects nothing here.
 	_ "crypto/sha1" // registers crypto.SHA1 for the RFC 6455 handshake
 	"encoding/base64"
 	"encoding/binary"
@@ -107,11 +108,11 @@ func wsHandshake(w http.ResponseWriter, r *http.Request) (net.Conn, *http.Respon
 		"Connection: Upgrade\r\n" +
 		"Sec-WebSocket-Accept: " + wsAcceptKey(r.Header.Get("Sec-WebSocket-Key")) + "\r\n\r\n"
 	if _, err := bw.WriteString(acceptStr); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, fmt.Errorf("could not write the handshake response: %w", err)
 	}
 	if err := bw.Flush(); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, fmt.Errorf("could not flush the handshake response: %w", err)
 	}
 	rc := http.NewResponseController(w)

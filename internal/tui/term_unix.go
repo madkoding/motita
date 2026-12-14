@@ -28,7 +28,7 @@ var (
 	// runSttyMode is a seam, like runStty: the failure branches (no stty, a terminal that
 	// refuses the mode, a restore that fails) cannot be provoked from a test any other way.
 	runSttyMode = func(f *os.File, args ...string) error {
-		cmd := exec.Command("stty", args...)
+		cmd := exec.Command("stty", args...) // #nosec G204 -- the program is stty.
 		cmd.Stdin = f
 		var out bytes.Buffer
 		cmd.Stdout = &out
@@ -68,7 +68,7 @@ func enterRaw() *terminalMode {
 	}
 	mode, err := statTTY(tty)
 	if err != nil || mode&os.ModeCharDevice == 0 {
-		tty.Close()
+		_ = tty.Close()
 		return m
 	}
 	// A failed read leaves saved empty, and restore then falls back to "sane".
@@ -76,7 +76,7 @@ func enterRaw() *terminalMode {
 	if err := runSttyMode(tty, "cbreak", "-echo"); err != nil {
 		// A terminal that refuses the mode leaves us with the behaviour we had: whole lines,
 		// no live completion, and a working interface. Degrading is right; failing is not.
-		tty.Close()
+		_ = tty.Close()
 		return m
 	}
 	m.tty = tty
@@ -97,5 +97,5 @@ func (m *terminalMode) restore() {
 	if m.saved == "" || runSttyMode(m.tty, m.saved) != nil {
 		_ = runSttyMode(m.tty, "sane")
 	}
-	m.tty.Close()
+	_ = m.tty.Close()
 }

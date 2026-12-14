@@ -56,7 +56,7 @@ func systemProbe() probe {
 		run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
 			ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 			defer cancel()
-			return exec.CommandContext(ctx, name, args...).Output()
+			return exec.CommandContext(ctx, name, args...).Output() // #nosec G204 -- name is one of the fixed GPU tools (nvidia-smi and the like).
 		},
 		readFile: os.ReadFile,
 		glob:     filepath.Glob,

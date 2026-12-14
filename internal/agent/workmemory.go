@@ -228,7 +228,7 @@ func fileSum(dir, path string) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the work memory file of this session, a path motita builds itself.
 	if err != nil {
 		return ""
 	}
