@@ -98,11 +98,14 @@ func unsafeSecurityOpt(o string) bool {
 		o == "no-new-privileges=false"
 }
 
+// outsideProject ends every fault about a path that is not inside the project.
+const outsideProject = ", outside the project"
+
 // buildFault is what a build reads from outside the project: its context, or an additional one.
 func buildFault(b composeBuild, dir string) string {
 	for _, c := range append([]string{b.Context}, mapValues(b.AdditionalContexts)...) {
 		if filepath.IsAbs(c) && !realInside(dir, c) {
-			return "builds from " + c + ", outside the project"
+			return "builds from " + c + outsideProject
 		}
 	}
 	return ""
@@ -145,7 +148,7 @@ func serviceFault(s composeService, dir string) string {
 	}
 	for _, v := range s.Volumes {
 		if v.Type == "bind" && !realInside(dir, v.Source) {
-			return "mounts " + v.Source + ", outside the project"
+			return "mounts " + v.Source + outsideProject
 		}
 	}
 	return buildFault(s.Build, dir)
@@ -165,7 +168,7 @@ func volumeFault(v composeVolume, dir string) string {
 	case v.DriverOpts["type"] == "tmpfs":
 		return ""
 	case !filepath.IsAbs(device) || !realInside(dir, device):
-		return "mounts " + device + ", outside the project"
+		return "mounts " + device + outsideProject
 	default:
 		return ""
 	}
@@ -191,10 +194,16 @@ func checkCompose(cfg composeConfig, dir, service string) error {
 			return fmt.Errorf("volume %q %s", name, bad)
 		}
 	}
+	return fileRefFault(cfg, dir)
+}
+
+// fileRefFault returns why a config or secret of the compose file reads a file outside the
+// project, or nil.
+func fileRefFault(cfg composeConfig, dir string) error {
 	for _, group := range []map[string]composeRef{cfg.Configs, cfg.Secrets} {
 		for name, f := range group {
 			if f.File != "" && !inside(dir, f.File) {
-				return fmt.Errorf("%q reads %s, outside the project", name, f.File)
+				return fmt.Errorf("%q reads %s"+outsideProject, name, f.File)
 			}
 		}
 	}
