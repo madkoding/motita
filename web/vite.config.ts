@@ -41,13 +41,23 @@ export default defineConfig({
       strategies: "injectManifest",
       srcDir: "src",
       filename: "sw.ts",
-      // The emoji set is 1285 WebP files, and the generated precache manifest listed every
-      // one of them: install would have pulled several MB (and the whole set into the
-      // cache) before the page was usable. They are cached on first use instead — the
-      // service worker's fetch handler stores what it serves — so an answer that shows one
-      // gets it from the cache afterwards, and an install pays nothing for the set.
+      // Only the shell is precached: the main bundle and its style, the Spanish dictionary, the
+      // text faces, the icons and the background. Everything else (mermaid and its layouts,
+      // KaTeX, three, cytoscape, xterm, the voice workers, the Nerd icon face, the 1285 emoji)
+      // is cached on first use by the worker's fetch handler, which stores what it serves.
+      // Measured 2026-12-13: listing every script and font made the install pull 128 files and
+      // 9 MB before the worker was active, on every new version, on a phone too.
       injectManifest: {
-        globPatterns: ["**/*.{js,css,html,svg,webp,woff2,webmanifest}"],
+        globPatterns: [
+          "assets/index-*.{js,css}",
+          // The chunks the page preloads with the bundle (shared with the lazy dialogs).
+          // TestTheServiceWorkerPrecachesWhatThePageLoads fails when one is missing here.
+          "assets/{rolldown-runtime,preload-helper,jsxRuntime,defineProperty,errors}-*.js",
+          "assets/i18n.es-*.js",
+          "Sansation-*.woff2",
+          "JetBrainsMonoNerdFont-{Regular,Bold}.woff2",
+          "chat-bg.webp",
+        ],
         // `index.html` is excluded, and it is the difference between a deploy that lands and one
         // that does not. The document names the bundle by hash, so a precached copy keeps naming
         // the PREVIOUS bundle: the reader reloads after a fix and runs the old build. Worse, it

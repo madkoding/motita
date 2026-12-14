@@ -1,0 +1,238 @@
+// The app's hub (appHub.ts): a component reads the store through it and draws again only when a
+// value it read changed; the store's functions reach it as stand-ins that call the latest one.
+// Run with: node --test web/src/__tests__/cov-apphub.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { installDom, source } from "./cov-stream-helpers.mjs";
+
+installDom();
+
+const { useHub, useHubStore, makeHub, stale } = await source("appHub.ts");
+const { h, render, createContext } = await import("preact");
+const { act } = await import("preact/test-utils");
+
+const Ctx = createContext(null);
+
+// mount draws a host that owns the store (as MachineApp does) and readers under it.
+async function mount(first, readers) {
+  const ctl = { store: first, draws: {} };
+  const { useState } = await import("preact/hooks");
+  function App() {
+    const [store, setStore] = useState(first);
+    ctl.setStore = setStore;
+    const hub = useHub(store);
+    ctl.hub = hub;
+    return h(
+      Ctx.Provider,
+      { value: hub },
+      readers.map((R) => h(R, { key: R.name })),
+    );
+  }
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  await act(() => render(h(App, {}), root));
+  ctl.root = root;
+  ctl.set = async (next) => {
+    ctl.store = next;
+    await act(() => ctl.setStore(next));
+  };
+  ctl.done = async () => {
+    await act(() => render(null, root));
+    root.remove();
+  };
+  return ctl;
+}
+
+// reader is a memoised component that counts its draws and runs `read` on the store.
+async function reader(name, read, draws) {
+  const { memo } = await import("preact/compat");
+  const C = memo(function C() {
+    const s = useHubStore(Ctx);
+    draws[name] = (draws[name] ?? 0) + 1;
+    read(s);
+    return null;
+  });
+  Object.defineProperty(C, "name", { value: name });
+  return C;
+}
+
+const base = () => ({
+  api: async () => "api",
+  isMerged: false,
+  sessions: [1],
+  lists: { sessions: [1], open: () => "open-1" },
+  rs: { running: false, ref: { current: 1 } },
+  openSettings: () => "settings-1",
+});
+
+test("a reader draws again only when a value it read changed", async () => {
+  const draws = {};
+  const seen = {};
+  const Lists = await reader(
+    "Lists",
+    (s) => {
+      seen.sessions = s.lists.sessions;
+      seen.again = s.lists.sessions;
+    },
+    draws,
+  );
+  const Run = await reader(
+    "Run",
+    (s) => {
+      seen.running = s.rs.running;
+      seen.merged = s.isMerged;
+      seen.top = s.sessions;
+    },
+    draws,
+  );
+  const s0 = base();
+  const ctl = await mount(s0, [Lists, Run]);
+  assert.deepEqual(draws, { Lists: 1, Run: 1 });
+
+  // A new store object whose values are the same ones: nobody draws.
+  await ctl.set({ ...s0, lists: { ...s0.lists }, rs: { ...s0.rs } });
+  assert.deepEqual(draws, { Lists: 1, Run: 1 });
+
+  // The run starts: only the reader of rs.running draws, and sees it.
+  await ctl.set({ ...ctl.store, rs: { ...ctl.store.rs, running: true } });
+  assert.deepEqual(draws, { Lists: 1, Run: 2 });
+  assert.equal(seen.running, true);
+
+  // The list changes: only its reader draws.
+  const sessions = [1, 2];
+  await ctl.set({ ...ctl.store, lists: { ...ctl.store.lists, sessions } });
+  assert.deepEqual(draws, { Lists: 2, Run: 2 });
+  assert.equal(seen.sessions, sessions);
+
+  // A top-level value (a flag, an array) is read as it is.
+  await ctl.set({ ...ctl.store, isMerged: true });
+  assert.equal(seen.merged, true);
+  const top = [3];
+  await ctl.set({ ...ctl.store, sessions: top });
+  assert.equal(seen.top, top);
+  assert.deepEqual(draws, { Lists: 2, Run: 4 });
+  await ctl.done();
+});
+
+test("the store's functions are stand-ins that keep their identity and call the latest one", async () => {
+  const draws = {};
+  const got = [];
+  const Fns = await reader(
+    "Fns",
+    (s) =>
+      got.push({ open: s.lists.open, settings: s.openSettings, api: s.api }),
+    draws,
+  );
+  const s0 = base();
+  const ctl = await mount(s0, [Fns]);
+  const first = got[0];
+  assert.equal(first.api, s0.api, "api is handed out as it is");
+  assert.notEqual(first.open, s0.lists.open);
+  assert.equal(first.open(), "open-1");
+  assert.equal(first.settings(), "settings-1");
+
+  // New functions, nothing else: the reader does not draw, and its stand-ins call the new ones.
+  await ctl.set({
+    ...s0,
+    lists: { ...s0.lists, open: () => "open-2" },
+    openSettings: () => "settings-2",
+  });
+  assert.equal(draws.Fns, 1);
+  assert.equal(first.open(), "open-2");
+  assert.equal(first.settings(), "settings-2");
+
+  await ctl.done();
+});
+
+test("a part keeps its view while it is the same object; symbols are read through", async () => {
+  const draws = {};
+  const views = [];
+  const Parts = await reader(
+    "Parts",
+    (s) => {
+      views.push({ store: s, rs: s.rs, ref: s.rs.ref });
+      void s[Symbol.toStringTag];
+      void s.rs[Symbol.toStringTag];
+      // The ref is read and changes nothing when it is mutated.
+      void s.rs.running;
+    },
+    draws,
+  );
+  const s0 = base();
+  const ctl = await mount(s0, [Parts]);
+  // The host draws again with the same store: no new store, the reader is not asked to draw.
+  await ctl.set(s0);
+  assert.equal(draws.Parts, 1);
+  // A different part with a new value: the reader draws, with a new view of the part.
+  await ctl.set({ ...s0, rs: { ...s0.rs, running: true } });
+  assert.equal(draws.Parts, 2);
+  assert.notEqual(views[0].rs, views[1].rs);
+  assert.notEqual(views[0].store, views[1].store);
+  assert.equal(views[0].ref, views[1].ref);
+  await ctl.done();
+});
+
+test("a component that draws by itself with the store unchanged keeps the same views", async () => {
+  const { useState } = await import("preact/hooks");
+  const views = [];
+  let bump;
+  function Self() {
+    const s = useHubStore(Ctx);
+    const [, set] = useState(0);
+    bump = () => set((n) => n + 1);
+    views.push({ store: s, rs: s.rs });
+    void s.rs.running;
+    return null;
+  }
+  const ctl = await mount(base(), [Self]);
+  await act(() => bump());
+  assert.equal(views.length, 2);
+  assert.equal(views[0].store, views[1].store);
+  assert.equal(views[0].rs, views[1].rs);
+  await ctl.done();
+});
+
+test("a plain store in the context is handed out as it is", async () => {
+  const plain = { x: 1 };
+  let got;
+  function Plain() {
+    got = useHubStore(Ctx);
+    return null;
+  }
+  const root = document.createElement("div");
+  await act(() =>
+    render(h(Ctx.Provider, { value: plain }, h(Plain, {})), root),
+  );
+  assert.equal(got, plain);
+  await act(() => render(null, root));
+});
+
+test("a reader that is gone is no longer told", async () => {
+  const draws = {};
+  const Gone = await reader("Gone", (s) => void s.rs.running, draws);
+  const s0 = base();
+  const ctl = await mount(s0, [Gone]);
+  assert.equal(ctl.hub.readers.size, 1);
+  await ctl.done();
+  assert.equal(ctl.hub.readers.size, 0);
+});
+
+test("stale compares each value read, top-level or in a part", () => {
+  const store = { a: 1, p: { b: 2 } };
+  assert.equal(
+    stale(
+      store,
+      new Map([
+        ["a", 1],
+        ["p.b", 2],
+      ]),
+    ),
+    false,
+  );
+  assert.equal(stale(store, new Map([["a", 2]])), true);
+  assert.equal(stale(store, new Map([["p.b", 3]])), true);
+  const hub = makeHub(store);
+  assert.equal(hub.isHub, true);
+  assert.equal(hub.current, store);
+  assert.equal(hub.readers.size, 0);
+});

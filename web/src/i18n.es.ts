@@ -71,6 +71,9 @@ const first: Record<string, string> = {
   "Model not served": "Modelo sin servir",
   "1 message waiting in the queue": "1 mensaje esperando en la cola",
   "1 change": "1 cambio",
+  "1 skipped": "1 omitida",
+  "{n} skipped": "{n} omitidas",
+  "checks with nothing to check": "verificaciones sin nada que revisar",
   "1 command": "1 comando",
   "1 file changed": "1 archivo cambiado",
   "1 thought": "1 pensamiento",
@@ -338,6 +341,7 @@ const first: Record<string, string> = {
   "Skill library": "Biblioteca de skills",
   "Starting upgrade…": "Iniciando la actualización…",
   Task: "Tarea",
+  "{mode} · default": "{mode} · por defecto",
   "Task mode: make changes and prove them with your check":
     "Modo tarea: hace cambios y los prueba con tu verificación",
   "Task started": "Tarea iniciada",

@@ -2,18 +2,21 @@
 // module hook of tsx-hooks.mjs, through which node imports the TSX sources themselves (each
 // compiled on its own, `stub` replacing what they import with a stand-in).
 import { JSDOM } from "jsdom";
+import { pathToFileURL } from "node:url";
+import { srcPath } from "./tsx-hooks.mjs";
 
 export { stub, stubModule, load, unreachable } from "./tsx-hooks.mjs";
 export { text, flush, jsonResponse } from "./dom-helpers.mjs";
 
 // APP_STORE_STUB stands in for ./appStore: the real context, and a useAppStore the test supplies
 // (as globalThis.covShellUseAppStore), instead of every hook of the app.
+// The stand-in reads the store through the real hub (appHub.ts), as the app's components do.
 export const APP_STORE_STUB = `
 import { createContext } from "preact";
-import { useContext } from "preact/hooks";
+import { useHubStore } from "${pathToFileURL(srcPath("appHub.ts")).href}";
 export const AppCtx = createContext(null);
 export function useApp() {
-  return useContext(AppCtx);
+  return useHubStore(AppCtx);
 }
 export function useAppStore(api) {
   return globalThis.covShellUseAppStore(api);

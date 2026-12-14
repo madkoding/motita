@@ -123,6 +123,12 @@ test("the check runs only once signed in, and offers a version not dismissed bef
   assert.equal(m.toasts[0].type, "success");
   assert.equal(m.toasts[0].update, true);
   assert.equal(m.ref.u.updateInfo.latest_version, "2.0.0");
+  // Shown once per version: a reload or the next poll does not bring it back over the header.
+  assert.equal(localStorage.getItem(DISMISS_KEY), "2.0.0");
+  const reload = mount(f.api);
+  await settle();
+  assert.equal(reload.toasts.length, 0, "shown once per version");
+  await reload.unmount();
 
   // Dismissing remembers the version and takes the toast down.
   m.ref.u.dismissUpgradeToast();

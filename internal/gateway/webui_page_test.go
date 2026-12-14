@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/madkoding/motita/internal/webui"
@@ -344,5 +345,65 @@ func TestTheCookieIsSecureOnlyOverTLS(t *testing.T) {
 	(&Server{}).handleWebUILogout(w, proxied)
 	if cs := w.Result().Cookies(); len(cs) != 1 || !cs[0].Secure || cs[0].MaxAge >= 0 {
 		t.Errorf("the logout cookie must expire the session with the same attributes: %+v", cs)
+	}
+}
+
+// rawGet asks for a page file without the client's own gzip handling, so the encoding is visible.
+func rawGet(t *testing.T, url string, header map[string]string) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, url, nil)
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	resp, err := (&http.Transport{DisableCompression: true}).RoundTrip(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+// Vite's hashed bundles are kept for good and sent gzipped; the other files are kept but checked,
+// and a matching ETag answers 304; the document is never kept and carries no ETag.
+func TestPageFilesAreCachedByKindAndCompressed(t *testing.T) {
+	srv := newTestServer(t, &fakeService{}, func(o *Options) { o.WebUI = true })
+	var bundle, fixed string
+	for _, name := range webui.Names() {
+		switch {
+		case bundle == "" && strings.HasPrefix(name, "/assets/") && strings.HasSuffix(name, ".js"):
+			bundle = name
+		case fixed == "" && name == "/icon.svg":
+			fixed = name
+		}
+	}
+	if bundle == "" || fixed == "" {
+		t.Skip("the web build is not embedded")
+	}
+
+	resp := rawGet(t, srv.BaseURL()+bundle, map[string]string{"Accept-Encoding": "gzip"})
+	if got := resp.Header.Get("Cache-Control"); got != webui.CacheForever {
+		t.Fatalf("%s Cache-Control = %q, want %q", bundle, got, webui.CacheForever)
+	}
+	if resp.Header.Get("Content-Encoding") != "gzip" || resp.Header.Get("Vary") != "Accept-Encoding" {
+		t.Fatalf("%s was not sent gzipped: %v", bundle, resp.Header)
+	}
+	plain := rawGet(t, srv.BaseURL()+bundle, nil)
+	if plain.Header.Get("Content-Encoding") != "" {
+		t.Fatal("a client that did not ask for gzip got it")
+	}
+
+	first := rawGet(t, srv.BaseURL()+fixed, nil)
+	tag := first.Header.Get("ETag")
+	if first.Header.Get("Cache-Control") != webui.CacheRevalidate || tag == "" {
+		t.Fatalf("%s: want %q with an ETag, got %v", fixed, webui.CacheRevalidate, first.Header)
+	}
+	again := rawGet(t, srv.BaseURL()+fixed, map[string]string{"If-None-Match": tag})
+	if again.StatusCode != http.StatusNotModified {
+		t.Fatalf("a matching ETag answered %d, want 304", again.StatusCode)
+	}
+
+	page := rawGet(t, srv.BaseURL()+"/", map[string]string{"If-None-Match": tag})
+	if page.StatusCode != http.StatusOK || page.Header.Get("ETag") != "" {
+		t.Fatalf("the document must be sent whole with no ETag: %d %v", page.StatusCode, page.Header)
 	}
 }

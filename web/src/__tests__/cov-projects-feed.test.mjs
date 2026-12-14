@@ -9,7 +9,8 @@ import { installDom, load, settle } from "./cov-settings-helpers.mjs";
 
 installDom("http://localhost/");
 
-const { useChangeFeed } = await load("useProjectFeed.ts");
+const { useChangeFeed, FEED_FRESH_MS } = await load("useProjectFeed.ts");
+const { sessionFeed, whenVisible } = await load("poll.ts");
 const { h, render } = await import("preact");
 
 // feedResponse is a stream whose frames the test pushes one by one.
@@ -64,13 +65,17 @@ test("an event re-reads the projects, a comment does not", async () => {
   );
   await later();
   assert.deepEqual(asked[0], ["/v1/events", true]);
-  assert.equal(reads, 1, "connecting reads once");
+  assert.equal(
+    reads,
+    0,
+    "a first connect right after start-up has nothing new to read",
+  );
   feed.push(": keepalive\n\n");
   await later();
-  assert.equal(reads, 1);
+  assert.equal(reads, 0);
   feed.push('id: 0\nevent: projects\ndata: {"changed":true}\n\n');
   await later();
-  assert.equal(reads, 2);
+  assert.equal(reads, 1);
   await off();
 });
 
@@ -132,7 +137,7 @@ test("a dropped feed is listened to again, a refused one too, and none while sig
   await signedOut();
 });
 
-test("the sessions are read on their own event only, and both on connecting", async () => {
+test("the sessions are read on their own event only", async () => {
   const feed = feedResponse();
   let projects = 0;
   let sessions = 0;
@@ -147,14 +152,27 @@ test("the sessions are read on their own event only, and both on connecting", as
     },
   );
   await later();
-  assert.deepEqual([projects, sessions], [1, 1], "connecting reads both");
+  assert.deepEqual(
+    [projects, sessions],
+    [0, 0],
+    "a fresh first connect reads nothing",
+  );
   feed.push('id: 0\nevent: sessions\ndata: {"changed":true}\n\n');
   await later();
-  assert.deepEqual([projects, sessions], [1, 2]);
+  assert.deepEqual([projects, sessions], [0, 1]);
   feed.push('id: 0\nevent: projects\ndata: {"changed":true}\n\n');
   await later();
-  assert.deepEqual([projects, sessions], [2, 2]);
+  assert.deepEqual([projects, sessions], [1, 1]);
+  assert.equal(
+    sessionFeed.live,
+    true,
+    "the combined stream stands in for the session poll",
+  );
+  feed.end();
+  await later();
+  assert.equal(sessionFeed.live, false, "a dropped stream hands the poll back");
   await off();
+  assert.equal(sessionFeed.live, false);
 });
 
 test("a gateway without the combined stream is followed on the projects' own", async (t) => {
@@ -172,4 +190,53 @@ test("a gateway without the combined stream is followed on the projects' own", a
   await settle();
   assert.deepEqual(asked, ["/v1/events", "/v1/projects/events"]);
   await off();
+});
+
+// Audit W10: start-up already read both lists, so only a slow first connect or a reconnect, which
+// may have missed a change, reads them again.
+test("a slow first connect and every reconnect read both lists", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const feeds = [feedResponse(), feedResponse()];
+  let n = 0;
+  let reads = 0;
+  const off = mount(
+    async () => {
+      if (n === 0) {
+        t.mock.timers.tick(FEED_FRESH_MS);
+      }
+      return feeds[n++].res;
+    },
+    async () => {
+      reads++;
+    },
+    true,
+    async () => {
+      reads++;
+    },
+  );
+  await settle();
+  assert.equal(reads, 2, "a first connect 2 s late reads both");
+  feeds[0].end();
+  await settle();
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.equal(n, 2);
+  assert.equal(reads, 4, "a reconnect reads both");
+  await off();
+});
+
+// Audit W11: the settings polls skip their tick while the tab is hidden.
+test("whenVisible runs a tick only while the tab is on screen", () => {
+  let state = "hidden";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => state,
+  });
+  let runs = 0;
+  const tick = whenVisible(() => runs++);
+  tick();
+  assert.equal(runs, 0);
+  state = "visible";
+  tick();
+  assert.equal(runs, 1);
 });

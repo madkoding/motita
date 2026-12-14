@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/session"
@@ -54,6 +56,9 @@ type subscriber struct {
 	ch   chan loggedEvent
 	lost chan struct{}
 	once sync.Once
+	// answer is the live answer this subscriber was last SENT (see flashAnswer): the next
+	// snapshot goes to it as what was added since, not whole again.
+	answer string
 }
 
 // cutOff closes the lost channel exactly once, so several paths calling it is safe.
@@ -186,6 +191,34 @@ func (r *run) flash(event string, payload any) {
 		if len(s.ch) < cap(s.ch)/2 {
 			s.ch <- e
 		}
+	}
+}
+
+// flashAnswer sends a snapshot of the answer being written, as what each subscriber does not
+// have yet.
+//
+// Measured (2026-12-13): the snapshot went whole every 100 ms, so a 20 KB answer moved about
+// 10 MB of events, quadratic in its length. Each subscriber now gets only the text added since
+// the snapshot IT last received, with the offset it applies at; a subscriber that missed one
+// (no room in its queue) simply gets a longer piece next time, and a new one, or an answer that
+// started again, gets the whole text.
+func (r *run) flashAnswer(text string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for s := range r.subs {
+		if len(s.ch) >= cap(s.ch)/2 {
+			continue
+		}
+		ev := answerEvent{Text: text}
+		if s.answer != "" && len(text) > len(s.answer) && strings.HasPrefix(text, s.answer) {
+			// The offset is in UTF-16 units: the length the page's strings have.
+			at := len(utf16.Encode([]rune(s.answer)))
+			ev = answerEvent{Text: text[len(s.answer):], At: &at}
+		}
+		// A struct of a string and an int: encoding it cannot fail.
+		data, _ := json.Marshal(ev)
+		s.ch <- loggedEvent{Event: EventAnswer, Data: data}
+		s.answer = text
 	}
 }
 

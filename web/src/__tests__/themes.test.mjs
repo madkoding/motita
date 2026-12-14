@@ -319,3 +319,14 @@ test("the names the picker shows are translated", () => {
     assert.ok(es.includes(`  ${key}: "`) || es.includes(`  "${key}": "`), key);
   }
 });
+
+// Audit U10: the folded usage panel's summary row was near-white text, a ghost line on a light
+// sidebar. Its text colours follow the theme's tokens now.
+test("the provider usage panel takes its text colours from the theme", () => {
+  const start = index.indexOf(".provider-usage-toggle {");
+  const end = index.indexOf("}", index.indexOf(".provider-summary-window {"));
+  const block = index.slice(start, end);
+  assert.ok(start > 0 && end > start);
+  assert.doesNotMatch(block, /color: #[0-9a-f]{6};/i);
+  assert.match(block, /\.provider-summary \{[^}]*color: var\(--t1\);/);
+});

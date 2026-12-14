@@ -426,11 +426,11 @@ test("the app draws the dialog, outside the sidebar's frosted glass", () => {
   // containing block), which squeezed the old dialog into the sidebar's width.
   assert.doesNotMatch(src("Sidebar.tsx"), /<SettingsModal/);
   const app = src("App.tsx");
-  const host = app.indexOf("<SettingsHost />");
+  const host = app.indexOf("<SettingsHostM />");
   assert.ok(host > 0, "App renders the settings");
   const lookBehind = 200;
   assert.ok(
-    host < app.indexOf("<ProjectModals />", host - lookBehind),
+    host < app.indexOf("<ProjectModalsM />", host - lookBehind),
     "it comes before the git connect dialog, which stacks on top of it",
   );
 });

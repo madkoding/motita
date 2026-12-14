@@ -685,7 +685,9 @@ body {
   border-left: 2px solid rgb(var(--accent-rgb) / 0.35);
   border-radius: 8px;
   font-family: var(--font-mono);
-  font-size: 0.68em;
+  /* 0.68em x 0.8em made the steps ~9 px, below what reads on a phone (audit U5, 2026-12-13): the
+     steps are how the agent's work is shown, so they get a readable size of their own. */
+  font-size: 0.78em;
   color: var(--k-a4a4b4, #a4a4b4);
 }
 .trail-step {
@@ -693,7 +695,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   animation: motion-fade-in var(--motion-base) var(--ease-out);
-  font-size: 0.8em;
+  font-size: 1em;
 }
 .trail-step::before {
   content: "✓ ";
@@ -3592,7 +3594,7 @@ html[data-density="compact"] .rpt-sec ul {
     font-size: 0.74em;
   }
   .trail-step {
-    font-size: 0.74em;
+    font-size: 0.94em;
   }
   .turn {
     gap: 6px;
@@ -3728,11 +3730,13 @@ button:where(:not(.auto-approve-pill, .term-tab, .rounded-full)) {
 /* `:is(main, div)` keeps the old `main.chat-bg.chat-bg` weight now that the conversation is a
  * div (a `main` cannot take role="log"); the waiting state is still a `main`. */
 :is(main, div).chat-bg.chat-bg {
-  padding-right: 28px;
+  /* The tab's width plus room for its shadow, so it never touches a card or the copy button
+   * (audit U4). */
+  padding-right: 36px;
 }
 @media (pointer: coarse) {
   :is(main, div).chat-bg.chat-bg {
-    padding-right: 32px;
+    padding-right: 40px;
   }
 }
 .msg.user,
@@ -4735,10 +4739,10 @@ html[data-density="compact"] .settings-warn {
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #7a7a8c;
+  color: var(--t4);
 }
 .provider-usage-toggle:hover {
-  color: #e8e8ea;
+  color: var(--t1);
 }
 .provider-usage-fill.warn {
   background: var(--color-warn, #d9a441);
@@ -4752,7 +4756,7 @@ html[data-density="compact"] .settings-warn {
   display: block;
   font-size: 0.75rem;
   font-weight: 500;
-  color: #e8e8ea;
+  color: var(--t1);
 }
 .provider-quotas {
   display: flex;
@@ -4769,7 +4773,7 @@ html[data-density="compact"] .settings-warn {
 .provider-quota-label {
   flex: none;
   width: 3.25rem;
-  color: #9a9aaa;
+  color: var(--t3);
 }
 .provider-quota-line .provider-usage-bar {
   flex: 1;
@@ -4779,20 +4783,20 @@ html[data-density="compact"] .settings-warn {
   flex: none;
   min-width: 2.25rem;
   text-align: right;
-  color: #e8e8ea;
+  color: var(--t1);
 }
 .provider-quota-reset {
   display: block;
   padding-left: 3.75rem;
   font-size: 0.625rem;
-  color: #7a7a8c;
+  color: var(--t4);
 }
 .provider-quota-status {
   flex: 1;
-  color: #8fc79a;
+  color: var(--c-green);
 }
 .provider-usage-pct.ok {
-  color: #8fc79a;
+  color: var(--c-green);
 }
 .provider-quota-status.warning,
 .provider-summary-value .warn,
@@ -4802,24 +4806,24 @@ html[data-density="compact"] .settings-warn {
 .provider-quota-none {
   margin-top: 0.125rem;
   font-size: 0.625rem;
-  color: #7a7a8c;
+  color: var(--t4);
 }
 .provider-summary {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   font-size: 0.75rem;
-  color: #e8e8ea;
+  color: var(--t1);
 }
 .provider-summary-value {
   display: flex;
   align-items: baseline;
   gap: 0.375rem;
-  color: #e8e8ea;
+  color: var(--t1);
 }
 .provider-summary-window {
   font-size: 0.625rem;
-  color: #7a7a8c;
+  color: var(--t4);
 }
 .provider-usage-arc.warn {
   stroke: var(--color-warn, #d9a441);
@@ -5448,4 +5452,39 @@ html .project-bar button.project-new-session {
 }
 .pr-thread-row {
   text-decoration: none;
+}
+
+/* ─── Painting long conversations (audit W8, W9 — 2026-12-13) ──────────
+ * Each bubble and trail blurred what was behind it, which makes every one a compositing layer:
+ * scrolling a long conversation on a phone repainted dozens of blurred layers per frame, for a
+ * blur that barely shows behind a background already 75-90 % opaque. On touch screens the blur
+ * gives way to a slightly more opaque fill; the user's bubble keeps its tint over that fill.
+ *
+ * And a turn two or more turns above the newest one is laid out and painted only when it nears
+ * the screen (content-visibility): its text stays in the page, selectable and searchable, and
+ * the size it last had keeps the scroll from jumping. The newest two never skip, so the turn being
+ * written and the one the reader just read are always fully drawn. */
+@media (pointer: coarse) {
+  .msg,
+  .msg.user,
+  .msg.activity,
+  .activity-trail {
+    backdrop-filter: none;
+  }
+  .msg {
+    background: rgb(var(--bg-rgb) / 0.9);
+  }
+  .msg.user {
+    background:
+      linear-gradient(rgb(var(--accent-rgb) / 0.1), rgb(var(--accent-rgb) / 0.1)),
+      rgb(var(--bg-rgb) / 0.9);
+  }
+  .msg.activity,
+  .activity-trail {
+    background: rgb(var(--bg-rgb) / 0.88);
+  }
+}
+.turn:has(~ .turn ~ .turn) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }

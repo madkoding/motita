@@ -34,17 +34,30 @@ export function ActionCount({
   );
 }
 
-// ActionTrail shows the commands and actions of a turn as a counter. The detail is
-// collapsed by default and opens or closes when the counter is clicked.
+// useFold is whether a turn's actions are shown: open while the turn is live and folded once it
+// is over, until the reader clicks the counter, whose choice then holds.
+//
+// Seen 2026-12-13: folded during the run too, the agent's work showed as "deciding the next
+// step…" alone, with the actions behind a small counter nobody thinks to press while waiting.
+export function useFold(live: boolean): [boolean, () => void] {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? live;
+  const toggle = useCallback(() => setChosen(!open), [open]);
+  return [open, toggle];
+}
+
+// ActionTrail shows the commands and actions of a turn as a counter. The detail is open while
+// the turn is live and collapsed after it, and opens or closes when the counter is clicked.
 export function ActionTrail({
   count,
+  live = false,
   children,
 }: {
   count: number;
+  live?: boolean;
   children: ComponentChildren;
 }) {
-  const [open, setOpen] = useState(false);
-  const toggle = useCallback(() => setOpen((o) => !o), []);
+  const [open, toggle] = useFold(live);
   return (
     <div class="action-trail">
       <ActionCount count={count} open={open} onToggle={toggle} />

@@ -110,7 +110,8 @@ func TestSessionWithoutAWorktreeReportsNone(t *testing.T) {
 
 // TestSessionReportsWhenItWasLastUsed: every session carries the time it was
 // last spoken to, and it has to move forward when it is used - a timestamp that
-// never changes is a timestamp that means nothing.
+// never changes is a timestamp that means nothing. Only a change counts as use
+// (audit U8): opening or polling a session must not reorder the sidebar.
 func TestSessionReportsWhenItWasLastUsed(t *testing.T) {
 	srv := newTestServer(t, &fakeService{})
 	withProjects(t, srv, t.TempDir())
@@ -122,11 +123,15 @@ func TestSessionReportsWhenItWasLastUsed(t *testing.T) {
 	}
 	before := ss.LastUsed
 
-	// Touching the session is what withConversation does for every scoped
-	// request, which is the call the sidebar makes on every switch.
+	// A read is what the sidebar makes on every switch: it is not use.
 	time.Sleep(10 * time.Millisecond)
 	get(t, srv, sessionPath(srv, ss.ID, "/config"), testToken)
+	if got := sessionByID(t, srv, ss.ID).LastUsed; !got.Equal(before) {
+		t.Errorf("after a read last_used = %v, want it still %v", got, before)
+	}
 
+	// A change is.
+	patchReq(t, srv, sessionPath(srv, ss.ID, "/config"), `{"reasoning":"high"}`, testToken)
 	after := sessionByID(t, srv, ss.ID).LastUsed
 	if !after.After(before) {
 		t.Errorf("last_used = %v, want later than %v", after, before)

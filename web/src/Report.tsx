@@ -333,18 +333,29 @@ function ReportHead({
 }) {
   const passed = checks.filter((c) => c.result === "pass").length;
   const failed = checks.filter((c) => c.result === "fail").length;
+  // A check that was skipped (nothing to look at, say) neither passed nor failed: counted in the
+  // total it read as a failure beside DONE ("1/2 checks passed"), so it is counted apart.
+  const skipped = checks.filter(
+    (c) => (c.result ?? "skipped") === "skipped",
+  ).length;
+  const decided = checks.length - skipped;
   return (
     <div class="rpt-head">
       <span class="rpt-badge">{t(STATUS_TEXT[status])}</span>
-      {checks.length > 0 && (
+      {decided > 0 && (
         <span
           class={`rpt-tally${choose(failed, " bad", "")}`}
           title={t("checks that passed")}
         >
           {tf("{passed}/{total} checks passed", {
             passed,
-            total: checks.length,
+            total: decided,
           })}
+        </span>
+      )}
+      {skipped > 0 && (
+        <span class="rpt-tally" title={t("checks with nothing to check")}>
+          {plural(skipped, "1 skipped", "{n} skipped")}
         </span>
       )}
       {changes > 0 && (

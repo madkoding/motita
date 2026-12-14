@@ -118,6 +118,10 @@ stub(
 );
 
 const { default: App } = await load("App.tsx");
+// The dialogs are lazy parts (lazyPart.ts): their code is loaded here once, so each mount draws
+// them at once, as a page does once it has preloaded them.
+const { preloadParts } = await load("lazyPart.ts");
+await preloadParts();
 const { h, render } = await import("preact");
 const { useState } = await import("preact/hooks");
 const { act } = await import("preact/test-utils");
@@ -1070,6 +1074,15 @@ test("an answer can be read aloud, or stopped while it is the one being read", a
   const { root } = ctl;
   const btns = () => [...root.querySelectorAll(".speak-msg-btn")];
   assert.equal(btns().length, 2, "not on a draft");
+  // The draft is busy, so a screen reader waits for the final answer; the others are not.
+  assert.equal(
+    root.querySelector('[data-msg-id="3"]').getAttribute("aria-busy"),
+    "true",
+  );
+  assert.equal(
+    root.querySelector('[data-msg-id="2"]').getAttribute("aria-busy"),
+    null,
+  );
   const [first] = btns();
   assert.equal(first.getAttribute("aria-label"), "Read aloud");
   assert.equal(first.getAttribute("aria-pressed"), "false");
@@ -1335,4 +1348,16 @@ test("main draws the app into #root", async () => {
   assert.equal(text(rootEl.querySelector("header h1")), "Motita");
   await act(() => render(null, rootEl));
   rootEl.remove();
+});
+
+test("the dialogs' code is fetched once the page has settled", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const ctl = await mountApp();
+    const { PRELOAD_MS } = await load("App.tsx");
+    mock.timers.tick(PRELOAD_MS);
+    await ctl.done();
+  } finally {
+    mock.timers.reset();
+  }
 });

@@ -55,10 +55,12 @@ function fakeRun() {
   return { st, send: (name, payload) => handleStreamEvent(ctx, name, payload) };
 }
 
-test("the answer grows as one draft and becomes the answer, the same message", () => {
+test("the answer grows as one draft and becomes the answer, the same message", async () => {
   const { st, send } = fakeRun();
   send("answer", { text: "The answer " });
   send("answer", { text: "The answer is here." });
+  // Drawn again at most every DRAFT_MIN_MS (see draftDelay).
+  await new Promise((r) => setTimeout(r, 80));
   assert.equal(st.messages.length, 2);
   const draft = st.messages[1];
   assert.equal(draft.draft, true);

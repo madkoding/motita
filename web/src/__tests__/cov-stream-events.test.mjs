@@ -6,7 +6,13 @@ import { installDom, source, renderHook } from "./cov-stream-helpers.mjs";
 
 installDom();
 const { useRunState, keyed } = await source("useRunState.ts");
-const { handleStreamEvent, withoutDraft } = await source("streamEvents.ts");
+const {
+  handleStreamEvent,
+  withoutDraft,
+  draftDelay,
+  DRAFT_MIN_MS,
+  DRAFT_MAX_MS,
+} = await source("streamEvents.ts");
 const watch = await source("sessionWatch.ts");
 
 // run mounts the run state and returns a way to send it events.
@@ -311,8 +317,10 @@ test("progress lines become the turn's steps, its commands and the terminal log"
   await hook.unmount();
 });
 
-test("the answer grows as a draft and the final one takes its place", async () => {
+test("the answer grows as a draft and the final one takes its place", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const { hook, rs, send, finished } = await run();
+  const later = (ms) => hook.act(() => t.mock.timers.tick(ms));
   await hook.act(() => {
     rs().setMessages([{ id: rs().nextId(), role: "user", text: "q" }]);
   });
@@ -329,6 +337,13 @@ test("the answer grows as a draft and the final one takes its place", async () =
     rs().liveTurnRef.current = 4;
   });
   await send("answer", { text: "Hello" });
+  assert.equal(
+    rs().messages[1].text,
+    "Hel",
+    "drawn at most every DRAFT_MIN_MS",
+  );
+  await later(DRAFT_MIN_MS);
+  assert.equal(rs().messages[1].text, "Hello");
   assert.equal(rs().messages.length, 2);
   assert.equal(rs().messages[1].id, draftId, "the same message keeps growing");
   assert.equal(rs().messages[1].turn, 4);
@@ -336,6 +351,7 @@ test("the answer grows as a draft and the final one takes its place", async () =
   assert.equal(rs().messages.length, 1, "an empty snapshot clears the draft");
 
   await send("answer", { text: "Hello" });
+  await later(DRAFT_MIN_MS);
   const id2 = rs().messages[1].id;
   await send("done", {
     result: "Hello world",
@@ -368,11 +384,53 @@ test("the answer grows as a draft and the final one takes its place", async () =
     [again.text, again.turn, again.artifacts, again.report],
     ["Again", undefined, undefined, undefined],
   );
-  // A run that ends with no answer only drops the draft.
+  // A run that ends with no answer only drops the draft, and a draw still pending never lands.
   await send("answer", { text: "half" });
+  await send("answer", { text: "half more" });
   await send("done", {});
+  await later(DRAFT_MAX_MS);
   assert.equal(rs().messages.length, 3);
   assert.equal(finished(), 3);
+  await hook.unmount();
+});
+
+test("pieces of the answer are added at their offset, and a long draft is drawn less often", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { hook, rs, send } = await run();
+  const later = (ms) => hook.act(() => t.mock.timers.tick(ms));
+  await send("answer", { text: "Hola ñ" });
+  await send("answer", { text: "andú", at: 6 });
+  // A piece that arrives while a draw is pending joins it.
+  await send("answer", { text: "!", at: 10 });
+  // A piece for a text this page does not hold is dropped.
+  await send("answer", { text: "??", at: 3 });
+  await later(DRAFT_MIN_MS);
+  assert.equal(rs().messages.at(-1).text, "Hola ñandú!");
+  // A long draft waits longer between draws, up to DRAFT_MAX_MS.
+  assert.equal(draftDelay(10), DRAFT_MIN_MS);
+  assert.equal(draftDelay(20_000), 200);
+  assert.equal(draftDelay(10_000_000), DRAFT_MAX_MS);
+  await later(DRAFT_MAX_MS);
+  const long = "x".repeat(20_000);
+  await send("answer", { text: long });
+  assert.equal(rs().messages.at(-1).text.length, long.length, "drawn at once");
+  await send("answer", { text: "y", at: long.length });
+  await later(DRAFT_MIN_MS);
+  assert.equal(
+    rs().messages.at(-1).text.length,
+    long.length,
+    "still waiting at 20 KB",
+  );
+  await later(200);
+  assert.equal(rs().messages.at(-1).text.length, long.length + 1);
+  // An error drops the draft and its pending draw.
+  await send("answer", { text: "z", at: long.length + 1 });
+  await send("error", { error: "boom" });
+  await later(DRAFT_MAX_MS);
+  assert.deepEqual(
+    rs().messages.map((m) => m.text),
+    ["boom"],
+  );
   await hook.unmount();
 });
 

@@ -16,10 +16,7 @@ import type { SuggestionAnswers } from "./proposals";
 import "./report.css";
 import { copyText } from "./clipboard";
 import { t, useLang, type LangSetting } from "./i18n";
-import { SettingsModal } from "./Settings";
 import { isSignInFailure, SignInNotice } from "./SignInNotice";
-import { FolderBrowser } from "./FolderBrowser";
-import { GitConnectModal } from "./GitConnect";
 import { PRBar, usePullRequest, type PullRequest } from "./PullRequestBar";
 import { choose } from "./choose";
 import { modeOf, modeWhyOf } from "./appParse";
@@ -54,26 +51,64 @@ import {
   RunPlanBar,
   planOutcome,
 } from "./ConversationParts";
-import { EditProjectModal } from "./EditProjectModal";
-import { RepoGitPanel } from "./RepoGitPanel";
-import { GitActivityModal } from "./GitActivityModal";
-import { PullRequestsModal } from "./PullRequestsModal";
-import { NewProjectModal } from "./NewProjectModal";
-import { ModelSwitcherModal } from "./ModelSwitcherModal";
 import { ConfirmDeleteModal, ContextMenu } from "./ConfirmDeleteModal";
 import { Subtitles } from "./Subtitles";
 import { ProjectHintCard } from "./ProjectHintCard";
 import { ToastCard } from "./ToastCard";
-import { UpgradeModal } from "./UpgradeModal";
-import { SkillLibraryModal } from "./SkillLibraryModal";
-import { MemoryModal } from "./MemoryModal";
-import { ArtifactsModal } from "./ArtifactsModal";
-import { ScheduledTasksModal } from "./ScheduledTasksModal";
 import { useVisualViewport } from "./viewport";
+import { useHub } from "./appHub";
+import { lazyPart, preloadParts } from "./lazyPart";
 import { machineApi } from "./machinesApi";
 import { MachinesCtx, useMachineChoice, useMachines } from "./useMachines";
-import { ConnectMachineModal } from "./ConnectMachineModal";
 import { TurnTimingsLine } from "./TurnTimings";
+
+// The dialogs are loaded the first time they open (see lazyPart.ts): none is on screen when the
+// page opens, and in the main bundle they made it 734 KB (audit W7, 2026-12-13).
+const SettingsModal = lazyPart(() =>
+  import("./Settings").then((m) => m.SettingsModal),
+);
+const FolderBrowser = lazyPart(() =>
+  import("./FolderBrowser").then((m) => m.FolderBrowser),
+);
+const GitConnectModal = lazyPart(() =>
+  import("./GitConnect").then((m) => m.GitConnectModal),
+);
+const EditProjectModal = lazyPart(() =>
+  import("./EditProjectModal").then((m) => m.EditProjectModal),
+);
+const RepoGitPanel = lazyPart(() =>
+  import("./RepoGitPanel").then((m) => m.RepoGitPanel),
+);
+const GitActivityModal = lazyPart(() =>
+  import("./GitActivityModal").then((m) => m.GitActivityModal),
+);
+const PullRequestsModal = lazyPart(() =>
+  import("./PullRequestsModal").then((m) => m.PullRequestsModal),
+);
+const NewProjectModal = lazyPart(() =>
+  import("./NewProjectModal").then((m) => m.NewProjectModal),
+);
+const ModelSwitcherModal = lazyPart(() =>
+  import("./ModelSwitcherModal").then((m) => m.ModelSwitcherModal),
+);
+const UpgradeModal = lazyPart(() =>
+  import("./UpgradeModal").then((m) => m.UpgradeModal),
+);
+const SkillLibraryModal = lazyPart(() =>
+  import("./SkillLibraryModal").then((m) => m.SkillLibraryModal),
+);
+const MemoryModal = lazyPart(() =>
+  import("./MemoryModal").then((m) => m.MemoryModal),
+);
+const ArtifactsModal = lazyPart(() =>
+  import("./ArtifactsModal").then((m) => m.ArtifactsModal),
+);
+const ScheduledTasksModal = lazyPart(() =>
+  import("./ScheduledTasksModal").then((m) => m.ScheduledTasksModal),
+);
+const ConnectMachineModal = lazyPart(() =>
+  import("./ConnectMachineModal").then((m) => m.ConnectMachineModal),
+);
 
 // api is the one place a request is built. The cookie is sent automatically
 // by the browser; the X-Motita header is what tells the gateway a request was
@@ -419,6 +454,9 @@ function MessageItem({ m, auto }: { m: Message; auto?: boolean }) {
       class={`msg ${m.role}${choose(m.kind, " " + m.kind, "")}${empty}`}
       data-who={choose(answer, t("Agent"), undefined)}
       data-msg-id={m.id}
+      // The answer being written changes many times a second inside a live log: busy, a screen
+      // reader waits for the final answer instead of reading every draft again.
+      aria-busy={choose(m.draft, "true", undefined)}
     >
       <MessageBody m={m} auto={auto} />
       {m.changes && <ChangesCard changes={m.changes} />}
@@ -669,7 +707,15 @@ function NoSession() {
 // the voice, and the composer.
 // `relative` is what anchors the chat spinner to THIS column: without it the spinner would be
 // positioned against the nearest positioned ancestor, or the window, and would cover the sidebar.
-function MainColumn({ pr }: { pr: PullRequest }) {
+// PrCtx is the pull request of the session on screen. It changes on every render of the app (the
+// hook hands a new object), so only the bar reads it: the main column does not draw with it.
+const PrCtx = createContext<PullRequest | null>(null);
+
+function PRBarHost() {
+  return <PRBar pr={useContext(PrCtx) as PullRequest} />;
+}
+
+function MainColumn() {
   const { rs, scroll, speech } = useApp();
   if (rs.noSession) {
     return (
@@ -691,7 +737,7 @@ function MainColumn({ pr }: { pr: PullRequest }) {
       {scroll.chatLoading && <ChatLoadingModal />}
       <Subtitles on={speech.prefs.subtitles} size={speech.prefs.subtitleSize} />
       {rs.approval && <ApprovalPanel approval={rs.approval} />}
-      <PRBar pr={pr} />
+      <PRBarHost />
       <ProjectHintCard />
       <PinnedPlanBar />
       <Composer />
@@ -862,6 +908,18 @@ function LibraryModals() {
 // MachineApp is the whole page for one computer: request reaches it (this one, or a connected one
 // through this gateway). It is keyed by the computer, so showing another one starts its page fresh
 // rather than mixing two computers' sessions in one state.
+// The parts of the page, kept from drawing again with MachineApp: each reads the store through
+// the hub and draws when what it read changed (see appHub.ts). The pull request reaches its bar through PrCtx.
+const AuthModalM = memo(AuthModal);
+const ConnectionBannerM = memo(ConnectionBanner);
+const SidebarM = memo(Sidebar);
+const MainColumnM = memo(MainColumn);
+const SettingsHostM = memo(SettingsHost);
+const ProjectModalsM = memo(ProjectModals);
+const DialogModalsM = memo(DialogModals);
+const LibraryModalsM = memo(LibraryModals);
+const ConnectMachineModalM = memo(ConnectMachineModal);
+
 function MachineApp({
   request,
   machine,
@@ -872,6 +930,7 @@ function MachineApp({
   setMachine: (id: string) => void;
 }) {
   const store = useAppStore(request, machine);
+  const hub = useHub(store);
   const pr = usePullRequest(store, request);
   const loadEvidenceImage = useEvidenceLoader(store);
   // The computers are always this gateway's: api, never the computer's own request.
@@ -882,33 +941,43 @@ function MachineApp({
     setMachine,
   );
   return (
-    <AppCtx.Provider value={store}>
-      <MachinesCtx.Provider value={machines}>
-        <EvidenceCtx.Provider value={loadEvidenceImage}>
-          <div class="app-shell app-bg flex text-[#e8e8ea] overflow-hidden">
-            {/* Blocking auth modal — shown when the browser has no valid credential.
+    <AppCtx.Provider value={hub}>
+      <PrCtx.Provider value={pr}>
+        <MachinesCtx.Provider value={machines}>
+          <EvidenceCtx.Provider value={loadEvidenceImage}>
+            <div class="app-shell app-bg flex text-[#e8e8ea] overflow-hidden">
+              {/* Blocking auth modal — shown when the browser has no valid credential.
               It covers the entire screen and cannot be dismissed without a token. */}
-            {store.auth.authState !== "ok" && <AuthModal />}
-            {store.auth.authState === "ok" && <ConnectionBanner />}
-            {/* Sidebar — sessions list, toggleable on all sizes. */}
-            {store.lists.sidebarOpen && <Sidebar />}
-            <MainColumn pr={pr} />
-            {/* Before ProjectModals: the git connect dialog it opens stacks on top of it. */}
-            {store.showSettings && <SettingsHost />}
-            <ProjectModals />
-            <DialogModals />
-            <LibraryModals />
-            {machines.connecting && <ConnectMachineModal />}
-          </div>
-        </EvidenceCtx.Provider>
-      </MachinesCtx.Provider>
+              {store.auth.authState !== "ok" && <AuthModalM />}
+              {store.auth.authState === "ok" && <ConnectionBannerM />}
+              {/* Sidebar — sessions list, toggleable on all sizes. */}
+              {store.lists.sidebarOpen && <SidebarM />}
+              <MainColumnM />
+              {/* Before ProjectModals: the git connect dialog it opens stacks on top of it. */}
+              {store.showSettings && <SettingsHostM />}
+              <ProjectModalsM />
+              <DialogModalsM />
+              <LibraryModalsM />
+              {machines.connecting && <ConnectMachineModalM />}
+            </div>
+          </EvidenceCtx.Provider>
+        </MachinesCtx.Provider>
+      </PrCtx.Provider>
     </AppCtx.Provider>
   );
 }
 
+// PRELOAD_MS is how long after the page opens the dialogs' code is fetched, out of the way of the
+// first paint and of the conversation's own requests.
+export const PRELOAD_MS = 3000;
+
 export default function App() {
   // Every component under App re-renders when the language changes: App itself subscribes.
   useLang();
+  useEffect(() => {
+    const id = setTimeout(() => void preloadParts(), PRELOAD_MS);
+    return () => clearTimeout(id);
+  }, []);
   useVisualViewport();
   const [machine, setMachine] = useMachineChoice();
   const request = useMemo(() => machineApi(api, machine), [machine]);

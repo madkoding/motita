@@ -1,7 +1,13 @@
 // The computers in the sidebar: which one the page is showing, the list the gateway keeps of the
 // others, and what can be done with them (rename, connect with a token, add by address, forget).
 import { createContext } from "preact";
-import { useCallback, useContext, useEffect, useState } from "preact/hooks";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "preact/hooks";
 import type { Api } from "./gitApi";
 import {
   addMachine,
@@ -18,6 +24,7 @@ import {
 } from "./machinesApi";
 import { errorMessage } from "./errors";
 import { choose } from "./choose";
+import { keepIfSame, visible } from "./poll";
 
 // The computer the page shows is remembered in the browser: "" (or nothing) is this one.
 export const MACHINE_KEY = "motita.machine";
@@ -83,7 +90,7 @@ export function useMachines(
   const refresh = useCallback(
     () =>
       getMachines(api).then(
-        (v) => setView(v),
+        (v) => setView((prev) => keepIfSame(prev, v)),
         () => undefined,
       ),
     [api],
@@ -99,7 +106,11 @@ export function useMachines(
       return undefined;
     }
     const timer = setInterval(
-      refresh,
+      () => {
+        if (visible()) {
+          void refresh();
+        }
+      },
       choose(fast, MACHINES_ASK_POLL_MS, MACHINES_POLL_MS),
     );
     return () => clearInterval(timer);
@@ -169,23 +180,41 @@ export function useMachines(
     [api, apply, connecting],
   );
 
-  return {
-    view,
-    active,
-    error,
-    select,
-    isOpen: (id: string) => id === active && !collapsed.has(id),
-    connecting,
-    openConnect: setConnecting,
-    closeConnect: useCallback(() => setConnecting(null), []),
-    connect,
-    renameSelf: (name: string) => apply(renameSelf(api, name)),
-    rename: (id: string, alias: string) => apply(renameMachine(api, id, alias)),
-    forget: (id: string) => apply(forgetMachine(api, id)),
-    answer: (id: string, allow: boolean) =>
-      apply(answerRequest(api, id, allow)),
-    revoke: (id: string) => apply(revokeGrant(api, id)),
-  };
+  const closeConnect = useCallback(() => setConnecting(null), []);
+  // One object while nothing it holds changed: the components that read the computers draw again
+  // only when the list, the choice or a dialog moved, not on every render of the app.
+  return useMemo(
+    () => ({
+      view,
+      active,
+      error,
+      select,
+      isOpen: (id: string) => id === active && !collapsed.has(id),
+      connecting,
+      openConnect: setConnecting,
+      closeConnect,
+      connect,
+      renameSelf: (name: string) => apply(renameSelf(api, name)),
+      rename: (id: string, alias: string) =>
+        apply(renameMachine(api, id, alias)),
+      forget: (id: string) => apply(forgetMachine(api, id)),
+      answer: (id: string, allow: boolean) =>
+        apply(answerRequest(api, id, allow)),
+      revoke: (id: string) => apply(revokeGrant(api, id)),
+    }),
+    [
+      view,
+      active,
+      error,
+      select,
+      collapsed,
+      connecting,
+      connect,
+      apply,
+      api,
+      closeConnect,
+    ],
+  );
 }
 
 export type Machines = ReturnType<typeof useMachines>;

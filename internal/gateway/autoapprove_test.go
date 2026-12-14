@@ -8,6 +8,7 @@ package gateway
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -290,5 +291,59 @@ func TestTheAnswerBeingWrittenIsFlashedNotLogged(t *testing.T) {
 	}
 	if replay, _ := rn.since(0); len(replay) != 0 {
 		t.Errorf("the log must stay empty: %+v", replay)
+	}
+}
+
+// The live answer goes to each subscriber as what it does not have yet, with the offset (in the
+// page's UTF-16 units) it applies at; a subscriber that missed a snapshot gets a longer piece, a
+// new one or an answer that started again gets the whole text.
+func TestTheLiveAnswerIsSentAsWhatEachSubscriberLacks(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rn := newRun("r", ctx, cancel, "")
+	a := rn.subscribe()
+	say := rn.progress()
+	next := func(s *subscriber) answerEvent {
+		t.Helper()
+		e := <-s.ch
+		var ev answerEvent
+		if err := json.Unmarshal(e.Data, &ev); err != nil || e.Event != EventAnswer {
+			t.Fatalf("not an answer event: %+v (%v)", e, err)
+		}
+		return ev
+	}
+	say("%sHola ñ", agent.AnswerPrefix)
+	if ev := next(a); ev.Text != "Hola ñ" || ev.At != nil {
+		t.Fatalf("first snapshot must be whole: %+v", ev)
+	}
+	say("%sHola ñandú", agent.AnswerPrefix)
+	if ev := next(a); ev.Text != "andú" || ev.At == nil || *ev.At != 6 {
+		t.Fatalf("second snapshot must be the tail at 6 UTF-16 units: %+v", ev)
+	}
+	// A subscriber that joins now gets the whole text.
+	b := rn.subscribe()
+	say("%sHola ñandú!", agent.AnswerPrefix)
+	if ev := next(a); ev.Text != "!" {
+		t.Fatalf("a: %+v", ev)
+	}
+	if ev := next(b); ev.Text != "Hola ñandú!" || ev.At != nil {
+		t.Fatalf("a new subscriber must get the whole text: %+v", ev)
+	}
+	// An answer that starts again (a tool was called) is sent whole, empty included.
+	say("%s", agent.AnswerPrefix)
+	if ev := next(a); ev.Text != "" || ev.At != nil {
+		t.Fatalf("a reset must be whole: %+v", ev)
+	}
+	// A subscriber with no room misses a snapshot, and the next piece covers what it missed.
+	for len(a.ch) < cap(a.ch)/2 {
+		a.ch <- loggedEvent{Event: "filler"}
+	}
+	say("%sOtra", agent.AnswerPrefix)
+	for len(a.ch) > 0 {
+		<-a.ch
+	}
+	say("%sOtra vez", agent.AnswerPrefix)
+	if ev := next(a); ev.Text != "Otra vez" || ev.At != nil {
+		t.Fatalf("after a missed reset-and-start, want the whole text: %+v", ev)
 	}
 }

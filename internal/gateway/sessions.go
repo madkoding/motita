@@ -829,7 +829,11 @@ func (s *Server) withConversation(h http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("there is no session %q", id))
 			return
 		}
-		conv.touch()
+		// Only a request that changes the session counts as using it (audit U8): opening it, or
+		// polling it, reordered the sidebar under the user's finger.
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			conv.touch()
+		}
 		h(w, r.WithContext(context.WithValue(r.Context(), conversationKey, conv)))
 	})
 }

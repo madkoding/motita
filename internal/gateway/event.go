@@ -59,6 +59,14 @@ type progressEvent struct {
 	Text string `json:"text"`
 }
 
+// answerEvent is a piece of the answer being written. Without At it is the whole text so far;
+// with it, the text to append to what the client holds, which is At UTF-16 units long (the
+// length of a string in the page).
+type answerEvent struct {
+	Text string `json:"text"`
+	At   *int   `json:"at,omitempty"`
+}
+
 // agentsEvent is the run's list of agents. The list is never null: an empty run is [].
 type agentsEvent struct {
 	Agents []agent.AgentInfo `json:"agents"`

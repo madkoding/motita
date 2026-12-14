@@ -20,6 +20,7 @@ import { gpuAllowed } from "./gpuPolicy";
 import { isWhisper } from "./localListenCore";
 import type { Api } from "./prApi";
 import { Collapsed, inputCls, primaryBtn, smallBtn } from "./SettingsControls";
+import { whenVisible } from "./poll";
 
 // How often the catalog is read again while a voice downloads.
 export const DOWNLOAD_POLL_MS = 1000;
@@ -212,7 +213,7 @@ export function useCatalog(api: Api, shape: (c: LocalCatalog) => LocalCatalog) {
     if (!downloading) {
       return undefined;
     }
-    const timer = setInterval(() => void load(), DOWNLOAD_POLL_MS);
+    const timer = setInterval(whenVisible(load), DOWNLOAD_POLL_MS);
     return () => clearInterval(timer);
   }, [downloading, load]);
 

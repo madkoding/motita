@@ -19,6 +19,7 @@ import {
   serverProblem,
   vram,
 } from "./localModelApi";
+import { whenVisible } from "./poll";
 
 const btn =
   "btn-outline px-3 min-h-[32px] rounded-lg border border-white/10 text-xs text-[#e8e8ea] hover:bg-white/5 active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed";
@@ -292,7 +293,7 @@ export function LocalModelSettings({
   useEffect(() => {
     let id: ReturnType<typeof setInterval> | undefined;
     if (polling) {
-      id = setInterval(read, POLL_MS);
+      id = setInterval(whenVisible(read), POLL_MS);
     }
     return () => clearInterval(id);
   }, [polling, read]);

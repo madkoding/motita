@@ -1,7 +1,8 @@
 // The page's state and what can be done with it, gathered in one place and handed to every part
 // of the page through a context, so each component reads what it draws.
 import { createContext } from "preact";
-import { useCallback, useContext, useMemo, useState } from "preact/hooks";
+import { useCallback, useMemo, useState } from "preact/hooks";
+import { useHubStore } from "./appHub";
 import { useRunState } from "./useRunState";
 import { useToastStatus } from "./useToastStatus";
 import { useSessionList } from "./useSessionList";
@@ -282,9 +283,11 @@ export function useAppStore(api: Api, machine = "") {
 
 export type Store = ReturnType<typeof useAppStore>;
 
-export const AppCtx = createContext<Store | null>(null);
+// AppCtx carries the app's hub (see appHub.ts), or a plain store where a caller wants every
+// change, as the tests do.
+export const AppCtx = createContext<unknown>(null);
 
-// useApp is the store, for a component under App.
+// useApp is the store, for a component under App: it draws again only when what it read changed.
 export function useApp(): Store {
-  return useContext(AppCtx) as Store;
+  return useHubStore<Store>(AppCtx);
 }

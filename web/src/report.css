@@ -103,6 +103,11 @@
   color: #c8d4ff;
   overflow-wrap: anywhere;
 }
+/* The pale blue is for a dark card; on a light one it was barely there (audit U9). Every light
+ * theme's accent is dark enough to read on white. */
+html[data-mode="light"] .rpt-path {
+  color: var(--color-accent);
+}
 .rpt-desc,
 .rpt-evidence {
   color: var(--t2);

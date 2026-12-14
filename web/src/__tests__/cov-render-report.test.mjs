@@ -342,9 +342,11 @@ test("the card leads with the verdict and tallies, then the summary, the changes
     "tests run with make test",
   ]);
   assert.equal(text(card.querySelector(".rpt-badge")), "Partly done");
-  const [checks, changes] = card.querySelectorAll(".rpt-tally");
+  const [checks, skipped, changes] = card.querySelectorAll(".rpt-tally");
   assert.equal(checks.className, "rpt-tally bad");
-  assert.equal(text(checks), "1/5 checks passed");
+  // The check that was never run (no result) is counted apart, not as one that did not pass.
+  assert.equal(text(checks), "1/4 checks passed");
+  assert.equal(text(skipped), "1 skipped");
   assert.equal(text(changes), "4 changes");
   assert.equal(card.querySelector(".rpt-summary strong").textContent, "most");
 
@@ -395,6 +397,36 @@ test("a report with no lists draws only the verdict, and an unknown status reads
   assert.equal(text(failed.root.querySelector(".rpt-badge")), "Not completed");
   assert.equal(text(failed.root.querySelector(".rpt-tally")), "1 change");
   await failed.done();
+  // Done with one check passed and one with nothing to look at: not a half failure.
+  const skip = await mount(
+    h(ReportCard, {
+      report: {
+        status: "done",
+        verification: [
+          { check: "anchor", result: "pass" },
+          { check: "browser screenshot", result: "skipped" },
+        ],
+      },
+    }),
+  );
+  const tallies = [...skip.root.querySelectorAll(".rpt-tally")];
+  assert.deepEqual(tallies.map(text), ["1/1 checks passed", "1 skipped"]);
+  assert.equal(tallies[0].className, "rpt-tally");
+  await skip.done();
+  // Only skipped checks: no "0/0 checks passed".
+  const onlySkipped = await mount(
+    h(ReportCard, {
+      report: {
+        status: "done",
+        verification: [{ check: "a", result: "skipped" }, { check: "b" }],
+      },
+    }),
+  );
+  assert.deepEqual(
+    [...onlySkipped.root.querySelectorAll(".rpt-tally")].map(text),
+    ["2 skipped"],
+  );
+  await onlySkipped.done();
   // Done: the files and checks are folded away; the answer is the summary.
   const fine = await mount(
     h(ReportCard, {
