@@ -9,7 +9,7 @@
 # and the figure is rounded the way go test prints it (one decimal).
 #
 # Usage: scripts/go-coverage-gate.sh MERGED_OUT PROFILE...
-#   writes the merged profile to MERGED_OUT (Sonar reads it) and gates every package.
+#   writes the merged profile to MERGED_OUT and gates every package.
 # Exit codes: 0 every package passes · 1 one is below the gate · 2 bad usage.
 set -eu
 

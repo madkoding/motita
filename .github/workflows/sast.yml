@@ -1,8 +1,7 @@
-# Static analysis: Semgrep OSS and CodeQL. Sonar Community does no taint analysis (SQLi, XSS,
-# path traversal...): these do, and ci.yml's `sonar` job imports their SARIF into Sonar.
+# Static analysis: Semgrep OSS and CodeQL, the taint analysis (SQLi, XSS, path traversal...).
 #
-# Called by ci.yml (workflow_call), so its jobs belong to the same run: the SARIF they upload is
-# downloaded there without a second workflow. On a pull request they analyse only new code:
+# Called by ci.yml (workflow_call), so its jobs belong to the same run; the SARIF they upload is
+# kept as a diagnostic artifact. On a pull request they analyse only new code:
 # Semgrep against the base commit and CodeQL with its queries limited to the diff, and any finding
 # fails the job.
 name: sast
