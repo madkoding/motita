@@ -616,13 +616,17 @@ or to a session with no project at all.
 that could change the system is refused before it runs.
 
 Auto mode (the web's default, and the TUI's **Auto** screen) picks plan or task for each
-message. An explicit `/plan` or `/task` always wins. In the gateway, every other message is
+message. An explicit `/plan` or `/task` always wins. In the gateway, the message is
 decided by the summary model (`models.summary`, the session's own model when it is empty): one
-short call, noted as `mode: plan (model)`. Rules over the wording stand in for it in the TUI (so
+short call, noted as `mode: plan (model)`. It is skipped, so the turn starts at once, when the
+rules are sure: an order with a clear verb ("fix the login", `mode: task (action "fix")`), a
+go-ahead, a report of something broken, or an ask to look into one ("check why the tests fail",
+`mode: task (looks into a problem)`). Rules over the wording stand in for it in the TUI (so
 typing is never held) and whenever the call fails. An order anywhere
 in the message is a task, also when it comes after a filler or a conjunction ("ok, now add the
 tests", "check the logs and fix it") or as a wish ("I want you to…", "let's…", "help me fix…").
-A question, an ask to understand ("show me", "explain"), an ask for a plan ("make a plan for…"),
+An ask to look into something broken ("check why the build fails", "look into the crash")
+is a task too: you want it found and fixed. A question, an ask to understand ("show me", "explain"), an ask for a plan ("make a plan for…"),
 "don't change anything" or "I don't understand why…" is a plan. A report of something broken
 ("the build fails in CI") or a wish is a task, and so is any message the model cannot place: a
 plan cannot run commands or change files, and a task is kept in a checkpoint you can go back
