@@ -311,7 +311,7 @@
       .hero {
         position: relative;
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr);
         gap: clamp(32px, 5vw, 72px);
         align-items: center;
         padding-block: clamp(40px, 7vw, 96px) clamp(72px, 9vw, 120px);
@@ -509,7 +509,7 @@
       .run {
         position: relative;
         isolation: isolate;
-        margin-bottom: 96px;
+        margin-bottom: 120px;
       }
       .run::before {
         content: "";
@@ -739,66 +739,87 @@
           transform: translateX(calc(var(--shift) * 0.33));
         }
       }
-      /* The report card arrives once the check has passed. */
-      .done-card {
-        position: absolute;
-        left: 32px;
-        bottom: -112px;
-        width: min(300px, 78%);
-        background: var(--s2);
+      /* The web app behind the terminal: it shows the commands while the run goes on,
+         and its report once the check has passed. */
+      .gui {
+        background: var(--s1);
         border: 1px solid var(--hair-strong);
         border-radius: var(--r-lg);
         box-shadow: var(--elev);
-        padding: 14px 16px;
-        font-size: 14px;
-        opacity: 0;
-        transform: translateY(var(--shift-lg)) scale(0.96);
-        transition:
-          opacity var(--motion-slow) var(--ease-out),
-          transform var(--motion-slower) var(--ease-spring);
-        pointer-events: none;
+        overflow: hidden;
+        transform: perspective(1400px) rotateX(var(--rx, 0deg))
+          rotateY(var(--ry, 0deg));
+        transition: transform var(--motion-slower) var(--ease-out);
       }
-      .run[data-done] .done-card {
+      .js .gui {
+        animation: win-in 700ms var(--ease-out) 160ms both;
+      }
+      .gui .url {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--t3);
+        background: var(--s0);
+        border-radius: var(--r-sm);
+        padding: 2px 10px;
+      }
+      .gui-view {
+        position: relative;
+        aspect-ratio: 16 / 10;
+      }
+      .gui-view img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top left;
+        transition:
+          opacity var(--motion-slower) var(--ease-standard),
+          transform var(--motion-slower) var(--ease-out);
+      }
+      .gui-view .shot-done {
+        opacity: 0;
+        transform: scale(1.02);
+      }
+      .run[data-done] .shot-done {
         opacity: 1;
         transform: none;
       }
-      .done-card .head {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 8px;
+      /* The terminal sits in front, over the lower left corner of the app. */
+      .run .win {
+        position: absolute;
+        left: -9%;
+        bottom: -24%;
+        width: 58%;
+        z-index: 1;
       }
-      .badge {
-        font-size: 12.5px;
-        font-weight: 600;
-        color: var(--green);
-        border: 1px solid rgb(var(--green-rgb) / 0.5);
-        background: rgb(var(--green-rgb) / 0.1);
-        border-radius: var(--r-sm);
-        padding: 1px 8px;
+      .run .term {
+        height: 196px;
+        font-size: 11.5px;
+        padding: 12px 14px 4px;
       }
-      .done-card .meta {
-        color: var(--t3);
+      .run .gate {
+        padding: 8px 14px;
         font-size: 13px;
       }
-      .done-card ul {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        color: var(--t2);
-        font-size: 13px;
-      }
-      .done-card li::before {
-        content: "✓ ";
-        color: var(--green);
+      .run .verdict {
+        font-size: 12px;
+        padding: 2px 10px 2px 8px;
       }
 
       @media (max-width: 920px) {
         .hero {
           grid-template-columns: minmax(0, 1fr);
         }
-        .done-card {
-          left: 16px;
+        .run .win {
+          position: relative;
+          left: auto;
+          bottom: auto;
+          width: auto;
+          margin: -48px 12px 0;
+        }
+        .run {
+          margin-bottom: 0;
         }
       }
 
@@ -1213,7 +1234,8 @@
         .cursor {
           animation: none;
         }
-        .win {
+        .win,
+        .gui {
           transform: none;
         }
       }
@@ -1331,6 +1353,16 @@
         </div>
 
         <div class="run" id="run" data-state="idle">
+          <div class="gui" aria-hidden="true">
+            <div class="win-bar">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span translate="no" class="url">127.0.0.1:7477</span>
+            </div>
+            <div class="gui-view">
+              <img class="shot-run" src="shots/webui-tty.webp" width="1600" height="1000" alt="" />
+              <img class="shot-done" src="shots/webui-report.webp" width="1600" height="1000" alt="" />
+            </div>
+          </div>
           <div class="win" id="stage">
             <div class="win-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -1344,19 +1376,8 @@
               <span translate="no" class="verdict" id="verdict" role="status">waiting</span>
             </div>
           </div>
-          <div class="done-card" aria-hidden="true">
-            <div class="head">
-              <span class="badge" data-es="Listo">Done</span>
-              <span class="meta" data-es="3/3 verificaciones · 2 cambios">3/3 checks passed · 2 changes</span>
-            </div>
-            <ul>
-              <li translate="no">go test ./...</li>
-              <li translate="no">go run . --json</li>
-              <li data-es="la lista normal no cambió">the plain checklist is unchanged</li>
-            </ul>
-          </div>
-          <p class="sr" data-es="Repetición de una ejecución real: el primer intento falla la verificación con «undefined: json», el error vuelve al modelo, se agrega el import y el segundo intento pasa.">
-            Replay of a real run: the first attempt fails the check with
+          <p class="sr" data-es="La app web y la terminal repiten una ejecución real: el primer intento falla la verificación con «undefined: json», el error vuelve al modelo, se agrega el import y el segundo intento pasa.">
+            The web app and the terminal replay a real run: the first attempt fails the check with
             "undefined: json", the error goes back to the model, the import is
             added, and the second attempt passes.
           </p>
@@ -1734,18 +1755,17 @@
 
         // ── The run window leans toward the pointer ─────────────────────
         var run = document.getElementById("run");
-        var win = document.getElementById("stage");
         if (!still && matchMedia("(hover: hover)").matches) {
           run.addEventListener("pointermove", function (e) {
             var r = run.getBoundingClientRect();
             var x = (e.clientX - r.left) / r.width - 0.5,
               y = (e.clientY - r.top) / r.height - 0.5;
-            win.style.setProperty("--ry", (x * 6).toFixed(2) + "deg");
-            win.style.setProperty("--rx", (-y * 5).toFixed(2) + "deg");
+            run.style.setProperty("--ry", (x * 6).toFixed(2) + "deg");
+            run.style.setProperty("--rx", (-y * 5).toFixed(2) + "deg");
           });
           run.addEventListener("pointerleave", function () {
-            win.style.removeProperty("--ry");
-            win.style.removeProperty("--rx");
+            run.style.removeProperty("--ry");
+            run.style.removeProperty("--rx");
           });
         }
 
