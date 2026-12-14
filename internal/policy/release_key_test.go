@@ -71,3 +71,27 @@ func TestTheSiteInstallersRedirectToTheLatestRelease(t *testing.T) {
 		t.Errorf("vercel.json does not redirect %s to the latest release", src)
 	}
 }
+
+// The site deploys on its own from main and from nothing else: no deploy hook or secret to keep,
+// and no PR previews, which burned the free plan's daily deploy limit. Safe since the installers
+// redirect to the latest release: a deploy from main can no longer serve a stale release key.
+func TestTheSiteDeploysFromMainOnly(t *testing.T) {
+	var cfg struct {
+		Git struct {
+			DeploymentEnabled map[string]bool `json:"deploymentEnabled"`
+		} `json:"git"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(repoRoot(t), "vercel.json"))), &cfg); err != nil {
+		t.Fatalf("vercel.json: git.deploymentEnabled is not a branch map: %v", err)
+	}
+	want := map[string]bool{"**": false, "main": true}
+	got := cfg.Git.DeploymentEnabled
+	if len(got) != len(want) {
+		t.Fatalf("git.deploymentEnabled = %v, want %v", got, want)
+	}
+	for branch, on := range want {
+		if v, ok := got[branch]; !ok || v != on {
+			t.Errorf("git.deploymentEnabled[%q] = %v, want %v", branch, v, on)
+		}
+	}
+}
