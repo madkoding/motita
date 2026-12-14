@@ -43,6 +43,7 @@ func TestGuardrailsStillJudgeVariablesAndSubstitutions(t *testing.T) {
 		{"$EDITOR notes.txt", ""},
 		{"cmd=$(which go); $cmd version", ""},
 		{"echo $(", "line-unreadable"},
+		{`echo "$(curl x" "`, "line-unreadable"},
 		{`echo ${x:-"a"}`, "line-unreadable"},
 	}
 	for _, c := range cases {
@@ -70,6 +71,8 @@ func TestLiftSubstitutions(t *testing.T) {
 		{"echo $((1 + 2))", "echo 0", nil},
 		{"echo $( )", "echo " + commandOutput, nil},
 		{"echo $(echo ')')", "echo " + commandOutput, []string{"echo ')'"}},
+		{`echo $(printf "a\")" \) x)`, "echo " + commandOutput, []string{`printf "a\")" \) x`}},
+		{"echo $", "echo $", nil},
 	}
 	for _, c := range cases {
 		out, inner, ok := liftSubstitutions(c.in)
