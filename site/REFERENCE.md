@@ -2303,6 +2303,10 @@ The boundary cases are deliberate, and each one is a test:
 | `export CI=1 && go test ./...`, `CI=1 go test ./...`                  | silent    | setting a variable, by export, by a `NAME=value` prefix or by `env`, is silent for a name that only describes      |
 | `export GIT_SSH_COMMAND=x; git fetch`, `GIT_EXTERNAL_DIFF=x git diff` | **asked** | a variable that names what a program runs or loads: `PATH`, `LD_*`, `DYLD_*`, `GIT_*`, `NODE_OPTIONS`, `BASH_ENV`... |
 | `rm -rf "$HOME"`, `cp f "$X"`, `cd "$DIR"`                            | asked     | a path with a variable in it is wherever the shell puts it; only a `for` loop over paths inside the workspace binds its own variable |
+| `set -euo pipefail`, `unset X`, `shopt -s nullglob`, `umask 022`       | silent    | the shell's own options, variables and limits; `eval`, `exec`, `source`, `trap`, `alias` still asked, and so is `declare -x LD_PRELOAD=...` |
+| `echo $HOME`, `ls $DIR`, `tail -n $N`, `echo ${X:-a}`                | silent    | a `$` is not a question: an unquoted variable is read like `"$X"`, so it is judged by what the command does with it |
+| `ls $(pwd)`, `echo "$(git rev-parse HEAD)"`, `` echo `date` ``      | silent    | a command substitution is judged as the command it is; its output is an unseen value, like a variable            |
+| `rm -rf $(find ...)`, `echo $(curl -X POST ...)`, `$EDITOR f`          | **asked** | a write to an unseen value, a substitution that reaches out, or a program named by a variable                     |
 | `git fetch`                                                           | silent    | it only updates the remote-tracking references, as in plan mode; the sandbox still decides about the network      |
 | `sort -o out.txt in.txt`, `uniq in.txt out.txt`, `xxd in.bin out.hex` | **asked** | a reader whose second operand is an output file                                                                   |
 | `pip install x`, `git push`                                           | asked     | it reaches the network                                                                                            |

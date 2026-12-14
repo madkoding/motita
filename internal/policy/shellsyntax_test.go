@@ -31,7 +31,8 @@ func TestWhatALoopWrapsIsStillJudged(t *testing.T) {
 	}{
 		{`for f in a b; do echo x > /etc/passwd; done`, Deny},
 		{`while true; do curl -X POST http://example.com; done`, Ask},
-		{`for f in $(ls); do echo $f; done`, Ask}, // a substitution is not read, it is offered whole
+		{`for f in $(ls); do echo $f; done`, Allow},                          // the substitution is judged: ls reads
+		{`for f in $(curl -X POST http://e.example); do echo $f; done`, Ask}, // and curl reaches out
 		{`for f in a; do sh -c "$f"; done`, Ask},
 	}
 	for _, c := range cases {

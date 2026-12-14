@@ -174,3 +174,30 @@ func (m Mode) shellLineDecision(name string, args []string, dir string) (Decisio
 	d.Reason = fmt.Sprintf("the line %s runs is judged as written: %s", name, d.Reason)
 	return d, true
 }
+
+// shellStateBuiltins change only the shell that runs the line: its options (`set -euo pipefail`,
+// `shopt -s nullglob`), its variables (`unset`, `declare`, `local`, `readonly`, `typeset`) and the
+// limits and mask of what it starts (`ulimit`, `umask`). They write no file, reach nothing and
+// start no program, so the line is judged by the commands around them. `eval`, `exec`, `source`,
+// `trap`, `alias` and `command` do run or rewire programs, and stay out of this table.
+var shellStateBuiltins = map[string]bool{
+	"set": true, "unset": true, "shopt": true, "declare": true, "typeset": true, "local": true,
+	"readonly": true, "ulimit": true, "umask": true,
+}
+
+// shellStateDecision allows a shellStateBuiltins command. A variable it sets goes through the
+// same table as export: `declare -x LD_PRELOAD=…` changes what runs next and is still asked about.
+func shellStateDecision(name string, args []string) (Decision, bool) {
+	if !shellStateBuiltins[name] {
+		return Decision{}, false
+	}
+	for _, a := range args {
+		if _, _, set := strings.Cut(a, "="); set && !strings.HasPrefix(a, "-") {
+			if _, runs := readonly.RunnerAssignment(a); runs {
+				return Decision{}, false
+			}
+		}
+	}
+	return Decision{Allow, fmt.Sprintf("%q only changes the state of the shell that runs the line", name),
+		"shell-state", false}, true
+}

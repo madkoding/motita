@@ -43,11 +43,11 @@ func TestApproveAllReachesALineThatCannotBeRead(t *testing.T) {
 			t.Errorf("%q with the policy off: got %s/%s (%s)", line, d.Verdict, d.Rule, d.Reason)
 		}
 	}
-	if d := ask.DecideLine("ls $(pwd)", dir); d.Verdict != Ask {
+	if d := ask.DecideLine("ls $(pwd", dir); d.Verdict != Ask {
 		t.Errorf("without the setting the unreadable line still asks: %s/%s", d.Verdict, d.Rule)
 	}
 	strict := Mode{Enforce: true, Strict: true, ApproveAll: true}
-	if d := strict.DecideLine("ls $(pwd)", dir); d.Verdict != Deny {
+	if d := strict.DecideLine("ls $(pwd", dir); d.Verdict != Deny {
 		t.Errorf("strict still refuses what it cannot read: %s/%s", d.Verdict, d.Rule)
 	}
 	if d := all.DecideLine("echo $(mkfs.ext4 /dev/sda1)", dir); d.Verdict != Deny || !d.Mandatory {

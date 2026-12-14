@@ -151,7 +151,7 @@ func (m Mode) DecisionFor(command string, args []string, dir string) Decision {
 // exports.
 var namedRules = []func(name string, args []string) (Decision, bool){
 	commitMessageDecision, forgeDecision, ghReadDecision, versionQueryDecision, projectToolDecision,
-	gitFetchDecision, xargsDecision, exportDecision,
+	gitFetchDecision, xargsDecision, exportDecision, shellStateDecision,
 }
 
 // namedRuleDecision is the first of namedRules that has a say about the line.
@@ -965,7 +965,13 @@ func (m Mode) DecideLine(line, dir string) Decision {
 	}
 	// A loop's variable stands for the words it loops over; when those are all inside the
 	// workspace, so is every path made from it. See loopvars.go.
+	// A command substitution is a command of the line like any other: it is taken out, judged
+	// on its own, and its output is a value nobody here can see (see expansions.go).
+	main, subs, readable := liftSubstitutions(main)
 	main = bindLoopVariables(main, dir)
+	if readable {
+		main = quoteExpansions(main)
+	}
 	for _, seg := range lineSegments(main) {
 		d, skip, final := m.segmentDecision(seg, dir)
 		if final {
@@ -987,6 +993,9 @@ func (m Mode) DecideLine(line, dir string) Decision {
 	}
 	if !found {
 		return Decision{Deny, "there is no command to run", "missing", false}
+	}
+	for _, sub := range subs {
+		worst = worse(worst, m.DecideLine(sub, dir))
 	}
 	return m.Relaxing(worst)
 }
