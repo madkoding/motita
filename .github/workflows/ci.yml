@@ -132,6 +132,12 @@ jobs:
       - name: the Go floor is still a supported release
         run: sh scripts/check-go-floor.sh
 
+      - name: the release job's Node runs the release tooling
+        # A bump of semantic-release that needs a newer Node than release.yml sets up stopped every
+        # release for two weeks without failing any pull request. The runner's own Node is enough
+        # to read the two files; scripts/verify.sh runs the same script locally.
+        run: node scripts/check-release-node.mjs
+
       - name: The POSIX installer works end to end
         run: ./scripts/verify-install-sh.sh
 
