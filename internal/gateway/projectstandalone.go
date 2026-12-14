@@ -95,7 +95,7 @@ func (s *Server) makeStandalone(ctx context.Context, repo ProjectRepo, dest stri
 		{"remote", "set-url", "origin", repo.GitURL},
 	} {
 		gitArgs := append(append([]string{"-C", tmp}, gitx.HardeningFor(ctx, tmp)...), args...)
-		cmd := exec.CommandContext(ctx, "git", gitArgs...)
+		cmd := exec.CommandContext(ctx, "git", gitArgs...) // #nosec G204 -- the program is git; the arguments are built here.
 		cmd.Env = env
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fail(fmt.Errorf("could not prepare the clone: %s", strings.TrimSpace(string(out))))

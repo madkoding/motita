@@ -232,7 +232,7 @@ func unzipOne(f *zip.File, dir string, b *budget) error {
 	}
 	mode := f.Mode()
 	if mode.IsDir() {
-		return os.MkdirAll(path, 0o755)
+		return os.MkdirAll(path, 0o755) // #nosec G301 -- the runtime folder; its binaries must be executable.
 	}
 	if !mode.IsRegular() {
 		return nil // symlinks and the like are skipped: a link could point anywhere
@@ -246,7 +246,7 @@ func unzipOne(f *zip.File, dir string, b *budget) error {
 }
 
 func untar(archive, dir string) error {
-	file, err := os.Open(archive)
+	file, err := os.Open(archive) // #nosec G304 -- the archive motita just downloaded and verified.
 	if err != nil {
 		return err
 	}
@@ -275,7 +275,7 @@ func untar(archive, dir string) error {
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(path, 0o755); err != nil {
+			if err := os.MkdirAll(path, 0o755); err != nil { // #nosec G301 -- a folder of the runtime archive, checked to stay inside the destination.
 				return err
 			}
 		case tar.TypeReg:
@@ -302,7 +302,7 @@ func copyLinks(links [][2]string, b *budget) error {
 			if target == "" || strings.Contains(target, "..") || strings.ContainsAny(target, `/\`) {
 				continue
 			}
-			src, err := os.Open(filepath.Join(filepath.Dir(path), target))
+			src, err := os.Open(filepath.Join(filepath.Dir(path), target)) // #nosec G304 -- target was checked above: no ".." and no separator.
 			if err != nil {
 				left = append(left, l)
 				continue
@@ -319,6 +319,7 @@ func copyLinks(links [][2]string, b *budget) error {
 }
 
 func writeFile(path string, mode fs.FileMode, src io.Reader, b *budget) error {
+	// #nosec G301 -- a folder of the runtime archive, checked to stay inside the destination.
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -326,6 +327,7 @@ func writeFile(path string, mode fs.FileMode, src io.Reader, b *budget) error {
 	if mode&0o111 != 0 {
 		perm = 0o755
 	}
+	// #nosec G304 -- a file of the runtime archive, checked to stay inside the destination.
 	dst, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
 	if err != nil {
 		return err

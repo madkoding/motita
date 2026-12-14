@@ -106,10 +106,10 @@ func Defaults(env Lookup) []Service {
 		env = OSEnv
 	}
 	return []Service{
-		configure(Service{
+		configure(Service{ // #nosec G101 -- public OAuth endpoint URLs, no credential.
 			ID: "github", Name: "GitHub", Kind: KindGitHub, Host: "github.com",
 			APIBase: "https://api.github.com",
-			Endpoints: oauth.Endpoints{
+			Endpoints: oauth.Endpoints{ // #nosec G101 -- public OAuth endpoint URLs, no credential.
 				DeviceURL: "https://github.com/login/device/code",
 				TokenURL:  "https://github.com/login/oauth/access_token",
 			},
@@ -121,7 +121,7 @@ func Defaults(env Lookup) []Service {
 		configure(Service{
 			ID: "gitlab", Name: "GitLab", Kind: KindGitLab, Host: "gitlab.com",
 			APIBase: "https://gitlab.com/api/v4",
-			Endpoints: oauth.Endpoints{
+			Endpoints: oauth.Endpoints{ // #nosec G101 -- public OAuth endpoint URLs, no credential.
 				DeviceURL: "https://gitlab.com/oauth/authorize_device",
 				TokenURL:  "https://gitlab.com/oauth/token",
 			},
@@ -130,10 +130,10 @@ func Defaults(env Lookup) []Service {
 				"?name=motita&scopes=api,read_repository,write_repository",
 			EnvPrefix: "MOTITA_GITLAB",
 		}, env),
-		configure(Service{
+		configure(Service{ // #nosec G101 -- public OAuth endpoint URLs, no credential.
 			ID: "bitbucket", Name: "Bitbucket", Kind: KindBitbucket, Host: "bitbucket.org",
 			APIBase: "https://api.bitbucket.org/2.0",
-			Endpoints: oauth.Endpoints{
+			Endpoints: oauth.Endpoints{ // #nosec G101 -- public OAuth endpoint URLs, no credential.
 				AuthorizeURL: "https://bitbucket.org/site/oauth2/authorize",
 				TokenURL:     "https://bitbucket.org/site/oauth2/access_token",
 				BasicAuth:    true,

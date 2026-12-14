@@ -623,7 +623,7 @@ func gitPushBranch(ctx context.Context, env []string, dir, branch string) error 
 	defer cancel()
 	args := append([]string{"-C", dir}, gitx.HardeningFor(ctx, dir)...)
 	args = append(args, "push", "--no-verify", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- the program is git; the arguments are built here.
 	cmd.Env = env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, firstLine(string(out)))

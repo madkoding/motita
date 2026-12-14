@@ -67,7 +67,7 @@ var (
 	// forgeGit runs git in dir and returns its trimmed output.
 	forgeGit = func(ctx context.Context, dir string, args ...string) (string, error) {
 		gitArgs := append(append([]string{"-C", dir}, gitx.HardeningFor(ctx, dir)...), args...)
-		cmd := exec.CommandContext(ctx, "git", gitArgs...)
+		cmd := exec.CommandContext(ctx, "git", gitArgs...) // #nosec G204 -- the program is git; every argument comes from gitArgs.
 		out, err := cmd.Output()
 		return strings.TrimSpace(string(out)), err
 	}

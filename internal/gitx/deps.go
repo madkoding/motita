@@ -192,7 +192,7 @@ func missingAt(dir, rel string) []MissingDependency {
 // listsDependencies reports whether the JSON manifest at path has a non-empty object under any of
 // keys. A manifest that is missing or is not JSON lists none.
 func listsDependencies(path string, keys []string) bool {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- a dependency manifest of the repository being read.
 	if err != nil {
 		return false
 	}

@@ -75,7 +75,7 @@ func (p *Planner) toolReadFile(raw []byte) string {
 		return fmt.Sprintf("Error: the file is %d bytes and exceeds the %d-byte limit (1 MiB).", fi.Size(), maxFileBytes)
 	}
 
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file of the project, inside the root checked by the caller.
 	if err != nil {
 		return "Error opening the file: " + err.Error()
 	}

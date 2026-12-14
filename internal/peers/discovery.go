@@ -140,6 +140,7 @@ func (d *Discovery) read(c Conn) {
 		if json.Unmarshal(buf[:n], &h) != nil {
 			continue
 		}
+		// #nosec G115 -- Saw drops the hello unless Valid, which keeps Port in 1..65535.
 		if d.Registry.Saw(h, netip.AddrPortFrom(from.Addr(), uint16(h.Port)), SourceLAN) {
 			// A gateway seen for the first time is greeted back at once, so both list each
 			// other without waiting for the next period.
@@ -157,7 +158,7 @@ func (d *Discovery) confirm(h Hello) {
 		if err != nil || !ip.Is6() || ip.IsLinkLocalUnicast() || !Allowed(ip) {
 			continue
 		}
-		at := netip.AddrPortFrom(ip, uint16(h.Port))
+		at := netip.AddrPortFrom(ip, uint16(h.Port)) // #nosec G115 -- confirm runs only after Saw accepted h, so Port is in 1..65535.
 		ctx, cancel := context.WithTimeout(context.Background(), ProbeTimeout)
 		got, _, err := d.Prober.Hello(ctx, at.String())
 		cancel()
@@ -225,6 +226,7 @@ func (d *Discovery) probeStale(ctx context.Context) {
 		// The address is one Saw wrote down, so it parses; one a hand typed was resolved then.
 		at, _ := netip.ParseAddrPort(addr)
 		if h, _, err := d.hello(ctx, addr); err == nil && h.ID == id {
+			// #nosec G115 -- Saw drops the hello unless Valid, which keeps Port in 1..65535.
 			d.Registry.Saw(h, netip.AddrPortFrom(at.Addr(), uint16(h.Port)), d.Registry.SourceOf(id))
 		}
 	}
@@ -239,8 +241,9 @@ func (d *Discovery) scanTailnet(ctx context.Context) {
 	self, _ := d.Hello()
 	for _, p := range d.Tailnet(ctx) {
 		for _, ip := range p.IPs {
-			addr := netip.AddrPortFrom(ip, uint16(self.Port)).String()
+			addr := netip.AddrPortFrom(ip, uint16(self.Port)).String() // #nosec G115 -- self is this gateway's own hello, whose port it listens on.
 			if h, _, err := d.hello(ctx, addr); err == nil {
+				// #nosec G115 -- Saw drops the hello unless Valid, which keeps Port in 1..65535.
 				d.Registry.Saw(h, netip.AddrPortFrom(ip, uint16(h.Port)), SourceTailscale)
 				break
 			}

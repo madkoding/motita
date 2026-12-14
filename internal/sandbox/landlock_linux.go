@@ -253,7 +253,7 @@ func allowWrites(ruleset int, root string, handled uint64) error {
 	// struct landlock_path_beneath_attr is packed: u64 allowed_access, s32 parent_fd.
 	rule := make([]byte, 12)
 	binary.NativeEndian.PutUint64(rule, allowed)
-	binary.NativeEndian.PutUint32(rule[8:], uint32(fd))
+	binary.NativeEndian.PutUint32(rule[8:], uint32(fd)) // #nosec G115 -- fd is an open file descriptor, a small non-negative int.
 	ruleAddr, releaseRule, err := kernelBuffer(rule)
 	if err != nil {
 		return fmt.Errorf("landlock_add_rule(%q): %w", resolved, err)
@@ -277,7 +277,7 @@ func allowWrites(ruleset int, root string, handled uint64) error {
 // a commit writes is granted - objects, refs and logs - never its config, hooks or info, which a
 // git run later outside the sandbox would obey.
 func gitDirs(dir string) []string {
-	data, err := os.ReadFile(filepath.Join(dir, ".git"))
+	data, err := os.ReadFile(filepath.Join(dir, ".git")) // #nosec G304 -- the .git entry of the workspace, read-only.
 	if err != nil {
 		return nil
 	}
@@ -291,7 +291,7 @@ func gitDirs(dir string) []string {
 	}
 	common := filepath.Dir(filepath.Dir(own))
 	// The registration names its worktree back, and the agent cannot write another repository's.
-	back, err := os.ReadFile(filepath.Join(own, "gitdir"))
+	back, err := os.ReadFile(filepath.Join(own, "gitdir")) // #nosec G304 G703 -- read-only; own was resolved and checked to be a worktrees entry.
 	if err != nil {
 		return nil
 	}
@@ -300,7 +300,7 @@ func gitDirs(dir string) []string {
 	if !ok || named != self {
 		return nil
 	}
-	pointer, err := os.ReadFile(filepath.Join(own, "commondir"))
+	pointer, err := os.ReadFile(filepath.Join(own, "commondir")) // #nosec G304 G703 -- read-only; own was resolved and checked to be a worktrees entry.
 	if err != nil {
 		return nil
 	}
@@ -328,14 +328,14 @@ func realPath(base, p string) (string, bool) {
 }
 
 func isFile(p string) bool {
-	info, err := os.Lstat(p)
+	info, err := os.Lstat(p) // #nosec G703 -- metadata only: the answer is a bool.
 	return err == nil && info.Mode().IsRegular()
 }
 
 // isRealDir reports a directory that is not a symbolic link: a link named `objects` in a repository
 // the agent built inside its workspace would grant whatever it points at.
 func isRealDir(p string) bool {
-	info, err := os.Lstat(p)
+	info, err := os.Lstat(p) // #nosec G703 -- metadata only: the answer is a bool.
 	return err == nil && info.IsDir()
 }
 

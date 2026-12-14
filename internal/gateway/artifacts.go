@@ -73,7 +73,7 @@ const pinFile = ".pinned"
 // a pin is a courtesy, and losing one must not break the list.
 func readPinned(dir string) map[string]bool {
 	pinned := map[string]bool{}
-	b, err := os.ReadFile(filepath.Join(dir, pinFile))
+	b, err := os.ReadFile(filepath.Join(dir, pinFile)) // #nosec G304 -- the pin file inside the artifact folder, a fixed name.
 	if err != nil {
 		return pinned
 	}
@@ -104,7 +104,7 @@ func setPinned(dir, name string, pin bool) error {
 	}
 	sort.Strings(names)
 	b, _ := json.Marshal(names)
-	return os.WriteFile(filepath.Join(dir, pinFile), b, 0o644)
+	return os.WriteFile(filepath.Join(dir, pinFile), b, 0o644) // #nosec G306 -- the pin file of the artifact folder; artifacts are meant to be read.
 }
 
 // validArtifactName accepts a plain file name: no path, nothing hidden. The name comes from
@@ -183,7 +183,7 @@ func (s *Server) storeArtifact(dir, name string, data []byte) (changed bool, err
 		return false, errArtifactRefused("the artifact is larger than the limit")
 	}
 	path := filepath.Join(dir, name)
-	old, readErr := os.ReadFile(path)
+	old, readErr := os.ReadFile(path) // #nosec G304 -- name was checked to be a plain file name, so path stays inside the artifact folder.
 	exists := readErr == nil
 	if exists && bytes.Equal(old, data) {
 		return false, nil
@@ -194,10 +194,10 @@ func (s *Server) storeArtifact(dir, name string, data []byte) (changed bool, err
 	if artifactBytesUnder(s.opts.ArtifactDir)-int64(len(old))+int64(len(data)) > maxArtifactTotalBytes {
 		return false, errArtifactRefused("the artifact store is full")
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- the artifact folder; artifacts are meant to be read.
 		return false, err
 	}
-	return true, os.WriteFile(path, data, 0o644)
+	return true, os.WriteFile(path, data, 0o644) // #nosec G306 -- an artifact, checked to be a plain file name; artifacts are meant to be read.
 }
 
 // collectArtifacts copies the files the agent left in the workspace into the session's own
@@ -364,7 +364,7 @@ func (s *Server) handleGetArtifact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- an artifact listed from its own folder.
 	if err != nil {
 		writeError(w, http.StatusNotFound, errNoArtifact)
 		return

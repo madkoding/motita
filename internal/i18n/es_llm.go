@@ -2,7 +2,7 @@ package i18n
 
 // The sentences a failed call to an LLM provider is shown with (internal/llm/friendly.go), in
 // Spanish. They are swapped inside longer messages, so each one is a whole sentence.
-var esLLM = map[string]string{
+var esLLM = map[string]string{ // #nosec G101 -- translation text; "token" here is a model token, not a credential.
 	"The provider rejected the API key or the login.": "El proveedor rechazó la clave de API o el inicio " +
 		"de sesión.",
 	"The key has no permission for this model or action.": "La clave no tiene permiso para este modelo o esta acción.",

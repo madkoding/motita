@@ -138,10 +138,11 @@ func (a *Agent) keepShot(res desktop.Result) string {
 
 // writePreview writes a picture under the preview folder.
 func writePreview(path string, data []byte) error {
+	// #nosec G301 -- a folder the person's desktop action writes into, readable like any other of theirs.
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o644)
+	return os.WriteFile(path, data, 0o644) // #nosec G306 -- a file the person asked for, created with the usual mode for their files.
 }
 
 // takeShot is the picture the next round shows the model, once.

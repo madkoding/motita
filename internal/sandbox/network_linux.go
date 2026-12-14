@@ -64,7 +64,7 @@ func relayInNamespace(spec Spec) error {
 		return err
 	}
 	// nosemgrep: dangerous-exec-command -- exe is this very binary, from os.Executable, never user input.
-	cmd := exec.Command(exe, ChildMarker, encoded)
+	cmd := exec.Command(exe, ChildMarker, encoded) // #nosec G204 -- exe is this same motita binary, started as the isolation child.
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.SysProcAttr = userNamespaceAttributes()
 	cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL

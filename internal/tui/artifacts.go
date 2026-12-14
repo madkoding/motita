@@ -87,6 +87,7 @@ func (t *TUI) saveArtifact(ctx context.Context, b ArtifactBrowser, name string) 
 		t.addMessage(AuthorSystem, err.Error())
 		return
 	}
+	// #nosec G302 G304 -- a plain file name, checked above, created in the folder the person runs motita from.
 	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, os.ErrExist) {
 		t.addMessage(AuthorSystem, t.trf("%s already exists here: move it or rename it first", name))

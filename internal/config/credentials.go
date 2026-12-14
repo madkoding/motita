@@ -68,7 +68,7 @@ func homeCredentialKey(provider string) string {
 // and the obvious hand edits of it (no `export`, double quotes, a bare value), and nothing is ever
 // executed or expanded.
 func readCredentials(path string) map[string]string {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- motita's own credentials file under its configuration folder.
 	if err != nil {
 		return nil
 	}

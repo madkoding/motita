@@ -114,7 +114,7 @@ func readPreview(workspace, path string) (previewEvent, bool) {
 	if !insideWorkspace(workspace, filepath.Dir(path)) {
 		return previewEvent{}, false
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- a file of the project, inside the root checked by the caller.
 	if err != nil {
 		return previewEvent{}, false
 	}

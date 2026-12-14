@@ -214,7 +214,7 @@ func uncommittedGitignore(ctx context.Context, repoDir string) string {
 	if err != nil || strings.TrimSpace(string(out)) == "" {
 		return ""
 	}
-	body, err := os.ReadFile(filepath.Join(repoDir, ".gitignore"))
+	body, err := os.ReadFile(filepath.Join(repoDir, ".gitignore")) // #nosec G304 -- the repository's own .gitignore.
 	if err != nil {
 		return ""
 	}

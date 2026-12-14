@@ -38,7 +38,7 @@ func (k *Keys) Public() string { return b64.EncodeToString(k.pub) }
 
 // LoadKeys reads the key saved at path, and creates and saves one the first time.
 func LoadKeys(path string) (*Keys, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- motita's own web push key file.
 	if errors.Is(err, fs.ErrNotExist) {
 		return createKeys(path)
 	}

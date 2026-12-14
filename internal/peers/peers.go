@@ -254,7 +254,7 @@ func Open(path, hostname string) (*Registry, error) {
 	r := &Registry{path: path, hostname: strings.TrimSpace(hostname), Now: time.Now, live: map[string]*sighting{},
 		requests: map[string]*pending{}, asks: map[string]Ask{}, running: map[string]int{}}
 	if path != "" {
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) // #nosec G304 -- motita's own peers file under its state folder.
 		switch {
 		case err == nil:
 			if err := json.Unmarshal(data, &r.doc); err != nil {

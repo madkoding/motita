@@ -28,7 +28,7 @@ import (
 // pays for them (x-goog-user-project), as the Gemini API's OAuth guide requires.
 const (
 	GoogleAuthURL  = "https://accounts.google.com/o/oauth2/v2/auth"
-	GoogleTokenURL = "https://oauth2.googleapis.com/token"
+	GoogleTokenURL = "https://oauth2.googleapis.com/token" // #nosec G101 -- a public OAuth endpoint URL, no credential.
 	// GeminiScopes are the scopes the Gemini API documents for OAuth.
 	GeminiScopes = "https://www.googleapis.com/auth/cloud-platform " +
 		"https://www.googleapis.com/auth/generative-language.retriever"
@@ -151,7 +151,7 @@ func ADCPath(home string) string {
 }
 
 func fileExists(p string) bool {
-	_, err := os.Stat(p)
+	_, err := os.Stat(p) // #nosec G703 -- metadata only: the answer is a bool.
 	return err == nil
 }
 
@@ -159,7 +159,7 @@ func fileExists(p string) bool {
 // "authorized_user" credentials are accepted: a service account key is a
 // different kind of secret and is not copied around.
 func GeminiFromADC(path, project string) (Credential, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- gcloud's own credentials file, at the path the person chose.
 	if err != nil {
 		return Credential{}, fmt.Errorf(
 			"no gcloud credentials at %s (run `gcloud auth application-default login`): %w", path, err)

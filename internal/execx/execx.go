@@ -85,6 +85,7 @@ func Run(ctx context.Context, p Request) (string, bool, int, error) {
 	childCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// #nosec G204 -- running the command the agent asked for is the purpose of this package; the sandbox limits it.
 	cmd := exec.CommandContext(childCtx, p.Command, p.Args...)
 	cmd.Dir = p.Dir
 	if p.Environment != nil {

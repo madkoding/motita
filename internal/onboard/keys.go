@@ -259,7 +259,7 @@ func (s *session) readEscape() string {
 	if intro != '[' && intro != 'O' {
 		// Not a sequence: a bare Escape, and the key typed after it is put back to be read as
 		// itself.
-		s.in.UnreadByte()
+		_ = s.in.UnreadByte()
 		return string(seq)
 	}
 	seq = append(seq, intro)

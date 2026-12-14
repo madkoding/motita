@@ -859,7 +859,7 @@ func load(path string, requireKey bool) (Config, error) {
 	cfg := Default()
 
 	if path != "" {
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) // #nosec G304 -- the configuration file this process was started with.
 		if err != nil {
 			return cfg, fmt.Errorf("could not read the configuration %q: %w", path, err)
 		}

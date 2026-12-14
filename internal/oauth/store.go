@@ -98,7 +98,7 @@ func LoadCredential(dir, provider string) (Credential, error) {
 	if err != nil {
 		return Credential{}, err
 	}
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(file) // #nosec G304 -- motita's own credential file, in a 0700 folder.
 	if errors.Is(err, fs.ErrNotExist) {
 		return Credential{}, ErrNoCredential
 	}
@@ -132,6 +132,7 @@ func SaveCredential(dir string, c Credential) error {
 		return fmt.Errorf("could not create %s: %w", dir, err)
 	}
 	c.UpdatedAt = time.Now().UTC()
+	// #nosec G117 -- the credential is meant to be stored: written 0600 in a 0700 folder just below.
 	data, _ := json.MarshalIndent(c, "", "  ") // a struct of strings and times always encodes
 	// The temporary name carries the pid, so two processes renewing at once do not
 	// write into each other's file before the rename.
@@ -140,7 +141,7 @@ func SaveCredential(dir string, c Credential) error {
 		return fmt.Errorf("could not write the login: %w", err)
 	}
 	if err := os.Rename(tmp, file); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return fmt.Errorf("could not store the login: %w", err)
 	}
 	return nil

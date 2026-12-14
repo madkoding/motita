@@ -127,7 +127,7 @@ func psEncode(script string) string {
 	units := utf16.Encode([]rune(script))
 	b := make([]byte, 0, 2*len(units))
 	for _, u := range units {
-		b = append(b, byte(u), byte(u>>8))
+		b = append(b, byte(u), byte(u>>8)) // #nosec G115 -- UTF-16LE encoding: each byte is taken from a 16-bit unit on purpose.
 	}
 	return base64.StdEncoding.EncodeToString(b)
 }

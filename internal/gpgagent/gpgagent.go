@@ -52,7 +52,7 @@ var (
 	getenv  = os.Getenv
 	stat    = os.Stat
 	command = func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, name, args...)
+		cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- name is gpgconf or gpg-agent, fixed by the callers.
 		cmd.Env = append(os.Environ(), env...)
 		return cmd.Output()
 	}

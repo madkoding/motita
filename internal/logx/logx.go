@@ -196,7 +196,7 @@ func (l *Logger) log(level Level, msg string, fields ...any) {
 		}
 	}
 	if l.console && l.out != nil {
-		l.out.Write(line)
+		_, _ = l.out.Write(line)
 	}
 }
 
@@ -205,7 +205,7 @@ func (l *Logger) rotateIfNeeded() {
 	if l.maxByte <= 0 || l.written < l.maxByte || l.file == nil {
 		return
 	}
-	l.file.Close()
+	_ = l.file.Close()
 	l.file = nil
 
 	if l.backups > 0 {
@@ -213,11 +213,11 @@ func (l *Logger) rotateIfNeeded() {
 		for i := l.backups - 1; i >= 1; i-- {
 			old := fmt.Sprintf("%s.%d", l.path, i)
 			fresh := fmt.Sprintf("%s.%d", l.path, i+1)
-			os.Rename(old, fresh)
+			_ = os.Rename(old, fresh)
 		}
-		os.Rename(l.path, l.path+".1")
+		_ = os.Rename(l.path, l.path+".1")
 	} else {
-		os.Remove(l.path)
+		_ = os.Remove(l.path)
 	}
 
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND|os.O_TRUNC, 0o600)

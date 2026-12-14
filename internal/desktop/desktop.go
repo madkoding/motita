@@ -144,6 +144,7 @@ func firstFound(look func(string) (string, error), names ...string) string {
 func runCmd(ctx context.Context, c cmd) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
+	// #nosec G204 -- c is one of the fixed desktop helpers (xdotool, osascript and the like), not input.
 	out, err := exec.CommandContext(ctx, c.name, c.args...).CombinedOutput()
 	if err != nil {
 		return string(out), fmt.Errorf("%s failed: %w: %s", c.name, err, strings.TrimSpace(string(out)))

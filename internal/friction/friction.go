@@ -101,7 +101,7 @@ func Open(path string) (*Journal, error) {
 	if path == "" {
 		return j, nil
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- motita's own friction log, a path it builds itself.
 	if os.IsNotExist(err) {
 		return j, nil
 	}

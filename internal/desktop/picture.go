@@ -38,7 +38,7 @@ func (d *Desktop) shot(ctx context.Context) (Result, error) {
 	if _, err := d.steps(ctx, "taking a picture of the screen", d.be.shot(file)); err != nil {
 		return Result{}, err
 	}
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(file) // #nosec G304 -- the screenshot the desktop helper just wrote.
 	if err != nil {
 		return Result{}, fmt.Errorf("the picture of the screen was not written: %w", err)
 	}
@@ -115,6 +115,7 @@ func average(src image.Image, x0, y0, x1, y1 int) colorRGBA {
 			r, g, bl, n = r+uint64(cr), g+uint64(cg), bl+uint64(cb), n+1
 		}
 	}
+	// #nosec G115 -- an average of 16-bit channels shifted right by 8 always fits a byte.
 	return colorRGBA{uint8(r / n >> 8), uint8(g / n >> 8), uint8(bl / n >> 8)}
 }
 

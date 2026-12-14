@@ -57,7 +57,7 @@ func LoadOrCreateToken(path string) (string, error) {
 		return "", fmt.Errorf("no token file was configured")
 	}
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- motita's own gateway token file.
 	switch {
 	case err == nil:
 		return usableToken(path, data)
@@ -99,7 +99,7 @@ func ReadToken(path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
 		return "", fmt.Errorf("no token file was configured: a client needs one to reach a gateway")
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- motita's own gateway token file.
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", fmt.Errorf(

@@ -686,6 +686,7 @@ func spawnDetached(ctx context.Context, spec spawnSpec) error {
 	if strings.TrimSpace(spec.Listen) != "" {
 		args = append(args, "-gateway", spec.Listen)
 	}
+	// #nosec G204 -- ExePath is this same motita binary, started again as the gateway with fixed flags.
 	cmd := exec.CommandContext(ctx, spec.ExePath, args...)
 	detach(cmd)
 	// The output is discarded rather than inherited: the service outlives this terminal, and a

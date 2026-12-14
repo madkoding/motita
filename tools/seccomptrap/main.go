@@ -83,7 +83,7 @@ func main() {
 
 	code := filter()
 	// struct sock_fprog on a 64-bit system: u16 len, 6 bytes of padding, a pointer.
-	fprog := binary.LittleEndian.AppendUint16(nil, uint16(len(code)/8))
+	fprog := binary.LittleEndian.AppendUint16(nil, uint16(len(code)/8)) // #nosec G115 -- a BPF program is far below 65536 instructions.
 	fprog = append(fprog, 0, 0, 0, 0, 0, 0)
 	fprog = binary.LittleEndian.AppendUint64(fprog, uint64(kernelBuffer(code)))
 
@@ -94,6 +94,7 @@ func main() {
 	if errno != 0 {
 		fail("PR_SET_SECCOMP: %v", errno)
 	}
+	// #nosec G204 G702 -- test harness: it runs its argument under a seccomp filter on purpose.
 	if err := syscall.Exec(os.Args[1], os.Args[1:], os.Environ()); err != nil {
 		fail("exec %s: %v", os.Args[1], err)
 	}

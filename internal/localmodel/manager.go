@@ -309,7 +309,7 @@ func (m *Manager) installRuntime(ctx context.Context) error {
 	if findServer(dest, m.probe.goos) == "" {
 		return fmt.Errorf("%s holds no %s", a.Name, serverName(m.probe.goos))
 	}
-	return os.WriteFile(m.currentFile(), []byte(r.Tag+"\n"), 0o644)
+	return os.WriteFile(m.currentFile(), []byte(r.Tag+"\n"), 0o644) // #nosec G306 -- the name of the installed runtime version, not secret.
 }
 
 func (m *Manager) installModel(ctx context.Context) error {
@@ -369,6 +369,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	port := freePort(PreferredPort)
 	key := "motita-local-" + rand.Text()
 	nctx, layers := plan(*st.GPU)
+	// #nosec G204 -- bin is the llama-server motita installed; the arguments are built here.
 	cmd := exec.Command(bin, serverArgs(m.modelPath(), port, nctx, layers)...)
 	cmd.Dir = filepath.Dir(bin)
 	cmd.Env = serverEnv(os.Environ(), filepath.Dir(bin), m.probe.goos, key)

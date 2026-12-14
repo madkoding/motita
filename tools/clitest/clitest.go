@@ -121,7 +121,7 @@ func testAnswersHealthz(t contractT, tool Tool) {
 	// Handing the port to a subprocess is exactly the case a hardcoded number cannot cover:
 	// the child binds it a moment later, so it has to be free NOW.
 	port := strconv.Itoa(reservePort(t, tool.Port))
-	cmd := exec.Command(binary, "-port", port, "-host", loopbackHost)
+	cmd := exec.Command(binary, "-port", port, "-host", loopbackHost) // #nosec G204 -- test harness: the binary under test, on loopback.
 	cmd.Env = append(os.Environ(), tool.Marker+"=1")
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -130,16 +130,16 @@ func testAnswersHealthz(t contractT, tool Tool) {
 		t.Fatal(err)
 	}
 	defer func() {
-		cmd.Process.Kill()
-		cmd.Wait()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
 	}()
 
 	url := "http://127.0.0.1:" + port + healthzPath
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		resp, err := http.Get(url)
+		resp, err := http.Get(url) // #nosec G107 -- test harness: a loopback URL of the binary under test.
 		if err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return // it is up and answering
 			}
@@ -161,7 +161,7 @@ func testReportsAListenFailure(t contractT, tool Tool) {
 	if err != nil {
 		t.Skip("could not locate the test binary")
 	}
-	cmd := exec.Command(binary, "-port", "1")
+	cmd := exec.Command(binary, "-port", "1") // #nosec G204 -- test harness: the binary under test.
 	cmd.Env = append(os.Environ(), tool.Marker+"=1", tool.ForceFailure+"=1")
 	var errs strings.Builder
 	cmd.Stderr = &errs
@@ -232,9 +232,9 @@ func testRealServerBindsAndServes(t contractT, tool Tool) {
 	url := "http://" + addr + healthzPath
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
-		resp, err := http.Get(url)
+		resp, err := http.Get(url) // #nosec G107 -- test harness: a loopback URL of the binary under test.
 		if err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return
 			}

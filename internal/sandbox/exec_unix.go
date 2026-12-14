@@ -11,5 +11,5 @@ import "syscall"
 // It never returns when the command starts. The error is what the caller reports
 // with the reserved code 127.
 func execCommand(argv0 string, argv []string, envv []string) error {
-	return syscall.Exec(argv0, argv, envv)
+	return syscall.Exec(argv0, argv, envv) // #nosec G204 -- the sandbox child replacing itself with the command it was built to run.
 }

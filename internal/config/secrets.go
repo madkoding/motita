@@ -90,7 +90,7 @@ func SetSecret(configPath, name, value string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("the variables file cannot be written: %w", err)
 	}
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- motita's own secrets file, in a 0700 folder.
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("the variables file cannot be read: %w", err)
 	}

@@ -72,6 +72,7 @@ func New() *Client {
 
 // runCommand is exec.CommandContext with the output collected, out of Client so a test replaces it.
 func runCommand(ctx context.Context, bin string, args ...string) ([]byte, error) {
+	// #nosec G204 -- bin is the tailscale CLI found by LookPath; the arguments are built here.
 	return exec.CommandContext(ctx, bin, args...).CombinedOutput()
 }
 

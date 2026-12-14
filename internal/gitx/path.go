@@ -63,5 +63,5 @@ func SamePath(a, b string) bool {
 // failure for a missing parent reads like a git problem rather than the missing
 // folder it is.
 func prepareParent(path string) error {
-	return os.MkdirAll(filepath.Dir(path), 0o755)
+	return os.MkdirAll(filepath.Dir(path), 0o755) // #nosec G301 -- a folder inside the repository the person opened.
 }

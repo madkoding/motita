@@ -238,7 +238,7 @@ func createWorkDir(op *Options) error {
 	if op.Dir == "" {
 		op.Dir = "."
 	}
-	if err := os.MkdirAll(op.Dir, 0o755); err != nil {
+	if err := os.MkdirAll(op.Dir, 0o755); err != nil { // #nosec G301 -- the working folder of the run, inside the workspace.
 		return fmt.Errorf("could not create the working directory %q: %w", op.Dir, err)
 	}
 	return nil
@@ -440,7 +440,7 @@ func (s *Sandbox) prepare(p execx.Request, extraEnv []string) (preparedRun, erro
 	if workDir == "" {
 		workDir = s.base
 	}
-	if err := os.MkdirAll(workDir, 0o755); err != nil {
+	if err := os.MkdirAll(workDir, 0o755); err != nil { // #nosec G301 -- the working folder of the run, inside the workspace.
 		return preparedRun{}, fmt.Errorf("could not prepare the working directory %q: %w", workDir, err)
 	}
 	// Resolve to an absolute path HERE, while the process is still in the
@@ -797,7 +797,7 @@ func (s *Sandbox) gpgHome() string {
 // variable so a test can observe the working directory it is given without
 // launching a process.
 var launchCommand = func(ctx context.Context, command string, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, command, args...)
+	return exec.CommandContext(ctx, command, args...) // #nosec G204 -- running the command the agent asked for, under the sandbox, is the purpose here.
 }
 
 // launch starts the isolation child and collects its output.

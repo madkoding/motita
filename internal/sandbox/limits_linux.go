@@ -129,6 +129,7 @@ func unappliedLimits(l Limits) ([]string, error) {
 	if len(lines) == 0 {
 		return nil, nil
 	}
+	// #nosec G204 -- probeShell is the system shell; the lines are ulimit probes built here.
 	out, err := exec.Command(probeShell, "-c", strings.Join(lines, "; ")).Output()
 	if err != nil {
 		return nil, err

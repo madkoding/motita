@@ -82,7 +82,7 @@ type Store struct {
 // OpenStore reads the subscriptions saved at path; a missing file is an empty list.
 func OpenStore(path string) (*Store, error) {
 	s := &Store{path: path}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- motita's own web push subscriptions file.
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
 	}

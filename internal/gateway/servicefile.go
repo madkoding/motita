@@ -135,7 +135,7 @@ func ReadServiceFile(path string) (ServiceFile, error) {
 	if strings.TrimSpace(path) == "" {
 		return svc, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the service file motita installed itself.
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return svc, nil

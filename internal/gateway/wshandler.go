@@ -176,7 +176,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	connCancel()
 	// A query blocked writing to a client that stopped reading is freed by closing the connection:
 	// its write fails, it returns, and Wait below does not hang on it.
-	conn.Close()
+	_ = conn.Close()
 	client.queries.Wait()
 }
 
@@ -509,7 +509,7 @@ func (cl *wsClient) close(code uint16, reason string) {
 	_ = cl.conn.SetWriteDeadline(time.Now().Add(cl.writeTimeout()))
 	_ = wsWriteClose(cl.conn, code, reason)
 	cl.writeMu.Unlock()
-	cl.conn.Close()
+	_ = cl.conn.Close()
 }
 
 // isClosedConnErr reports whether an error is the result of a closed connection (EOF, a reset, or a
