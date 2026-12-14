@@ -16,12 +16,18 @@ type openAIMessage struct {
 	Content    any        `json:"content"` // the text, or text and image parts (see openAIContent)
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
+	// ReasoningContent is an assistant turn's thinking, sent back to a DeepSeek model only (see
+	// cachedOpenAIMessages).
+	ReasoningContent string `json:"reasoning_content,omitempty"`
 }
 
 type openAIChoice struct {
 	Message struct {
 		Content   string     `json:"content"`
 		ToolCalls []ToolCall `json:"tool_calls"`
+		// The thinking, under the two names the OpenAI-compatible servers give it.
+		ReasoningContent string `json:"reasoning_content"`
+		Reasoning        string `json:"reasoning"`
 	} `json:"message"`
 	FinishReason string `json:"finish_reason"`
 }
@@ -151,6 +157,7 @@ func (c *Client) callOpenAITools(ctx context.Context, messages []Message, tools 
 	}
 	return Reply{
 		Content:      choice.Message.Content,
+		Thinking:     choice.Message.ReasoningContent + choice.Message.Reasoning,
 		Calls:        choice.Message.ToolCalls,
 		FinishReason: choice.FinishReason,
 		Usage:        usage.usage(),
@@ -310,6 +317,7 @@ func (s *openAIStream) handle(chunk openAIStreamChunk) bool {
 func (s *openAIStream) emit(delta openAIStreamDelta) {
 	if thought := delta.ReasoningContent + delta.Reasoning; thought != "" {
 		s.out <- StreamChunk{Event: StreamThinking, Text: thought}
+		s.acc.Handle(StreamChunk{Event: StreamThinking, Text: thought})
 	}
 	if delta.Content != "" {
 		s.out <- StreamChunk{Event: StreamText, Text: delta.Content}

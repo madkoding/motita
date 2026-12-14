@@ -99,6 +99,10 @@ func TestDirectModeChangesAndPassesTheGate(t *testing.T) {
 	if got := second[len(second)-1]; got.Role != "tool" || !strings.Contains(got.Content, "yes") {
 		t.Fatalf("the shell output did not reach the model: %+v", got)
 	}
+	// The turn that asked for the tools goes back with its thinking (DeepSeek refuses it otherwise).
+	if got := second[len(second)-3]; got.Role != "assistant" || got.Thinking != "hmm" {
+		t.Errorf("the assistant turn sent back: %+v", got)
+	}
 	if !strings.Contains(second[0].Content, e.dir) || !strings.Contains(second[0].Content, "Conversation so far") {
 		t.Errorf("the system prompt: %q", second[0].Content)
 	}

@@ -45,7 +45,11 @@ type Message struct {
 	Content    string     // text of the turn (empty when the turn is only calls)
 	ToolCalls  []ToolCall // for assistant turns that ask for tool results
 	ToolCallID string     // for tool turns, matching the assistant call
-	Images     []Image    // pictures a user turn shows the model (see image.go)
+	// Thinking is what the model reasoned before an assistant turn, when its provider sent it.
+	// DeepSeek wants it back on every later request of a conversation with tools (a 400
+	// otherwise); the other providers are not sent it.
+	Thinking string
+	Images   []Image // pictures a user turn shows the model (see image.go)
 	// Stable is how many leading bytes of Content are the same on every call of the run - the
 	// instructions before the task and its history. A provider with an explicit prompt cache
 	// (Anthropic) is told it may keep them; the others cache a repeated prefix on their own.
@@ -83,6 +87,9 @@ type Client struct {
 	noSchema atomic.Bool
 	// noCache is set once the provider has refused the prompt-cache fields (see refusedCache).
 	noCache atomic.Bool
+	// noThinkingOff is set once the provider has refused the field that turns a DeepSeek model's
+	// thinking off (see refusedThinkingOff).
+	noThinkingOff atomic.Bool
 	// unnamedCacheRefusals counts the refusals of the cache marks that did not name the cache.
 	unnamedCacheRefusals atomic.Int32
 }

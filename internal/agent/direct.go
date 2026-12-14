@@ -213,7 +213,9 @@ func (r *directRun) step() bool {
 		r.a.report("%s", r.res.Reason)
 		return true
 	}
-	r.msgs = append(r.msgs, llm.Message{Role: "assistant", Content: reply.Content, ToolCalls: reply.Calls})
+	r.msgs = append(r.msgs, llm.Message{
+		Role: "assistant", Content: reply.Content, ToolCalls: reply.Calls, Thinking: reply.Thinking,
+	})
 	if reply.WantsTools() {
 		r.used, r.workedSinceCheck = true, true
 		for i, out := range r.a.directRunAll(r.ctx, reply.Calls) {
@@ -321,10 +323,10 @@ func (a *Agent) directReply(ctx context.Context, msgs []llm.Message) (llm.Reply,
 		switch chunk.Event {
 		case llm.StreamError:
 			return llm.Reply{}, chunk.Error
-		case llm.StreamText, llm.StreamToolCall:
+		case llm.StreamText, llm.StreamToolCall, llm.StreamThinking:
 			acc.Handle(chunk)
 		default:
-			// Thinking and the end of the stream carry nothing the turn keeps.
+			// The end of the stream carries nothing the turn keeps.
 		}
 	}
 	return acc.FinalReply(), nil

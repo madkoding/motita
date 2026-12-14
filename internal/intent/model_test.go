@@ -13,7 +13,7 @@ func answer(text string, err error) Completer {
 
 func TestRefineLetsTheModelDecideWhatTheRulesAlreadyGuessed(t *testing.T) {
 	for _, tc := range []struct{ text, answer, kind string }{
-		{"fix it", `{"kind":"plan"}`, KindPlan},
+		{"Check if the tests pass", `{"kind":"task"}`, KindTask},
 		{"how does it work?", `{"kind":"task"}`, KindTask},
 		{"the cache", `{"kind":"plan"}`, KindPlan},
 	} {
@@ -53,9 +53,10 @@ func TestRefineTakesTheModelsKind(t *testing.T) {
 	}
 }
 
-// TestRefineDoesNotAskWhenTheRulesAreSure: a go-ahead, a problem report and a report that says it
-// does not follow what happens keep the rules' reading, and the model is not asked (G4): "dale"
-// read as a plan by the model left the approved plan unrun.
+// TestRefineDoesNotAskWhenTheRulesAreSure: a go-ahead, a problem report, a report that says it
+// does not follow what happens, an order with a clear verb and an ask to look into something
+// broken keep the rules' reading, and the model is not asked (G4): "dale" read as a plan by the
+// model left the approved plan unrun, and asking about "fix the bug" only delayed the turn.
 func TestRefineDoesNotAskWhenTheRulesAreSure(t *testing.T) {
 	called := false
 	spy := func(context.Context, string, string) (string, error) {
@@ -67,6 +68,10 @@ func TestRefineDoesNotAskWhenTheRulesAreSure(t *testing.T) {
 		{"ok, do it", ReasonGoAhead},
 		{"the tests are failing", ReasonProblem},
 		{"the build is broken and I don't understand", ReasonUnderstand},
+		{"revisa por qué falla el build", ReasonLooksIntoProblem}, // spanish-fixture: classifier input
+		{"Fix the bug in the login", `action "fix"`},
+		{"Agrega tests y haz commit", `action "agrega"`}, // spanish-fixture: classifier input
+		{"can you check the logs and fix the timeout?", `action "fix"`},
 	} {
 		rules := Classify(tc.text)
 		if rules.Reason != tc.reason {
@@ -203,6 +208,16 @@ func TestGateIsTheZeroValue(t *testing.T) {
 	for range 2 {
 		if _, err := c(context.Background(), "", ""); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// TestRefineStillAsksWhenTheRulesGuess: a message the rules read only from a sign of a plan, a
+// question or nothing at all is still the model's to decide.
+func TestRefineStillAsksWhenTheRulesGuess(t *testing.T) {
+	for _, text := range []string{"Check if the tests pass", "how does it work?", "the cache", "revisa el PR 12"} {
+		if d := Refine(context.Background(), Classify(text), answer(`{"kind":"task"}`, nil)); d.Source != SourceModel {
+			t.Errorf("%q: the model was not asked: %+v", text, d)
 		}
 	}
 }
