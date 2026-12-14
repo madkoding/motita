@@ -361,3 +361,43 @@ func TestAReplayedSignedReleaseIsRefused(t *testing.T) {
 		t.Fatalf("a release signed for its own tag installs: %v", err)
 	}
 }
+
+// During a key rotation a build trusts the next key too, so releases signed with it still install
+// on the copies that already updated (the v5.26.0 rotation stranded every older build).
+func TestASignatureByTheNextKeyInstallsDuringARotation(t *testing.T) {
+	pub, _ := newKey(t)
+	next, nextPriv := newKey(t)
+	rel := newSignedRelease(t, func(sums []byte) []byte { return ed25519.Sign(nextPriv, sums) })
+	u, target := rel.updater(t, pub)
+	u.NextPublicKey = next
+
+	if err := u.DownloadAndInstall(context.Background(), &rel.release, func(ProgressEvent) {}); err != nil {
+		t.Fatalf("a release signed with the next key must install: %v", err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "signed binary payload" {
+		t.Errorf("target = %q, want the new binary", got)
+	}
+}
+
+// A refused signature says how to get past it: an install too old to know the current key can
+// only reinstall once with the installer.
+func TestARefusedSignatureNamesTheInstaller(t *testing.T) {
+	pub, _ := newKey(t)
+	next, _ := newKey(t)
+	_, otherPriv := newKey(t)
+	rel := newSignedRelease(t, func(sums []byte) []byte { return ed25519.Sign(otherPriv, sums) })
+	u, target := rel.updater(t, pub)
+	u.NextPublicKey = next
+
+	err := u.DownloadAndInstall(context.Background(), &rel.release, func(ProgressEvent) {})
+	if err == nil || !strings.Contains(err.Error(), "install.sh") || !strings.Contains(err.Error(), "install.ps1") {
+		t.Fatalf("the refusal must name the installers, got %v", err)
+	}
+	assertUntouched(t, target)
+}
+
+func TestNoRotationIsUnderWayByDefault(t *testing.T) {
+	if u := New("v1.0.0", ""); u.NextPublicKey != nil && NextReleasePublicKey == "" {
+		t.Error("an empty NextReleasePublicKey must mean no next key")
+	}
+}

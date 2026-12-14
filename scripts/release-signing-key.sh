@@ -11,6 +11,13 @@
 #     internal/updater/updater.go, RELEASE_PUBLIC_KEY in scripts/install.sh and
 #     $ReleasePublicKey in scripts/install.ps1 (then copied to site/).
 #
+# ROTATING an existing key: do NOT swap the secret and ReleasePublicKey at once.
+# Installed copies only trust the keys they embed, so they would refuse every
+# release signed with the new one (what happened at v5.26.0). Paste the new
+# public key into NextReleasePublicKey first and release (still signed with the
+# old secret); only later store the new secret and move the key into
+# ReleasePublicKey and the installers. internal/updater/updater.go has the steps.
+#
 # Until the public key is embedded, the updater and the installers keep the
 # checksum-only behaviour; once it is, an unsigned release is refused.
 #
@@ -34,11 +41,17 @@ pub="$(openssl pkey -in "$key" -pubout | sed '1d;$d' | tr -d '\n')"
 
 cat <<EOF
 Private key: $key
-  Store it as the repository secret, then delete the file:
+  Store it as the repository secret (now for a first key; only at step 2 of a
+  rotation, so keep the file safe until then), then delete the file:
     gh secret set RELEASE_SIGNING_KEY < "$key"
     rm -f "$key"
 
-Public key (paste it into the three files below, then commit):
+First key? Paste the public key into the three files below, then commit.
+Rotating? Paste it ONLY into NextReleasePublicKey in internal/updater/updater.go,
+release, and keep the old secret until users have updated (see that file).
+
+Public key:
+
   $pub
 
   internal/updater/updater.go   const ReleasePublicKey = "$pub"
