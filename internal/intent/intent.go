@@ -454,7 +454,7 @@ func readClause(words []string) (string, string) {
 		return KindPlan, "asks for a plan"
 	}
 	if ok {
-		return KindTask, `action "` + verb + `"`
+		return KindTask, actionReason + verb + `"`
 	}
 	if i := skipPolite(words); i < len(words) && planWord(words[i]) && !questionWords[words[i]] {
 		if inspects(words[i]) && reportsProblem(strings.Join(words[i+1:], " ")) {
@@ -504,7 +504,7 @@ func asks(words []string) (string, string, bool) {
 		case len(rest) > 0 && (planWord(rest[0]) || planWord(strings.TrimSuffix(rest[0], "ing"))):
 			return KindPlan, `asks to "` + rest[0] + `"`, true
 		case len(rest) > 0 && actionVerbs[englishBase(rest[0])]:
-			return KindTask, `action "` + englishBase(rest[0]) + `"`, true
+			return KindTask, actionReason + englishBase(rest[0]) + `"`, true
 		case len(rest) > 0 && r.always:
 			return KindTask, `asks "` + phrase + `"`, true
 		default:
