@@ -71,7 +71,7 @@ ${flow("The five setup steps", [["Provider", "Which model answers"], ["Connect",
     blurb: "The full-screen interface you get by typing motita.",
     body: `
 <p>Run <code>motita</code> with no arguments and you get a complete terminal interface, written against the Go standard library alone.</p>
-<img src="shots/tui-welcome.webp" alt="The terminal interface right after the setup" width="987" height="659" loading="lazy" />
+<img src="shots/tui-welcome.webp" alt="The terminal interface right after the setup" width="948" height="632" loading="lazy" />
 <h2>What you see</h2>
 <ul>
 <li><strong>Who is answering.</strong> One line names the provider and model and how hard it thinks. If there is no key, it says so in words and tells you how to add one.</li>
@@ -117,7 +117,7 @@ ${flow("How a task runs", [["You ask", "Type a task in Task mode"], ["It works",
     blurb: "The same agent from a browser or a phone, served from one port.",
     body: `
 <p>Every motita process is also a <strong>gateway</strong>: it listens on <code>127.0.0.1:7477</code> behind a token, and the terminal you are looking at is just one of its clients. A web page or a phone can join the same conversation, with the same skills and the same history.</p>
-<img src="shots/webui-phone.webp" alt="The browser interface on a phone" class="phone" width="600" height="1298" loading="lazy" />
+<img src="shots/webui-phone.webp" alt="The browser interface on a phone" class="phone" width="600" height="1022" loading="lazy" />
 <h2>How the pieces connect</h2>
 ${hub("The terminal, browser, phone and scripts all talk to one gateway, which runs the sessions", [{ name: "Terminal", sub: "-connect" }, { name: "Browser", sub: "same port" }, { name: "Phone", sub: "installed PWA" }, { name: "Scripts", sub: "HTTP · SSE · WS" }], { name: "Gateway", sub: "127.0.0.1:7477 · one token" }, { name: "Sessions and the agent", sub: "each with its own worktree and sandbox" })}
 <h2>The browser interface</h2>
