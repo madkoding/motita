@@ -453,6 +453,19 @@ else
   esac
 fi
 
+# The same script as CI's hygiene job: the Node that release.yml sets up must satisfy the
+# engines of every package in package-lock.json, or no release is ever published.
+if ! command -v node >/dev/null 2>&1; then
+  printf '  ..   the release Node check did not run: node is not installed\n'
+elif rel_out="$(node scripts/check-release-node.mjs 2>&1)"; then
+  ok "$rel_out"
+else
+  case "$?" in
+    2) printf '  ..   %s: the release Node check did not run\n' "$rel_out" ;;
+    *) bad "$rel_out" ;;
+  esac
+fi
+
 step "8. end-to-end tests on linux"
 # Every linux architecture the project publishes is exercised.
 for arch in 386 amd64 arm arm64; do
