@@ -218,17 +218,22 @@ func expansionEnd(runes []rune, i int) int {
 	switch {
 	case next == '{':
 		return braceEnd(runes, i)
-	case next < 128 && isNameRune(byte(next)) && !(next >= '0' && next <= '9'):
+	case nameRune(next) && (next < '0' || next > '9'):
 		j := i + 1
-		for j < len(runes) && runes[j] < 128 && isNameRune(byte(runes[j])) {
+		for j < len(runes) && nameRune(runes[j]) {
 			j++
 		}
 		return j
-	case next < 128 && strings.IndexByte("0123456789@*#?!$-", byte(next)) >= 0:
+	case strings.ContainsRune("0123456789@*#?!$-", next):
 		return i + 2
 	default:
 		return i
 	}
+}
+
+// nameRune says r can continue a variable's name: an ASCII letter, digit or underscore.
+func nameRune(r rune) bool {
+	return r == '_' || strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", r)
 }
 
 // braceEnd is the index past the `}` that closes `${` at i, or i when it is not closed or holds
