@@ -96,8 +96,8 @@ type Completer func(ctx context.Context, system, user string) (string, error)
 
 // Refine asks the model whether the message wants a plan or a task, and the model decides: word
 // lists cannot follow every way people ask (reported from real use: "auto mode should ask the
-// cheap model, not decide it with ordinary ifs"). A message the rules read with a sure reason (see
-// sureReasons) is not asked about: the call costs up to ModelTimeout before the turn starts, and
+// cheap model, not decide it with ordinary ifs"). A message the rules are sure of (see sure) is
+// not asked about: the call costs up to ModelTimeout before the turn starts, and
 // the model could only agree or be wrong. Every other message that does not name its mode is
 // asked about, whatever the rules guessed. The rules' guess in d is what is kept when there is no
 // model or the call fails (an error, a timeout, a resting Gate, an answer that is not one of the
@@ -125,13 +125,23 @@ func Refine(ctx context.Context, d Decision, complete Completer) Decision {
 }
 
 // sureReasons are the rules' reasons that leave nothing for the model to decide: a go-ahead
-// matches a whole message from a closed list, and a problem report (or one that says it does not
-// follow what happens) is only read when no order and no sign of a plan turned up.
-var sureReasons = map[string]bool{ReasonGoAhead: true, ReasonProblem: true, ReasonUnderstand: true}
+// matches a whole message from a closed list, a problem report (or one that says it does not
+// follow what happens) is only read when no order and no sign of a plan turned up, and an ask to
+// look into something broken wants the fix the model would also pick.
+var sureReasons = map[string]bool{
+	ReasonGoAhead: true, ReasonProblem: true, ReasonUnderstand: true, ReasonLooksIntoProblem: true,
+}
 
-// sure says the rules decided d with one of the sureReasons.
+// actionReason opens the Reason of a clause that orders work with a verb of actionVerbs.
+const actionReason = `action "`
+
+// sure says the rules decided d with one of the sureReasons, or from an order with a clear verb
+// ("fix the login", "agrega tests", spanish-fixture: classifier input). An order is only read
+// after the explicit modes, the go-aheads and the asks not to change anything, and a question
+// that is not a polite request never yields one, so the model could only agree or be wrong; and
+// it costs up to ModelTimeout before the turn starts (reported from real use: slow to start).
 func sure(d Decision) bool {
-	return d.Source == SourceHeuristic && sureReasons[d.Reason]
+	return d.Source == SourceHeuristic && (sureReasons[d.Reason] || strings.HasPrefix(d.Reason, actionReason))
 }
 
 // modelKind reads the model's answer: the JSON object it was asked for, found inside whatever
