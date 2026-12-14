@@ -701,6 +701,17 @@ jobs:
           else
             echo "::warning::ReleasePublicKey is still the empty placeholder; clients will not check this signature yet"
           fi
+          # The installers carry the key on their own. One that lags behind the updater
+          # refuses the release with "SHA256SUMS.sig does not verify against the release
+          # key", which is what the stale mirror did after the v5.26.0 rotation.
+          for f in scripts/install.sh site/install.sh; do
+            k="$(sed -n 's/^RELEASE_PUBLIC_KEY="\(.*\)"$/\1/p' "../$f")"
+            [ "$k" = "$pub" ] || { echo "::error file=$f::its RELEASE_PUBLIC_KEY is not the updater's ReleasePublicKey"; exit 1; }
+          done
+          for f in scripts/install.ps1 site/install.ps1; do
+            k="$(sed -n "s/^\$ReleasePublicKey = '\(.*\)'\$/\1/p" "../$f")"
+            [ "$k" = "$pub" ] || { echo "::error file=$f::its ReleasePublicKey is not the updater's ReleasePublicKey"; exit 1; }
+          done
 
       - name: Build provenance for the binaries
         # Verifiable with: gh attestation verify <binary> --repo madkoding/motita
@@ -711,18 +722,66 @@ jobs:
       # semantic-release created this tag's release as a draft. This step finds it
       # by tag, uploads the files and then publishes it (no `draft: true` here), so
       # the release turns public only with every binary already attached.
+      #
+      # The installers go up with it, outside SHA256SUMS: the site's /install.sh and
+      # /install.ps1 redirect to releases/latest/download (vercel.json), so the
+      # installer a user runs is always the one released with the binaries it checks.
+      #
+      # make_latest is false: the `latest` job below installs the release the way a
+      # user does and only then marks it latest, so releases/latest (install.sh, the
+      # updater, the site) never points at a release that fails its own signature.
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: |
             dist/*
+            scripts/install.sh
+            scripts/install.ps1
           generate_release_notes: true
+          make_latest: false
 
-  # The site advertises the version, so it publishes only once that version's
-  # binaries are on the release: after `release`, never in parallel with the build.
+  # Install the published release exactly as a user does, with the installer
+  # attached to it, and mark it latest only when the signature and the checksum
+  # pass. A release that fails here stays published but never becomes latest.
+  latest:
+    name: verify install and mark latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: The attached install.sh installs this release
+        env:
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          curl -fsSL "https://github.com/$REPO/releases/download/$TAG/install.sh" -o "$RUNNER_TEMP/install.sh"
+          # No pipe into tee: the installer's exit status is what fails this step.
+          MOTITA_VERSION="$TAG" MOTITA_INSTALL_DIR="$RUNNER_TEMP/bin" MOTITA_NO_MODIFY_PATH=1 \
+            sh "$RUNNER_TEMP/install.sh" > "$RUNNER_TEMP/install.log"
+          cat "$RUNNER_TEMP/install.log"
+          grep -q '^  signature: ok$' "$RUNNER_TEMP/install.log" || { echo "::error::the installer did not check SHA256SUMS.sig"; exit 1; }
+          "$RUNNER_TEMP/bin/motita" -version
+
+      - name: Mark the release latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          id="$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id)"
+          gh api -X PATCH "repos/$REPO/releases/$id" -f make_latest=true >/dev/null
+          [ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" = "$TAG" ] || { echo "::error::releases/latest is not $TAG"; exit 1; }
+          echo "$TAG is releases/latest"
+
+  # The site advertises the version, so it publishes only once that version is
+  # releases/latest: after `latest`, never in parallel with the build.
   pages:
     name: publish site
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: release
+    needs: latest
     permissions:
       contents: read
       pages: write
@@ -732,14 +791,16 @@ jobs:
   # The Vercel mirror (motita.kodingvibes.com) only deploys from here: vercel.json
   # turns off Vercel's own git deployments (pushes to main and PR previews), which
   # stamped the previous release and burned the free plan's daily deploy limit.
-  # The deploy hook rebuilds main once this release is published, the same moment
+  # The deploy hook rebuilds main once this release is latest, the same moment
   # Pages publishes. It is the primary install URL, so a missing hook FAILS here:
   # a stale install.sh carries a stale release key and refuses every new release
   # (after the v5.26.0 key rotation it kept serving the old key, silently).
+  # /install.sh and /install.ps1 now redirect to releases/latest/download, so the
+  # check below follows that redirect and reads the installer this release carries.
   vercel:
     name: refresh vercel mirror
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: release
+    needs: latest
     runs-on: ubuntu-latest
     permissions:
       contents: read
