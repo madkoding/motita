@@ -788,17 +788,16 @@ jobs:
       id-token: write
     uses: ./.github/workflows/pages.yml
 
-  # The Vercel mirror (motita.kodingvibes.com) only deploys from here: vercel.json
-  # turns off Vercel's own git deployments (pushes to main and PR previews), which
-  # stamped the previous release and burned the free plan's daily deploy limit.
-  # The deploy hook rebuilds main once this release is latest, the same moment
-  # Pages publishes. It is the primary install URL, so a missing hook FAILS here:
-  # a stale install.sh carries a stale release key and refuses every new release
-  # (after the v5.26.0 key rotation it kept serving the old key, silently).
-  # /install.sh and /install.ps1 now redirect to releases/latest/download, so the
-  # check below follows that redirect and reads the installer this release carries.
+  # The Vercel mirror (motita.kodingvibes.com) deploys by itself on every push to main
+  # (vercel.json: git.deploymentEnabled turns on main only; PR previews stay off, they
+  # burned the free plan's daily deploy limit). It needs no deploy hook any more:
+  # /install.sh and /install.ps1 redirect to releases/latest/download, so the
+  # installer it hands out changes with the release, not with the site's last build.
+  # A stale copy is what refused every release after the v5.26.0 key rotation.
+  # This job checks that, once this release is latest, the primary install URL
+  # serves an installer carrying this release's key.
   vercel:
-    name: refresh vercel mirror
+    name: check vercel install url
     if: startsWith(github.ref, 'refs/tags/v')
     needs: latest
     runs-on: ubuntu-latest
@@ -810,20 +809,9 @@ jobs:
           persist-credentials: false
           sparse-checkout: site/install.sh
 
-      - name: Trigger the Vercel deploy hook
-        env:
-          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
-        run: |
-          if [ -z "$VERCEL_DEPLOY_HOOK" ]; then
-            echo "::error::VERCEL_DEPLOY_HOOK is not set: motita.kodingvibes.com keeps serving an old install.sh. Create a deploy hook in Vercel (Settings > Git > Deploy Hooks, branch main) and store its URL as that secret"
-            exit 1
-          fi
-          curl -fsS -X POST "$VERCEL_DEPLOY_HOOK" >/dev/null
-          echo "Vercel redeploy requested"
-
       - name: The served installers carry this release's key
-        # The deploy takes a minute or two; wait for it, then compare the key the
-        # live install.sh embeds with the one in the repository.
+        # Follows the redirect; caches can take a minute or two, so wait for them,
+        # then compare the key the live install.sh embeds with the repository's.
         run: |
           want="$(sed -n 's/^RELEASE_PUBLIC_KEY="\(.*\)"$/\1/p' site/install.sh)"
           for i in $(seq 1 30); do
