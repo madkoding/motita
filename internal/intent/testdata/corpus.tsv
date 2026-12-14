@@ -122,3 +122,17 @@ task	deberia haber un boton de exportar
 task	there should be an export button
 task	ejecuta el plan
 task	corrige el error y sube un PR
+# Asked to look at something broken, the person wants it found and fixed (reported from real use:
+# "revisa por qué falla" ran as a plan and left nothing done). Asked to explain it, they want words.
+task	revisa por qué falla el build
+task	Revisa por qué fallan los tests
+task	puedes revisar por qué falla el build?
+task	mira por qué se cae el gateway
+task	investiga el error del login
+task	check why the tests are failing
+task	look into the crash on startup
+task	can you look into why the build fails?
+plan	explícame por qué falla el build
+plan	explain why the tests are failing
+plan	¿por qué falla el build?
+plan	revisa el PR 12

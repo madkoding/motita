@@ -457,9 +457,36 @@ func readClause(words []string) (string, string) {
 		return KindTask, `action "` + verb + `"`
 	}
 	if i := skipPolite(words); i < len(words) && planWord(words[i]) && !questionWords[words[i]] {
+		if inspects(words[i]) && reportsProblem(strings.Join(words[i+1:], " ")) {
+			return KindTask, ReasonLooksIntoProblem
+		}
 		return KindPlan, `asks to "` + words[i] + `"`
 	}
 	return "", ""
+}
+
+// ReasonLooksIntoProblem is the Reason of a clause that asks to look at something broken:
+// "check why the tests fail", "revisa por que falla el build" (spanish-fixture: classifier input).
+// The person wants it found and fixed, and a plan can do neither (reported from real use: it ran
+// as a plan and left nothing done). Asked to explain it instead, they get a plan.
+const ReasonLooksIntoProblem = "looks into a problem"
+
+// inspectStems open the words that ask to look at something rather than to have it explained:
+// aimed at a problem, they ask for the fix.
+var inspectStems = []string{
+	"check", "look", "investigat", "inspect", "diagnos", "trace", "verif", "see",
+	"revis", "mira", "chequea", "investig", "inspeccion", "diagnostic", "diagnostiq", "rastre",
+	"comprueb", // spanish-fixture: the Spanish the classifier reads
+}
+
+// inspects says whether a word asks to look at something.
+func inspects(word string) bool {
+	for _, stem := range inspectStems {
+		if strings.HasPrefix(word, stem) {
+			return true
+		}
+	}
+	return false
 }
 
 // asks reads a clause that opens with a request ("quiero que", "let's", spanish-fixture: input)
