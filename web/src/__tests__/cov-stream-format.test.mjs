@@ -290,8 +290,8 @@ test("scheduled tasks count down against the gateway's clock", () => {
 });
 
 test("small lookups: reasoning, titles, models, statuses, skills", () => {
-  assert.equal(m.reasoningOf(null), "medium");
-  assert.equal(m.reasoningOf({ reasoning_enabled: true }), "medium");
+  assert.equal(m.reasoningOf(null), "high");
+  assert.equal(m.reasoningOf({ reasoning_enabled: true }), "high");
   assert.equal(
     m.reasoningOf({ reasoning_enabled: true, reasoning: "high" }),
     "high",

@@ -16,6 +16,11 @@ import (
 // ThinkingLevels are the levels an entry may name, besides empty (the session's level).
 var ThinkingLevels = []string{"off", "low", "medium", "high"}
 
+// DefaultReasoningLevel is llm.reasoning.level when none is set. High, not medium: coding and
+// agentic work gain the most from thinking harder, the agent read requests too literally at medium,
+// and Claude Code itself runs above it. Low or medium stay one click away in the model switcher.
+const DefaultReasoningLevel = "high"
+
 // Thinking is the thinking block: one level per kind of work, empty for the session's level.
 type Thinking struct {
 	Plan     string `yaml:"plan"`

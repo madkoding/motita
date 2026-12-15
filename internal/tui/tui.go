@@ -24,6 +24,7 @@ import (
 
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/approvals"
+	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/gitforge"
 	"github.com/madkoding/motita/internal/i18n"
 )
@@ -883,7 +884,7 @@ func (t *TUI) cycleReasoning() {
 	levels := []string{"off", "low", "medium", "high"}
 	current := strings.ToLower(t.Runner.Config().LLM.Reasoning.Level)
 	if current == "" {
-		current = "medium"
+		current = config.DefaultReasoningLevel
 	}
 	nextIdx := 0
 	for i, l := range levels {

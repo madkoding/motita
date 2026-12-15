@@ -1056,10 +1056,10 @@ func (c *Config) normalize() {
 	// spellings come from a person meaning the same thing.
 	c.LLM.Reasoning.Level = normalize(c.LLM.Reasoning.Level)
 	if c.LLM.Reasoning.Level == "" {
-		c.LLM.Reasoning.Level = "medium"
+		c.LLM.Reasoning.Level = DefaultReasoningLevel
 	}
 	if c.LLM.Reasoning.Enabled && c.LLM.Reasoning.Level == "off" {
-		c.LLM.Reasoning.Level = "medium"
+		c.LLM.Reasoning.Level = DefaultReasoningLevel
 	}
 	if !c.LLM.Reasoning.Enabled && c.LLM.Reasoning.Level != "off" {
 		c.LLM.Reasoning.Enabled = true
