@@ -288,7 +288,7 @@ type Session struct {
 // Reasoning controls whether and how hard the model thinks before answering.
 // Providers map the level to their own parameters:
 //   - openai/o1/o3 and deepseek: reasoning_effort (low/medium/high)
-//   - anthropic: thinking budget_tokens
+//   - anthropic: output_config.effort (Messages API; adaptive thinking on Claude 4.6-4.8), --effort (claude CLI)
 //   - gemini: thinkingBudget
 //   - ollama: passes reasoning_effort through the OpenAI-compatible endpoint
 //
