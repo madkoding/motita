@@ -5,7 +5,16 @@ import "strings"
 // PlanLead opens the turn that carries out the plan the agent gave in the message before, when
 // the person answered it with a go-ahead ("do it", "ok"). The plan travels in the task itself, so
 // the run works from the whole of it rather than from the trimmed line the conversation keeps.
-const PlanLead = "Carry out the plan you proposed, exactly as written:"
+//
+// The go-ahead approves what the plan is FOR, not its wording: it was written before the work
+// looked at the code, and a run told to follow it "exactly as written" carried out a step the code
+// had already shown to be wrong instead of saying so and taking the better way.
+const PlanLead = "Carry out the plan you proposed and the person approved." +
+	" Its goal and scope are fixed; its steps were written before the work started, so when the code" +
+	" shows a step is wrong, unnecessary or missing something, adapt it and say why in your notes:"
+
+// legacyPlanLead is the lead older turns were saved with; a resumed one is still a plan to follow.
+const legacyPlanLead = "Carry out the plan you proposed, exactly as written:"
 
 // planEnd separates the plan from the person's own words in a plan-following task.
 const planEnd = "\n\n(The person said: "
@@ -19,6 +28,9 @@ func FollowPlanTask(goAhead, plan string) string {
 func FollowedPlan(description string) (string, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(description), PlanLead)
 	if !ok {
+		rest, ok = strings.CutPrefix(strings.TrimSpace(description), legacyPlanLead)
+	}
+	if !ok {
 		return "", false
 	}
 	plan, _, _ := strings.Cut(rest, planEnd)
@@ -30,8 +42,9 @@ func FollowedPlan(description string) (string, bool) {
 // arrive at a different wording of the same thing.
 func approvedPlan() Plan {
 	return Plan{
-		Steps:          []Step{{Number: 1, Action: "Follow the plan in the TASK, step by step, in its order"}},
-		ExpectedResult: "Every step of the plan is done and shown to work",
+		Steps: []Step{{Number: 1,
+			Action: "Reach what the plan in the TASK is for, step by step, adapting a step the code shows to be wrong"}},
+		ExpectedResult: "What the plan set out to do is done and shown to work",
 	}
 }
 

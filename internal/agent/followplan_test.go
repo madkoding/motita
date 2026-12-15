@@ -27,6 +27,23 @@ func TestFollowedPlanRoundTrips(t *testing.T) {
 	}
 }
 
+// TestAFollowedPlanIsFollowedForItsGoalNotItsWording: the go-ahead approves what the plan is for,
+// so the lead lets the run adapt a step the code shows to be wrong, and a turn saved with the old
+// "exactly as written" lead is still read as a plan to follow.
+func TestAFollowedPlanIsFollowedForItsGoalNotItsWording(t *testing.T) {
+	task := FollowPlanTask("ok", "1. fix it")
+	if strings.Contains(task, "exactly as written") || !strings.Contains(task, "adapt it and say why") {
+		t.Fatalf("the lead still asks for a literal run: %q", task)
+	}
+	if strings.Contains(approvedPlan().Steps[0].Action, "in its order") {
+		t.Fatal("the approved plan's only step still asks to follow the wording")
+	}
+	plan, ok := FollowedPlan(legacyPlanLead + "\n\n1. old" + planEnd + "dale)")
+	if !ok || plan != "1. old" {
+		t.Fatalf("a legacy plan-following task was not read: %q, %v", plan, ok)
+	}
+}
+
 // TestAPlanFollowingTurnSkipsPlanningAndNeverAsks: the plan phase is not called, and an analysis
 // that would ask is carried on as work, since the plan is the person's own decision.
 func TestAPlanFollowingTurnSkipsPlanningAndNeverAsks(t *testing.T) {

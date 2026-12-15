@@ -48,7 +48,9 @@ func TestTheSynthesisPromptAsksForTheReportShape(t *testing.T) {
 func TestTheExecutePromptTellsTheAgentHowToGetToTheWriting(t *testing.T) {
 	for _, want := range []string{
 		"HOW A ROUND OF WORK GOES",
-		"LOOK just enough, in ONE round",
+		"LOOK before you change, and batch it",
+		"in ONE round's \"actions\"",
+		"you are avoiding the writing",
 		"WRITE in the same round as the last thing you needed to read",
 		"heredoc",
 		"every layer is done",
@@ -60,11 +62,34 @@ func TestTheExecutePromptTellsTheAgentHowToGetToTheWriting(t *testing.T) {
 	}
 }
 
+// TestTheExecutePromptPutsTheGoalAboveThePlan: a person felt the agent carried out its plan "dumbly":
+// the plan and the criteria are written before the code is read, and a run that follows them to the
+// letter keeps a step the code showed to be wrong. The prompt has to say they are a first guess,
+// that the run changes course and says why, and that scope stays the person's.
+func TestTheExecutePromptPutsTheGoalAboveThePlan(t *testing.T) {
+	for _, want := range []string{
+		"WORK FROM WHAT THE PERSON WANTS, NOT FROM THE LETTER",
+		"written BEFORE anyone read the code",
+		"CHANGE COURSE",
+		"Following a step you know is wrong is a failure",
+		"Scope stays the person's",
+	} {
+		if !strings.Contains(BaseExecuteTemplate.User, want) {
+			t.Errorf("the execute prompt must contain %q", want)
+		}
+	}
+	for _, want := range []string{"about the OUTCOME the person wants", "the work adapts them"} {
+		if !strings.Contains(BaseAnalyzeTemplate.User, want) {
+			t.Errorf("the analysis prompt must contain %q", want)
+		}
+	}
+}
+
 // TestTheExecutePromptTeachesGettingToTheFinish: a real run read for thirteen rounds and wrote
 // nothing. The prompt has to say what order the work goes in, on any project, and when to stop.
 func TestTheExecutePromptTeachesGettingToTheFinish(t *testing.T) {
 	for _, want := range []string{
-		"LOOK just enough",
+		"LOOK before you change",
 		"Create files with \"write_file\" and change them with \"edit_file\"",
 		"no node_modules, no venv, no vendor",
 		"RUN the project's own checks",
