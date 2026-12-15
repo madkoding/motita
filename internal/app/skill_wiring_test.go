@@ -112,6 +112,7 @@ sandbox:
 skills:
   dir: %s
 agent:
+  direct: false
   workspace_dir: %s
 `, baseURL, taskFile, filepath.Join(dir, "skills"), dir))
 	return path
@@ -166,6 +167,7 @@ func TestThePlanPathKeepsTheLibraryPromise(t *testing.T) {
 skills:
   dir: %s
 agent:
+  direct: false
   workspace_dir: %s
 `, "http://127.0.0.1:1", filepath.Join(dir, "skills"), dir))
 
