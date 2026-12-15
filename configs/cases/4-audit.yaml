@@ -115,6 +115,7 @@ final_action:
     - 'echo "audit report validated: $(pwd)/audit-report.md" >> ../audit-published.log'
 
 agent:
+  direct: false   # these prompts are the phased loop's; direct mode would not read them
   max_retries: 3
   subtask_depth: 1
   workspace_dir: ./workspace/audit

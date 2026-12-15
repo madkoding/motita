@@ -334,7 +334,7 @@ func TestSummariseFailureWithError(t *testing.T) {
 
 // TestNewAgentWithoutLogger: the agent is built with minimal dependencies.
 func TestNewAgentWithoutLogger(t *testing.T) {
-	a := New(config.Default(), nil, nil, nil, nil)
+	a := New(phasedDefault(), nil, nil, nil, nil)
 	if a == nil {
 		t.Fatal("the agent must not be nil")
 	}

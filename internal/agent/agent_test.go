@@ -184,7 +184,7 @@ func mount(t *testing.T, srv *httptest.Server, anchor config.Anchor, cfg func(*c
 	t.Helper()
 	dir := t.TempDir()
 
-	c := config.Default()
+	c := phasedDefault()
 	c.LLM.APIKey = "key"
 	c.LLM.BaseURL = srv.URL
 	c.LLM.MaxAttempts = 1
@@ -725,7 +725,7 @@ func TestRunCommand(t *testing.T) {
 	}
 	defer box.Close()
 
-	a := New(config.Default(), logx.Global(), nil, box, nil)
+	a := New(phasedDefault(), logx.Global(), nil, box, nil)
 	output, exit, err := a.RunCommand(context.Background(), "printf ok")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -754,7 +754,7 @@ func TestRunCommandRefusesWrites(t *testing.T) {
 	}
 	defer box.Close()
 
-	cfg := config.Default()
+	cfg := phasedDefault()
 	cfg.Agent.ReadOnly = true
 	a := New(cfg, logx.Global(), nil, box, nil)
 	output, _, err := a.RunCommand(context.Background(), "rm -f /tmp/x")

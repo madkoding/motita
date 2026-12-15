@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/logx"
 	"github.com/madkoding/motita/internal/sandbox"
 )
@@ -27,4 +28,12 @@ func TestMain(m *testing.M) {
 	confinementAvailable = func() bool { return true }
 	noNewPrivs = func() bool { return false }
 	os.Exit(m.Run())
+}
+
+// phasedDefault is config.Default() for a test of the phased loop: direct mode is the default, and
+// these tests drive the analysis, the JSON rounds and the synthesis with a scripted model.
+func phasedDefault() config.Config {
+	c := config.Default()
+	c.Agent.Direct = false
+	return c
 }

@@ -113,6 +113,7 @@ llm:
   timeout: 30s
   max_attempts: 1
 agent:
+  direct: false
   max_retries: 1
   workspace_dir: $OUT/work
   log_level: info

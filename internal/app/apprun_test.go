@@ -84,6 +84,7 @@ final_action:
   command: sh
   args: ["-c", "echo final > %s"]
 agent:
+  direct: false
   workspace_dir: %s
   log_level: error
   log_console: false
@@ -164,6 +165,7 @@ llm:
   max_attempts: 1
   timeout: 10s
 agent:
+  direct: false
   max_retries: 0
   workspace_dir: %s
   log_level: error
@@ -234,6 +236,7 @@ llm:
   max_attempts: 1
   timeout: 10s
 agent:
+  direct: false
   workspace_dir: %s
   log_level: error
   log_console: false
