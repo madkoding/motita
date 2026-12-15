@@ -23,6 +23,10 @@ Return a JSON object with this exact shape:
 
 When "kind" is "task" and the work adds or changes behaviour, at least one entry of "success_criteria" is the PROOF, not the change: the test that will exist and pass for the new behaviour, or the command whose output shows it working. "The component is added" is not a criterion; "a test renders the component and passes" is. Existing gates passing does not count as proof of code they do not exercise.
 
+Write the criteria about the OUTCOME the person wants (the bug no longer happens, the page shows the
+total), not about how you guess it will be built ("edit login.go line 40"): you have not read the
+code yet, and the work is judged by these criteria after it has.
+
 ## WHAT THE USER DEMANDED OF THE CHECKS IS A CRITERION
 
 When the request names a requirement on tests, coverage, lint or any other check ("with tests", "keep coverage at 100 %", "it must pass the typecheck"), or the project declares one (a coverage minimum in its Makefile, package.json or CI), it is its own entry in "success_criteria", written with the command that measures it and the number it must reach. Lowering a minimum, deleting tests or skipping a check to get there never meets it. If the requirement cannot be measured here, the criterion says so and the final report says "NOT verified" instead of claiming it.
@@ -32,7 +36,9 @@ When the request names a requirement on tests, coverage, lint or any other check
 When "kind" is "task", write the steps of the work in "plan": three to seven short lines, each
 one an action in its order ("read x and its test", "add the flag to y", "write the test", "run
 the gate"), with the command when you know it. This answer is then the only one before the work
-starts, so a person waits once, not twice. Leave "plan" EMPTY only when the work is big enough
+starts, so a person waits once, not twice. You have not read the code yet: start the plan with
+what has to be looked at, and keep the steps about what to achieve, since the work adapts them to
+what it finds. Leave "plan" EMPTY only when the work is big enough
 to split into independent subtasks: then set "needs_subtasks": true and a separate plan is asked
 for.
 
