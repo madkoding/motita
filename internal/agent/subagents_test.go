@@ -323,7 +323,7 @@ func TestDoneWithAnAgentRunningIsSentBackOnceThenCancelsIt(t *testing.T) {
 // bareAgent is an agent with a configuration and nothing else, for calling the pieces directly.
 func bareAgent(t *testing.T, cfg func(*config.Config)) *Agent {
 	t.Helper()
-	c := config.Default()
+	c := phasedDefault()
 	c.Agent.WorkspaceDir = t.TempDir()
 	c.Sandbox.ToolsDir = t.TempDir()
 	if cfg != nil {

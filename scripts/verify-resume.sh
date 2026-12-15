@@ -70,7 +70,7 @@ task_source: {kind: file, path: $OUT/task.txt}
 anchor: {kind: command, command: sh, args: ["-c", "echo ANCHOR_OK"], expect_exit: 0, expect_output: "ANCHOR_OK", timeout: 30s}
 sandbox: {kind: none}
 llm: {provider: openai, model: simulated, base_url: "http://127.0.0.1:$PORT_LLM/v1", max_tokens: 512, temperature: 0.0, timeout: 30s, max_attempts: 1}
-agent: {max_retries: 1, workspace_dir: $OUT/work, log_level: info, log_console: false}
+agent: {direct: false, max_retries: 1, workspace_dir: $OUT/work, log_level: info, log_console: false}
 gateway: {enabled: true, listen: "127.0.0.1:$PORT_GW", token_file: "$HOME_DIR/.motita/gateway.token", allow: [], max_body_kb: 256}
 YAML
 

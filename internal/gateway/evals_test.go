@@ -52,6 +52,7 @@ func evalServer(t *testing.T, r *evalRunner) *Server {
 	evalsSupported = func() bool { return true }
 	svc := &modelsService{}
 	svc.cfg = config.Default()
+	svc.cfg.Agent.Direct = false // the sessions start phased; the tests turn direct on where they mean it
 	svc.cfg.LLM.Provider, svc.cfg.LLM.Model = "openai", "gpt-5-mini"
 	return newTestServer(t, svc, func(o *Options) {
 		o.ConfigPath = path

@@ -6,14 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/logx"
 	"github.com/madkoding/motita/internal/memory"
 	"github.com/madkoding/motita/internal/skills"
 )
 
 func TestMemoryActionsReachTheMemory(t *testing.T) {
-	a := &Agent{cfg: config.Default(), log: logx.Global()}
+	a := &Agent{cfg: phasedDefault(), log: logx.Global()}
 	a.SetMemory(memory.Open(t.TempDir()))
 	var trace []string
 	a.SetProgress(func(format string, args ...any) { trace = append(trace, fmt.Sprintf(format, args...)) })
@@ -52,7 +51,7 @@ func TestMemoryActionsReachTheMemory(t *testing.T) {
 }
 
 func TestMemoryActionsSayWhenThereIsNoMemory(t *testing.T) {
-	a := &Agent{cfg: config.Default(), log: logx.Global()}
+	a := &Agent{cfg: phasedDefault(), log: logx.Global()}
 	rr := &roundRun{a: a, ctx: context.Background()}
 	rr.memoryAction("memory_search", Command{Command: "x"})
 	if !strings.Contains(rr.sb.String(), "no memory") {
@@ -63,7 +62,7 @@ func TestMemoryActionsSayWhenThereIsNoMemory(t *testing.T) {
 // recall and remember reach the memory, the library, the project's lessons and the conversation
 // from one action each, with the place and "open:" written in the command.
 func TestRecallAndRememberActions(t *testing.T) {
-	cfg := config.Default()
+	cfg := phasedDefault()
 	cfg.Agent.WorkspaceDir = t.TempDir()
 	a := &Agent{cfg: cfg, log: logx.Global()}
 	a.SetMemory(memory.Open(t.TempDir()))

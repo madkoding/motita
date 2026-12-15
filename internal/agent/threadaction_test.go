@@ -5,12 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/logx"
 )
 
 func TestTheThreadActionGoesThroughTheRouter(t *testing.T) {
-	a := &Agent{cfg: config.Default(), log: logx.Global()}
+	a := &Agent{cfg: phasedDefault(), log: logx.Global()}
 	rr := &roundRun{a: a, ctx: context.Background()}
 	if rr.threadAction("command", Command{}) {
 		t.Fatal("only the thread kind is this action")

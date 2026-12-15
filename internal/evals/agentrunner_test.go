@@ -98,6 +98,7 @@ func runnerFor(url string) AgentRunner {
 	// instead of waiting out the default five minutes of network retries.
 	cfg.LLM.TransientBudget = 0
 	cfg.Agent.MaxRetries = 1
+	cfg.Agent.Direct = false // the scripted model answers the phased loop
 	return AgentRunner{Cfg: cfg, Log: logx.Global()}
 }
 

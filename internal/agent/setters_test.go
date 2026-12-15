@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/madkoding/motita/internal/anchor"
-	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/llm"
 	"github.com/madkoding/motita/internal/logx"
 	"github.com/madkoding/motita/internal/sandbox"
@@ -24,7 +23,7 @@ func TestSetObserverAndSetProgress(t *testing.T) {
 	var lines []string
 	var got TaskResult
 
-	a := New(config.Default(), nil, nil, nil, nil)
+	a := New(phasedDefault(), nil, nil, nil, nil)
 	a.SetProgress(func(format string, args ...any) { lines = append(lines, format) })
 	a.SetObserver(func(tr TaskResult) { got = tr })
 
@@ -45,7 +44,7 @@ func TestSetObserverAndSetProgress(t *testing.T) {
 // TestReportWithoutAProgressHook: the agent runs without any interface attached
 // (the cron and one-shot paths), and report must simply do nothing then.
 func TestReportWithoutAProgressHook(t *testing.T) {
-	a := New(config.Default(), nil, nil, nil, nil)
+	a := New(phasedDefault(), nil, nil, nil, nil)
 	if a.Progress != nil {
 		t.Fatal("a fresh agent must have no progress hook")
 	}
@@ -62,7 +61,7 @@ func synthesisAgent(t *testing.T, answer string) *Agent {
 	}))
 	t.Cleanup(srv.Close)
 
-	cfg := config.Default()
+	cfg := phasedDefault()
 	cfg.LLM.APIKey = "key"
 	cfg.LLM.BaseURL = srv.URL
 	cfg.LLM.MaxAttempts = 1
@@ -151,7 +150,7 @@ func TestSynthesizePhaseWithAFailingEngine(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cfg := config.Default()
+	cfg := phasedDefault()
 	cfg.LLM.APIKey = "key"
 	cfg.LLM.BaseURL = srv.URL
 	cfg.LLM.MaxAttempts = 1

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/execx"
 	"github.com/madkoding/motita/internal/logx"
 )
@@ -26,7 +25,7 @@ func realExecutor() func(context.Context, execx.Request) (string, bool, int, err
 
 func agentForEffect(t *testing.T, readOnly bool, dir string) *Agent {
 	t.Helper()
-	cfg := config.Default()
+	cfg := phasedDefault()
 	cfg.Agent.ReadOnly = readOnly
 	cfg.Agent.WorkspaceDir = dir
 	log, err := logx.New(logx.Options{Level: logx.Error, Console: false})
