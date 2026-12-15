@@ -79,6 +79,9 @@ type Client struct {
 	outputCap atomic.Int64
 	// noTemperature is set once the provider has refused temperature for the configured model.
 	noTemperature atomic.Bool
+	// noEffort is set once Anthropic has refused the reasoning fields (output_config.effort,
+	// thinking) for the configured model: they are not sent again.
+	noEffort atomic.Bool
 	// noSampling is set once the provider has refused a sampling field past temperature (see
 	// refusedSampling): the model's preset then sends only its temperature.
 	noSampling atomic.Bool

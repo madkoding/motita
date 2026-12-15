@@ -95,6 +95,14 @@ func (c *Client) setAnthropicSampling(body map[string]any) {
 // acceptsTemperature was written still works.
 func (c *Client) postAnthropic(ctx context.Context, body map[string]any) ([]byte, error) {
 	data, err := c.post(ctx, "/v1/messages", body)
+	if refusedReasoning(body, err) {
+		c.log.Warn("the model refuses the reasoning level; asking again without it and not sending it again",
+			"model", c.cfg.Model)
+		c.noEffort.Store(true)
+		delete(body, "output_config")
+		delete(body, "thinking")
+		data, err = c.post(ctx, "/v1/messages", body)
+	}
 	var he *HTTPError
 	if _, has := body["temperature"]; has && errors.As(err, &he) && he.Code == 400 &&
 		strings.Contains(he.Body, "temperature") {
@@ -116,6 +124,7 @@ func (c *Client) callAnthropic(ctx context.Context, messages []Message) (string,
 		"max_tokens": maxInt(c.cfg.MaxTokens, 1),
 	}
 	c.setAnthropicSampling(body)
+	c.setAnthropicReasoning(body, false)
 	if system != "" {
 		body["system"] = system
 	}
@@ -162,6 +171,7 @@ func (c *Client) callAnthropicTools(ctx context.Context, messages []Message, too
 		"tools":      toAnthropicTools(tools),
 	}
 	c.setAnthropicSampling(body)
+	c.setAnthropicReasoning(body, true)
 	if system != "" {
 		body["system"] = system
 	}
