@@ -138,6 +138,10 @@ export const NO_RESULT = -999;
 // REASONING_LEVELS are the levels the gateway accepts, in the order they are offered.
 export const REASONING_LEVELS = ["off", "low", "medium", "high"];
 
+// DEFAULT_REASONING is the level a configuration runs when it names none, as the gateway's
+// config.DefaultReasoningLevel.
+export const DEFAULT_REASONING = "high";
+
 // The fields of a server-sent event this client reads.
 export const SSE_ID = "id: ";
 export const SSE_EVENT = "event: ";
