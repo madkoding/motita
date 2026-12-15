@@ -43,7 +43,7 @@ func TestAttemptFailedLogsTheProposedCommands(t *testing.T) {
 	defer srv.Close()
 
 	dir := t.TempDir()
-	c := config.Default()
+	c := phasedDefault()
 	c.LLM.APIKey = "key"
 	c.LLM.BaseURL = srv.URL
 	c.LLM.MaxAttempts = 1

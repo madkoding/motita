@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/execx"
 	"github.com/madkoding/motita/internal/logx"
 	"github.com/madkoding/motita/internal/skills"
@@ -29,7 +28,7 @@ func libraryAgent(t *testing.T, bodies map[string]string) *Agent {
 	}
 	// A logger and a config are needed by the paths under test: nil ones panic, and the point
 	// of these tests is the library, not a nil-check.
-	a := &Agent{library: lib, log: logx.Global(), cfg: config.Default()}
+	a := &Agent{library: lib, log: logx.Global(), cfg: phasedDefault()}
 	return a
 }
 

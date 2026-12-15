@@ -18,7 +18,7 @@ import (
 // whatever directory the test happens to run in.
 func agentWith(t *testing.T, readOnly bool) *Agent {
 	t.Helper()
-	cfg := config.Default()
+	cfg := phasedDefault()
 	cfg.Agent.ReadOnly = readOnly
 	cfg.Agent.WorkspaceDir = t.TempDir()
 	// A quiet logger: runActions logs, and a nil one would panic.
@@ -189,7 +189,7 @@ func TestTaskModeStillUsesAShell(t *testing.T) {
 
 // TestTheShellCanBeConfigured: a configuration may name its interpreter.
 func TestTheShellCanBeConfigured(t *testing.T) {
-	cfg := config.Default()
+	cfg := phasedDefault()
 	cfg.Agent.Shell = "/usr/local/bin/myshell"
 	cfg.Agent.WorkspaceDir = t.TempDir()
 	a := &Agent{cfg: cfg}
@@ -710,7 +710,7 @@ func TestApproveRequestConfinesAllButPrivilegedLines(t *testing.T) {
 }
 
 func TestShellForIsTheConfiguredShell(t *testing.T) {
-	cfg := config.Default()
+	cfg := phasedDefault()
 	cfg.Agent.Shell = "/bin/zsh"
 	if got := ShellFor(cfg); got != "/bin/zsh" {
 		t.Errorf("ShellFor = %q", got)

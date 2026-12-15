@@ -44,6 +44,7 @@ final_action:
   args: ["-c", "echo 'validated by the anchor' > final-action.txt"]
 
 agent:
+  direct: false        # the scripted model speaks the phased loop (analysis, JSON rounds, synthesis)
   max_retries: 2
   workspace_dir: /e2e/work
   log_file: /e2e/agent.log

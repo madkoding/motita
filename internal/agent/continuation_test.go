@@ -335,7 +335,7 @@ func TestProgressRoundsDoNotSpendTheRetryBudget(t *testing.T) {
 // forever or stop at zero rounds.
 func TestTheStepBudgetDefaultsWhenNoneIsConfigured(t *testing.T) {
 	dir := t.TempDir()
-	c := config.Default()
+	c := phasedDefault()
 	c.Agent.MaxSteps = 0 // what a configuration written before this field looks like
 
 	a := &Agent{cfg: c, log: logx.Global()}
