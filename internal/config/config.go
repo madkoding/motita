@@ -326,7 +326,9 @@ type Agent struct {
 	// Direct runs a task as one conversation with native tool calls (a shell, write and edit a
 	// file, recall, remember), the way a coding agent works, instead of the phased loop of JSON
 	// rounds. The sandbox, the policy and the approvals are the same; the project's gate runs once
-	// at the end. Off by default.
+	// at the end. On by default: the phased loop writes its plan and criteria before reading the
+	// code and holds every round to them, and a strong model spends its rounds fitting that
+	// protocol instead of doing the work; false brings the phased loop back.
 	Direct bool `yaml:"direct"`
 	// SubtaskRetries is how many times a subtask that failed is tried again, told why the last
 	// attempt failed, before the parent gives up on the rest of its subtasks. Zero turns it off.
@@ -556,6 +558,7 @@ func Default() Config {
 			SubtaskRetries: 2,
 			CriteriaAudit:  true,
 			AssumeFirst:    true,
+			Direct:         true,
 			QuickPlan:      true,
 			// A task is allowed to take many rounds, because "do what I asked" is usually a
 			// plan and not a single step.

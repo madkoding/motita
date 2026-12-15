@@ -6,7 +6,7 @@ import { errorMessage } from "./errors";
 import { type SecurityView, setDirect } from "./securityApi";
 import { Row, Segmented } from "./SettingsControls";
 
-// phased: a task runs through analysis, JSON rounds and a synthesis (the default). direct: one
+// phased: a task runs through analysis, JSON rounds and a synthesis. direct (the default): one
 // conversation with native tools, the way a coding agent works.
 type RunChoice = "phased" | "direct";
 
