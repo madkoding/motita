@@ -42,8 +42,8 @@ func TestCycleReasoningFromAnUnsetLevel(t *testing.T) {
 	tui := newFakeTUI("/r\nq\n", runner)
 	tui.Run(context.Background())
 
-	if got := runner.Config().LLM.Reasoning.Level; got != "high" {
-		t.Errorf("from the implicit medium the next level is high, got %q", got)
+	if got := runner.Config().LLM.Reasoning.Level; got != "off" {
+		t.Errorf("from the implicit high the next level is off, got %q", got)
 	}
 }
 

@@ -19,7 +19,7 @@ func defaultLLM() LLM {
 		Jitter:          0.25,
 		Reasoning: Reasoning{
 			Enabled: false,
-			Level:   "medium",
+			Level:   DefaultReasoningLevel,
 		},
 	}
 }

@@ -4,7 +4,7 @@ import { reasoningOf } from "./appFormat";
 import { modelChangeToast } from "./sessionWatch";
 import type { Api } from "./prApi";
 import type { ConfigView, ProviderInfo, SetStatus, SetToast } from "./appTypes";
-import { JSON_HEADERS, SESSIONS_PATH } from "./appConst";
+import { DEFAULT_REASONING, JSON_HEADERS, SESSIONS_PATH } from "./appConst";
 
 // The model belongs to the SESSION: switching it here changes this conversation and no other.
 // onSaved lets the sidebar re-read the list, which shows each session's model.
@@ -24,7 +24,7 @@ export function useModelSwitcher(
   // configuration every time the modal opens, and closing without Done drops it.
   const [draftProvider, setDraftProvider] = useState("");
   const [draftModel, setDraftModel] = useState("");
-  const [draftReasoning, setDraftReasoning] = useState("medium");
+  const [draftReasoning, setDraftReasoning] = useState(DEFAULT_REASONING);
   const [savingConfig, setSavingConfig] = useState(false);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [modelList, setModelList] = useState<string[]>([]);

@@ -474,14 +474,13 @@ func TestColorBackground(t *testing.T) {
 
 func TestCycleReasoning(t *testing.T) {
 	runner := &fakeRunner{cfg: config.Default()}
-	runner.cfg.LLM.Reasoning.Level = "medium"
 	tui := newFakeTUI("/r\n/r\n/r\n/r\nq\n", runner)
 	tui.Run(context.Background())
-	if runner.cfg.LLM.Reasoning.Level != "medium" {
-		t.Errorf("expected to cycle back to medium, got %q", runner.cfg.LLM.Reasoning.Level)
+	if runner.cfg.LLM.Reasoning.Level != config.DefaultReasoningLevel {
+		t.Errorf("expected to cycle back to the default level, got %q", runner.cfg.LLM.Reasoning.Level)
 	}
 	if !runner.cfg.LLM.Reasoning.Enabled {
-		t.Error("reasoning should be enabled after the last /r set it to medium")
+		t.Error("reasoning should be enabled after the last /r set it to the default level")
 	}
 }
 

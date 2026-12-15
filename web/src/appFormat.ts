@@ -16,6 +16,7 @@ import type {
 } from "./appTypes";
 import {
   DAY_MS,
+  DEFAULT_REASONING,
   DAY_S,
   HOUR_S,
   NEW_SESSION_TITLE,
@@ -412,10 +413,10 @@ export function taskCountdown(
 // whatever level string is stored beside it.
 export function reasoningOf(c: ConfigView | null): string {
   if (!c) {
-    return "medium";
+    return DEFAULT_REASONING;
   }
   if (c.reasoning_enabled) {
-    return c.reasoning || "medium";
+    return c.reasoning || DEFAULT_REASONING;
   }
   return "off";
 }

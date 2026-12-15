@@ -357,7 +357,7 @@ test("without a session nothing is asked or sent; without a configuration the dr
   await m.open();
   assert.equal(f.calls.length, 0);
   assert.equal(m.ref.m.draftProvider, "");
-  assert.equal(m.ref.m.draftReasoning, "medium");
+  assert.equal(m.ref.m.draftReasoning, "high");
   assert.equal(done(m.root).disabled, true);
   // No configuration: no key line.
   assert.doesNotMatch(text(m.root), /API key/);

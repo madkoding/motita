@@ -184,6 +184,7 @@ test("the constants keep the endpoints and the timings the page relies on", () =
     [0, 1, 2, 3],
   );
   assert.deepEqual(c.REASONING_LEVELS, ["off", "low", "medium", "high"]);
+  assert.equal(c.DEFAULT_REASONING, "high");
   assert.equal(c.KB, 1024);
 });
 

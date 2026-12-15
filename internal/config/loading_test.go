@@ -70,12 +70,12 @@ func TestValidateNormalisesTheReasoningLevel(t *testing.T) {
 		level   string
 		enabled bool
 	}{
-		// An empty level means "the default", and the default is medium — which is
+		// An empty level means "the default", and the default is high — which is
 		// an enabled level. A configuration that never mentions reasoning gets it
-		// at medium, and that is the documented behaviour.
-		{"empty becomes the documented default", Reasoning{}, "medium", true},
+		// at high, and that is the documented behaviour.
+		{"empty becomes the documented default", Reasoning{}, "high", true},
 		{"case and padding are normalised", Reasoning{Enabled: true, Level: "  HIGH "}, "high", true},
-		{"enabled with off falls back to medium", Reasoning{Enabled: true, Level: "off"}, "medium", true},
+		{"enabled with off falls back to the default", Reasoning{Enabled: true, Level: "off"}, "high", true},
 		{"a level implies enabled", Reasoning{Enabled: false, Level: "low"}, "low", true},
 		{"off stays off", Reasoning{Enabled: false, Level: "off"}, "off", false},
 	}
