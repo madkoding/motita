@@ -540,6 +540,9 @@ type Command struct {
 	// Tier is how strong a model a spawn_agent's agent needs: cheap, strong, or empty to let the
 	// run judge the piece. It only matters when the models block assigns the tier.
 	Tier string `json:"tier,omitempty"`
+	// edit is the replacement of an edit_file that came as arguments of their own; without it the
+	// command holds the block of markers. It is never read from a reply.
+	edit *fileEdit
 }
 
 // TaskResult is the final verdict of one task.

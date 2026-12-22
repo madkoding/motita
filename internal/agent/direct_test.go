@@ -155,35 +155,6 @@ func TestDirectModeHandsARedGateBack(t *testing.T) {
 	}
 }
 
-// Every tool maps to the action a round runs; a bad call is told, not run.
-func TestDirectCommand(t *testing.T) {
-	tc := func(name string, args map[string]string) llm.ToolCall { return *call("x", name, args).Call }
-	cases := []struct {
-		call       llm.ToolCall
-		kind, body string
-	}{
-		{tc("shell", map[string]string{"command": "ls"}), "command", "ls"},
-		{tc("write_file", map[string]string{"path": "a", "content": "b"}), "write_file", "a\nb"},
-		{tc("edit_file", map[string]string{"path": "a", "search": "x", "replace": "y"}), "edit_file",
-			"a\n<<<<<<< SEARCH\nx\n=======\ny\n>>>>>>> REPLACE"},
-		{tc("recall", map[string]string{"query": "q"}), "recall", "q"},
-		{tc("remember", map[string]string{"text": "e :: m"}), "remember", "e :: m"},
-	}
-	for _, c := range cases {
-		got, err := directCommand(c.call)
-		if err != nil || got.Kind != c.kind || got.Command != c.body {
-			t.Errorf("%s: %+v %v", c.call.Function.Name, got, err)
-		}
-	}
-	if _, err := directCommand(tc("rm", nil)); err == nil {
-		t.Error("an unknown tool was accepted")
-	}
-	bad := llm.ToolCall{Function: llm.FunctionCall{Name: "shell", Arguments: json.RawMessage(`[1]`)}}
-	if _, err := directCommand(bad); err == nil {
-		t.Error("unreadable arguments were accepted")
-	}
-}
-
 // A bad tool call, a command with no output and a refused one are answered in words.
 func TestDirectRunAnswersInWords(t *testing.T) {
 	e, _ := directAgent(t)

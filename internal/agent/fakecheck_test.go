@@ -100,16 +100,17 @@ func TestRefusedFileActionsWriteNothing(t *testing.T) {
 	}
 }
 
-// TestFileActionTextIsWhatTheFileReceives covers the three shapes of an edit_file body.
-func TestFileActionTextIsWhatTheFileReceives(t *testing.T) {
-	if got := fileActionText("write_file", "all"); got != "all" {
-		t.Errorf("write_file: %q", got)
-	}
+// TestTheReplacementIsWhatTheFileReceives covers the shapes an edit_file comes in.
+func TestTheReplacementIsWhatTheFileReceives(t *testing.T) {
 	block := "<<<<<<< SEARCH\nold\n=======\nnew\n>>>>>>> REPLACE\n"
-	if got := fileActionText("edit_file", block); got != "new" {
-		t.Errorf("edit_file: %q", got)
+	if got, why := (Command{}).replacement("edit_file", block); got.replace != "new" || why != "" {
+		t.Errorf("edit_file: %q %q", got, why)
 	}
-	if got := fileActionText("edit_file", "no markers"); got != "" {
-		t.Errorf("a malformed block has no replacement: %q", got)
+	if got, why := (Command{}).replacement("edit_file", "no markers"); got.replace != "" || why == "" {
+		t.Errorf("a malformed block has no replacement: %q %q", got, why)
+	}
+	given := &fileEdit{search: "old", replace: "new"}
+	if got, why := (Command{edit: given}).replacement("edit_file", block+"ignored"); got != *given || why != "" {
+		t.Errorf("an edit given as arguments: %q %q", got, why)
 	}
 }
