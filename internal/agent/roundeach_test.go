@@ -2,6 +2,9 @@ package agent
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -73,5 +76,36 @@ func TestDirectReadsOfOneReplyRunSideBySide(t *testing.T) {
 	}
 	if !strings.Contains(outs[1], "b.txt") || !strings.Contains(outs[1], "could not run") {
 		t.Errorf("the second read keeps its error: %q", outs[1])
+	}
+}
+
+// A cancel stops the round where it is: what the same reply asked for after it is not carried out,
+// in the phased rounds and in direct mode.
+func TestACancelledRoundWritesNothingMore(t *testing.T) {
+	actions := []Command{{Command: "make cancel"}, {Kind: "write_file", Command: "late.txt\nlate"}, {Command: "date"}}
+	for name, run := range map[string]func(*Agent, context.Context) string{
+		"phased": func(a *Agent, ctx context.Context) string {
+			out, err := a.runRound(ctx, actions, "", nil, 1)
+			return fmt.Sprint(out, err)
+		},
+		"direct": func(a *Agent, ctx context.Context) string {
+			return strings.Join(a.runEach(ctx, actions, nil, 1), "")
+		},
+	} {
+		e, _ := directAgent(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		ran := 0
+		e.agent.ExecCommand = func(context.Context, execx.Request) (string, bool, int, error) {
+			ran++
+			cancel()
+			return "stopped", false, 1, nil
+		}
+		out := run(e.agent, ctx)
+		if _, err := os.Stat(filepath.Join(e.dir, "late.txt")); err == nil || ran != 1 {
+			t.Errorf("%s: the round went on after the cancel (%d commands)", name, ran)
+		}
+		if strings.Count(out, "[not run:") != 2 || !strings.Contains(out, "context canceled") {
+			t.Errorf("%s: the round reads %q", name, out)
+		}
 	}
 }

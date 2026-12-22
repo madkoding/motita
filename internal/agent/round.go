@@ -53,6 +53,10 @@ func (rr *roundRun) runAll(actions []Command) {
 
 	rr.askRound(actions)
 	for i := 0; i < len(actions); {
+		if rr.ctx.Err() != nil {
+			rr.notRun(i, len(actions))
+			return
+		}
 		if n := rr.readBatch(actions[i:]); n > 1 {
 			rr.runReads(i, actions[i:i+n])
 			i += n
@@ -62,6 +66,17 @@ func (rr *roundRun) runAll(actions []Command) {
 		rr.run(i, actions[i])
 		rr.end(i, before)
 		i++
+	}
+}
+
+// notRun answers the actions left when the person cancelled: only a command is stopped by the
+// cancelled context itself, so a file named later in the same reply was still written.
+func (rr *roundRun) notRun(from, to int) {
+	for i := from; i < to; i++ {
+		before := rr.begin(i)
+		rr.sb.WriteString("[not run: the run was cancelled]\n")
+		rr.lastErr = fmt.Errorf("action %d was not run: %w", i+1, rr.ctx.Err())
+		rr.end(i, before)
 	}
 }
 
