@@ -194,4 +194,7 @@ func TestWithoutAGatewayTheInterfaceWorksWhereItWasLaunchedToo(t *testing.T) {
 	if got := runner.Config().Agent.WorkspaceDir; got != dir || ui.Notice != "" {
 		t.Fatalf("works in %q, want %q (notice %q)", got, dir, ui.Notice)
 	}
+	if got := runner.Folder(); got != dir {
+		t.Fatalf("the top bar is told %q, want %q", got, dir)
+	}
 }

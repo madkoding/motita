@@ -285,8 +285,19 @@ func TestTheClientOpensAFolder(t *testing.T) {
 		t.Fatal("opening a folder moved the client by itself")
 	}
 	// The interface reads the folder from the configuration, to remember an approval for it alone.
-	if ws := NewClientForSession(srv.BaseURL(), testToken, got.Session.ID).Config().Agent.WorkspaceDir; ws != folder {
+	inFolder := NewClientForSession(srv.BaseURL(), testToken, got.Session.ID)
+	if ws := inFolder.Config().Agent.WorkspaceDir; ws != folder {
 		t.Fatalf("the client says the session works in %q, want %q", ws, folder)
+	}
+	// The top bar names it, and follows the client to another conversation.
+	if inFolder.Folder() != folder {
+		t.Fatalf("Folder = %q, want %q", inFolder.Folder(), folder)
+	}
+	if err := inFolder.SwitchSession(context.Background(), DefaultSession); err != nil {
+		t.Fatal(err)
+	}
+	if got := inFolder.Folder(); got == "" || got == folder {
+		t.Fatalf("after switching, Folder = %q", got)
 	}
 
 	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -295,5 +306,9 @@ func TestTheClientOpensAFolder(t *testing.T) {
 	defer old.Close()
 	if _, err := NewClient(old.URL, testToken).OpenFolder(context.Background(), folder, false); !errors.Is(err, ErrNoOpenFolder) {
 		t.Fatalf("an older gateway gave %v", err)
+	}
+	// It cannot be asked where it works, and no folder is made up for it.
+	if got := NewClient(old.URL, testToken).Folder(); got != "" {
+		t.Fatalf("a gateway that did not say its folder: Folder = %q", got)
 	}
 }

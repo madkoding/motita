@@ -90,7 +90,7 @@ const (
 	// permanentRows is how many rows the frame always draws, whatever is on screen. Enumerated
 	// because the frame arithmetic depends on the count being exact:
 	//
-	//	1  the top bar (the name, the readiness, provider and model)
+	//	1  the top bar (the name, the folder, the readiness, provider and model)
 	//	1  the rule under it
 	//	1  the top border of the input box, which carries the mode
 	//	3  the input field
@@ -122,7 +122,7 @@ func (t *TUI) spinFrame() string {
 
 // layout is the whole interface, top to bottom, fitted to the terminal:
 //
-//	motita  v1.2                 • openai · gpt-5-mini · reasoning medium
+//	motita  v1.2  ~/code/shop    • openai · gpt-5-mini · reasoning medium
 //	────────────────────────────────────────────────────────────────────
 //	conversation (or the welcome screen)
 //	(completion popup / questions / confirmation)
@@ -909,8 +909,12 @@ func (t *TUI) bodyWidth() int {
 	return w - 2*leftMargin
 }
 
-// statusLines is the top bar: the name of the program on the left, and on the right whether the
-// setup can answer, which provider and model it answers with, and how hard the model thinks.
+// statusLines is the top bar: the name of the program and the folder it works in on the left, and
+// on the right whether the setup can answer, which provider and model it answers with, and how hard
+// the model thinks.
+//
+// The folder takes the room that is left, shortened from its start, and the reasoning level makes
+// way for it. Nothing else does: what is running and what is missing matter more than where.
 //
 // The right side is shed from its tail on a narrow terminal - the reasoning level, then the
 // filter - and the model is never the thing dropped: it is what the bar is for. When the setup has
@@ -943,12 +947,15 @@ func (t *TUI) statusLines(w int) []string {
 	if label := t.workingLabel(); label != "" {
 		parts = append(parts, t.color(colAccent, 0, label)+t.muted(" (/back, /sessions)"))
 	}
+	lean := append([]string{}, parts...)
 	parts = append(parts, t.muted(t.tr("reasoning")+" ")+t.color(colBase, 0, reasoning))
 	if t.query != "" || t.searching {
-		parts = append(parts, t.color(colAccent, 0, t.trf("filter %s", strconv.Quote(t.query))))
+		filter := t.color(colAccent, 0, t.trf("filter %s", strconv.Quote(t.query)))
+		parts, lean = append(parts, filter), append(lean, filter)
 	}
 
 	room := w - leftMargin - 1
+	left, parts = t.withFolder(left, parts, lean, room)
 	right := strings.Join(parts, t.muted("  "+glyphMid+"  "))
 	for visibleLen(left)+2+visibleLen(right) > room && len(parts) > 1 {
 		parts = parts[:len(parts)-1]
@@ -960,6 +967,22 @@ func (t *TUI) statusLines(w int) []string {
 	}
 	gap := room - visibleLen(left) - visibleLen(right)
 	return []string{t.plainLine(left + strings.Repeat(" ", gap) + right)}
+}
+
+// withFolder adds the folder the conversation works in to the left side of the top bar, in the
+// longest form that fits beside the right side: all its parts, or else the lean ones. When not even
+// the folder's own name fits, both sides are returned as they came.
+func (t *TUI) withFolder(left string, parts, lean []string, room int) (string, []string) {
+	forms := t.folderForms()
+	for _, side := range [][]string{parts, lean} {
+		right := visibleLen(strings.Join(side, "  "+glyphMid+"  "))
+		for _, form := range forms {
+			if visibleLen(left)+2+visibleLen(form)+2+right <= room {
+				return left + "  " + t.color(colBase, 0, form), side
+			}
+		}
+	}
+	return left, parts
 }
 
 // bottomBar is the footer: the keys that work RIGHT NOW on the left, and how much of the model's

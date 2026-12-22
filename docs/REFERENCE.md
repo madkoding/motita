@@ -1013,6 +1013,8 @@ joins one that is already running, or runs with `-gateway off`:
 
 - Each folder has its own conversation. Launching there again goes back to the last one used, and
   `/new` opens another in the same folder. The folder of a project opens the project.
+- The top bar names the folder the conversation works in, with your home as `~`. On a narrow
+  terminal it loses its first folders (`.../shop/api`), and the reasoning level makes way for it.
 - The commands are confined to that folder as in any session (`sandbox.disk_access`).
 - A conversation nobody spoke in is not listed, so opening a terminal and closing it leaves
   nothing behind.

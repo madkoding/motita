@@ -68,6 +68,9 @@ type Client struct {
 	// be read. It is kept like any other answer, so a gateway that is down is not asked again on
 	// every frame, and dropped when a turn ends.
 	cfgFailed bool
+	// folder is the folder the conversation works in as the gateway said it with the cached
+	// configuration, "" when it did not: an older one does not say it.
+	folder string
 	// maxSessions is the ceiling the last session list reported.
 	maxSessions int
 	snap        session.Snapshot
@@ -163,7 +166,7 @@ func (c *Client) SwitchSession(_ context.Context, id string) error {
 	defer c.mu.Unlock()
 	c.session = id
 	c.snap, c.hasSnap = session.Snapshot{}, false
-	c.cfg, c.hasCfg, c.cfgFailed = config.Config{}, false, false
+	c.cfg, c.hasCfg, c.cfgFailed, c.folder = config.Config{}, false, false, ""
 	return nil
 }
 
@@ -270,9 +273,18 @@ func (c *Client) Config() config.Config {
 		cfg, failed = configFromView(v), false
 	}
 	c.mu.Lock()
-	c.cfg, c.hasCfg, c.cfgFailed = cfg, true, failed
+	c.cfg, c.hasCfg, c.cfgFailed, c.folder = cfg, true, failed, v.Workspace
 	c.mu.Unlock()
 	return cfg
+}
+
+// Folder is the folder the conversation works in, on the gateway's machine, and "" when the gateway
+// cannot be reached or does not say it. It is read with the configuration, from the same cache.
+func (c *Client) Folder() string {
+	c.Config()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.folder
 }
 
 // repaintReadTimeout bounds the reads the repaint path can trigger (Config, ConversationSummary)
@@ -420,7 +432,7 @@ func (c *Client) endOfTurn(sid string, err error) {
 		c.snap, c.hasSnap = session.Snapshot{}, false
 	}
 	if c.cfgFailed {
-		c.cfg, c.hasCfg, c.cfgFailed = config.Config{}, false, false
+		c.cfg, c.hasCfg, c.cfgFailed, c.folder = config.Config{}, false, false, ""
 	}
 }
 

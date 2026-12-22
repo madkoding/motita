@@ -401,6 +401,9 @@ func sameOpenAIAccount(a, b string) bool {
 	return isOpenAI(a) && isOpenAI(b)
 }
 
+// Folder is the folder the agent's commands run in, for the top bar.
+func (r *AppRunner) Folder() string { return workspaceRoot(r.Config()) }
+
 // SetWorkspace changes the directory the agent works in. A session that
 // belongs to a project runs with its workspace set to the project's directory,
 // so the agent is confined to that folder for every command it runs.
