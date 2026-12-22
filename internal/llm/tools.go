@@ -3,7 +3,6 @@ package llm
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // Tool calling: the model asks for a function to be run instead of writing JSON in
@@ -36,6 +35,9 @@ type ToolCall struct {
 	// signature is Gemini's thought signature for this call, which Gemini 3 wants
 	// echoed back with it. It is never serialised: no other provider knows it.
 	signature string
+	// slot is the provider's number of this call within the reply, from 1; 0 when it gave none.
+	// The fragments of parallel calls may arrive interleaved, and only the number tells them apart.
+	slot int
 }
 
 // FunctionCall carries the name and the arguments of a call.
@@ -136,119 +138,6 @@ type StreamChunk struct {
 	Call  *ToolCall // for StreamToolCall (may be partial/accumulated)
 	Error error     // for StreamError
 	Reply Reply     // final accumulated reply on StreamDone
-}
-
-// StreamResult collects the pieces of a streaming reply.
-type StreamResult struct {
-	Content  strings.Builder
-	Thinking strings.Builder
-	Calls    []ToolCall
-	LastCall *ToolCall
-}
-
-// Handle adds a chunk to the accumulator and returns true when the stream ended.
-//
-// ## Identity: an ID announces a call, and only an ID does
-//
-// A provider streams a tool call in FRAGMENTS, and the fragments do not all look alike. Measured
-// against the wire format a real gateway sends: the first fragment carries `id`, `function.name`
-// and the first slice of `arguments`; every CONTINUATION carries `arguments` only, with no id at
-// all. Some gateways repeat the id on every fragment, and some send the name again on
-// continuations.
-//
-// So identity is decided by the ID ALONE, and a fragment without one CONTINUES the call in
-// progress rather than starting a new one. The rule this replaces compared `LastCall.ID !=
-// chunk.Call.ID`, which is true for every id-less continuation — so each one was appended as a
-// new, empty call and the real arguments were lost.
-//
-// That is not a cosmetic defect: the caller then saw a list of empty shells while the provider
-// had sent a usable call, and the run failed with "the model produced nothing usable" over a
-// reply that contained everything. It is why `finish_reason="tool_calls"` and an empty list
-// appeared in the same message.
-func (sr *StreamResult) Handle(chunk StreamChunk) bool {
-	switch chunk.Event {
-	case StreamDone:
-		return true
-	case StreamError:
-		return true
-	case StreamText:
-		sr.Content.WriteString(chunk.Text)
-	case StreamThinking:
-		// Kept apart from the answer: it is never part of what the reply says.
-		sr.Thinking.WriteString(chunk.Text)
-	case StreamToolCall:
-		if chunk.Call != nil {
-			sr.handleCall(chunk.Call)
-		}
-	}
-	return false
-}
-
-// handleCall adds one tool-call fragment to the reply: a new call, or a piece of the one in
-// progress.
-func (sr *StreamResult) handleCall(c *ToolCall) {
-	// A call is announced by an ID we have not seen yet. A repeated ID is the same call
-	// restated (a gateway that sends the id on every fragment), and an absent ID is by
-	// definition a continuation.
-	startsCall := c.ID != "" && (sr.LastCall == nil || sr.LastCall.ID != c.ID)
-	if startsCall || sr.LastCall == nil {
-		sr.Calls = append(sr.Calls, *c)
-		// LastCall must point at the copy that is now in the slice. Pointing it at the
-		// incoming chunk (which the caller may reuse) made the later fragments of the same
-		// call land outside the slice, so the arguments kept only their first piece.
-		sr.LastCall = &sr.Calls[len(sr.Calls)-1]
-		return
-	}
-	sr.continueCall(c)
-}
-
-// continueCall merges a continuation fragment into the call in progress.
-func (sr *StreamResult) continueCall(c *ToolCall) {
-	// A continuation: it contributes the pieces it carries and must not erase what the
-	// announcing fragment already said. Overwriting the whole struct dropped the ID and the
-	// NAME of the call on the first continuation, which left the caller with a call it could
-	// not dispatch.
-	//
-	// `arguments` is the one field whose treatment depends on WHICH provider is speaking,
-	// and the difference was measured against each rather than assumed:
-	//
-	//   - OpenAI (and the specification) streams the arguments as PIECES of one JSON
-	//     document: the first fragment ends mid-string and the next continues it, so they
-	//     must be JOINED. This is the id-less case, and joining is the only reading that
-	//     produces parseable JSON.
-	//   - Other gateways RESTATE the whole call on a fragment that repeats the id, which is
-	//     the case the "last one wins" rule was written for: joining there would produce two
-	//     JSON documents back to back.
-	//
-	// So a fragment that repeats the id REPLACES the arguments, and one without an id
-	// APPENDS to them.
-	if c.ID != "" {
-		sr.LastCall.ID = c.ID
-	}
-	if c.Type != "" {
-		sr.LastCall.Type = c.Type
-	}
-	if c.Function.Name != "" {
-		sr.LastCall.Function.Name = c.Function.Name
-	}
-	if len(c.Function.Arguments) > 0 {
-		sr.LastCall.Function.Arguments = mergedArguments(sr.LastCall.Function.Arguments, c)
-	}
-}
-
-// mergedArguments are the arguments of the call in progress once fragment c is applied.
-func mergedArguments(sofar json.RawMessage, c *ToolCall) json.RawMessage {
-	if c.ID != "" {
-		// A restated call: the fragment carries the arguments whole.
-		return c.Function.Arguments
-	}
-	// A piece of the arguments: it continues the document in progress.
-	return append(sofar, c.Function.Arguments...)
-}
-
-// FinalReply builds the accumulated Reply from the stream.
-func (sr StreamResult) FinalReply() Reply {
-	return Reply{Content: sr.Content.String(), Thinking: sr.Thinking.String(), Calls: sr.Calls, FinishReason: "stop"}
 }
 
 func (sc StreamChunk) String() string {

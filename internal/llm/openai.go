@@ -166,12 +166,28 @@ func (c *Client) callOpenAITools(ctx context.Context, messages []Message, tools 
 
 // openAIStreamDelta is the incremental piece inside a streaming chunk.
 type openAIStreamDelta struct {
-	Content   string     `json:"content"`
-	ToolCalls []ToolCall `json:"tool_calls"`
+	Content   string            `json:"content"`
+	ToolCalls []openAICallDelta `json:"tool_calls"`
 	// ReasoningContent and Reasoning are the model's thinking, under the two names the
 	// OpenAI-compatible servers use for it (DeepSeek and vLLM; Ollama and OpenRouter).
 	ReasoningContent string `json:"reasoning_content"`
 	Reasoning        string `json:"reasoning"`
+}
+
+// openAICallDelta is a fragment of a tool call. Index says which call of the reply it belongs to;
+// only the first fragment of a call carries its id and name.
+type openAICallDelta struct {
+	Index *int `json:"index"`
+	ToolCall
+}
+
+// call is the fragment as a tool call that remembers its index.
+func (d openAICallDelta) call() *ToolCall {
+	c := d.ToolCall
+	if d.Index != nil {
+		c.slot = *d.Index + 1
+	}
+	return &c
 }
 
 // openAIStreamChunk is one SSE line from /chat/completions?stream=true.
@@ -322,11 +338,10 @@ func (s *openAIStream) emit(delta openAIStreamDelta) {
 	if delta.Content != "" {
 		s.out <- StreamChunk{Event: StreamText, Text: delta.Content}
 	}
-	for i := range delta.ToolCalls {
-		s.out <- StreamChunk{Event: StreamToolCall, Call: &delta.ToolCalls[i]}
-	}
-	for _, tc := range delta.ToolCalls {
-		s.acc.Handle(StreamChunk{Event: StreamToolCall, Call: &tc})
+	for _, d := range delta.ToolCalls {
+		chunk := StreamChunk{Event: StreamToolCall, Call: d.call()}
+		s.out <- chunk
+		s.acc.Handle(chunk)
 	}
 	if delta.Content != "" {
 		s.acc.Handle(StreamChunk{Event: StreamText, Text: delta.Content})
@@ -343,7 +358,7 @@ func toOpenAIMessages(messages []Message) []openAIMessage {
 		out = append(out, openAIMessage{
 			Role:       role,
 			Content:    openAIContent(m.Content, m.Images),
-			ToolCalls:  m.ToolCalls,
+			ToolCalls:  sendableCalls(m.ToolCalls),
 			ToolCallID: m.ToolCallID,
 		})
 	}

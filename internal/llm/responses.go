@@ -95,7 +95,7 @@ func responsesAssistantItems(m Message) []map[string]any {
 			"type":      "function_call",
 			"call_id":   tc.ID,
 			"name":      tc.Function.Name,
-			"arguments": argumentsString(tc.Function.Arguments),
+			"arguments": sendableArguments(tc.Function.Arguments),
 		})
 	}
 	return items
@@ -234,7 +234,7 @@ func responsesPayload(line []byte) ([]byte, bool) {
 
 // hasAnswer reports whether the stream has delivered text or a tool call so far.
 func (s *responsesReader) hasAnswer() bool {
-	return s.acc.Content.Len() > 0 || len(s.acc.Calls) > 0
+	return s.acc.Content.Len() > 0 || s.acc.hasCalls()
 }
 
 // finish sends the whole reply, with its usage.
