@@ -70,7 +70,7 @@ ${flow("The five setup steps", [["Provider", "Which model answers"], ["Connect",
     title: "The terminal interface",
     blurb: "The full-screen interface you get by typing motita.",
     body: `
-<p>Run <code>motita</code> with no arguments and you get a complete terminal interface, written against the Go standard library alone.</p>
+<p>Run <code>motita</code> with no arguments and you get a complete terminal interface, written against the Go standard library alone. It works in the folder you run it from: go into your project, type <code>motita</code>, and the agent reads, edits and runs commands there. Each folder keeps its own conversation.</p>
 <img src="shots/tui-welcome.webp" alt="The terminal interface right after the setup" width="948" height="632" loading="lazy" />
 <h2>What you see</h2>
 <ul>

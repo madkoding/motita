@@ -186,6 +186,8 @@ agent:
   criteria_audit: true         # sends a "done" back when a success criterion is not shown (1 short model call)
   max_parallel: 3              # background agents (spawn_agent) running at once; 0 = off
   max_tasks: 0                 # 0 = no limit
+  # Where tasks run, and where the gateway keeps sessions and projects. The terminal interface
+  # does not use it: it works in the folder it is launched from.
   workspace_dir: ./workspace   # default: ~/.motita/workspace
   log_file: ./workspace/motita.log   # empty = console only. default: ~/.motita/workspace/motita.log
   log_level: info              # debug | info | warn | error
