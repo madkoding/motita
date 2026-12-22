@@ -17,6 +17,7 @@ func (s *Server) sessionRoutes(mux *http.ServeMux, plain func(http.HandlerFunc) 
 	mux.Handle("GET /v1/events", plain(s.handleEvents))
 	mux.Handle("POST /v1/sessions", plain(s.handleCreateSession))
 	mux.Handle("POST /v1/sessions/prune-blank", plain(s.handlePruneBlankSessions))
+	mux.Handle("POST "+openFolderPath, requireBearer(s.opts.Token, http.HandlerFunc(s.handleOpenFolder)))
 }
 
 // closeIfBlank marks a session as closing when it holds nothing worth keeping and reports whether
@@ -55,11 +56,12 @@ func (c *conversation) closeIfBlank() bool {
 // pruneBlankSessions removes the sessions that were opened and never used, and returns their ids.
 //
 // A checkout with uncommitted work is never discarded here: releasing it is refused as in any
-// deletion, and that session stays.
+// deletion, and that session stays. One a terminal opened for its folder is not listed while it is
+// unused, so it is not one of these: the terminal is still on it.
 func (s *Server) pruneBlankSessions() []string {
 	removed := []string{}
 	for _, c := range s.snapshot() {
-		if !c.closeIfBlank() {
+		if c.isUnlisted() || !c.closeIfBlank() {
 			continue
 		}
 		if err := s.releaseWorktree(c, false); err != nil {

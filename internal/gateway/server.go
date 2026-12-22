@@ -347,6 +347,9 @@ type Server struct {
 	// voiceDownload is the local voice being downloaded, one at a time. See voicemodels.go.
 	voiceDownload modelDownload
 
+	// openFolderMu makes finding or making a folder's conversation one step (see openfolder.go).
+	openFolderMu sync.Mutex
+
 	// sessionsMu guards the registry. The conversations themselves are safe to use without it:
 	// each is guarded by its own locks, and this is only read to find one.
 	// heartbeat is the resolved keepalive interval, zero when it is off: see Options.Heartbeat.

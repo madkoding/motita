@@ -69,6 +69,8 @@ type sessionRecord struct {
 	// because the branch it wrote on has become part of the project's history.
 	// It stays in the list so the user can still see its commit and transcript.
 	Merged bool `json:"merged,omitempty"`
+	// Unlisted is conversation.unlisted: kept, so a restart does not list what nobody spoke in.
+	Unlisted bool `json:"unlisted,omitempty"`
 	// MergedSHA is the commit produced by the integration, if any. It is what
 	// the front end shows when the user asks "which commit did this session make".
 	MergedSHA string `json:"merged_sha,omitempty"`
@@ -140,6 +142,7 @@ func (st *sessionStore) write(c *conversation, ended bool) error {
 		ProjectDir:  c.projectDir,
 		AutoApprove: c.autoApprove,
 		Merged:      c.merged,
+		Unlisted:    c.unlisted,
 		MergedSHA:   c.mergedSha,
 
 		WorktreeReleased: c.worktreeReleased,

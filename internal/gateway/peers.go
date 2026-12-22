@@ -479,9 +479,11 @@ func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request) {
 
 // proxyRefused are the endpoints never forwarded: the other computer's own list of computers (no
 // chains of hops, and no way to reach a third gateway from here), its cookie exchange (the page
-// holds this gateway's cookie, never another's) and its shutdown.
+// holds this gateway's cookie, never another's), its shutdown, and opening a folder, which is for a
+// terminal on that computer.
 var proxyRefused = []string{
 	"/v1/peers", "/v1/peer/", "/v1/peer-requests/", "/v1/peer-grants/", "/v1/webui/", "/v1/shutdown",
+	openFolderPath,
 }
 
 // peerPath is the path forwarded, or "" when it is not one the page may reach: an API path, with no

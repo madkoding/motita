@@ -133,6 +133,7 @@ func (s *Server) restoreSession(rec sessionRecord) bool {
 	conv.setAutoApprove(rec.AutoApprove)
 	conv.setMerged(rec.MergedSHA)
 	conv.setParent(rec.ParentID)
+	conv.setUnlisted(rec.Unlisted)
 	conv.worktreeReleased = rec.WorktreeReleased
 	// A session in a project gets its worktree back. The branch outlives the
 	// worktree, so re-attaching it restores the session's own work rather

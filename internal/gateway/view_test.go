@@ -46,6 +46,7 @@ func TestTheConfigViewNeverCarriesTheAPIKey(t *testing.T) {
 		ReasoningOn:   true,
 		APIKeyPresent: true,
 		BaseURL:       "https://api.openai.com/v1",
+		Workspace:     config.Default().Agent.WorkspaceDir,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("view = %+v, want %+v", got, want)
