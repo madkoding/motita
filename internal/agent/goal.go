@@ -289,31 +289,15 @@ func goalSubtasksNote(subs []string, sub TaskResult) string {
 	return b.String()
 }
 
-// goalBaseline is what a goal's turn started with: the sources, the anchor's snapshot of the tree
-// and the project's gate. The subtasks each take their own on the way (they are runs of their
-// own), so the closing round, which is the one that decides whether the GOAL passed, would
-// otherwise measure itself against what the subtasks left.
-type goalBaseline struct {
-	sources   string
-	sourcesOK bool
-	before    *runBaseline
-	gate      string
-	gateTests int
-}
-
-// holdGoalBaseline takes the baseline of a goal's turn before its subtasks run. Anything that is
-// not the top level of a goal has no closing round, and holds nothing.
-func (r *taskRun) holdGoalBaseline() *goalBaseline {
-	a := r.a
-	if r.depth > 0 || !a.isGoal() {
+// holdGoalBaseline takes what a goal's turn starts from, before its subtasks run. The subtasks each
+// take their own on the way (they are runs of their own), so the closing round, which is the one that
+// decides whether the GOAL passed, would otherwise measure itself against what the subtasks left.
+// Anything that is not the top level of a goal has no closing round, and holds nothing.
+func (r *taskRun) holdGoalBaseline() *startPoint {
+	if r.depth > 0 || !r.a.isGoal() {
 		return nil
 	}
-	b := &goalBaseline{before: a.startBaseline(r.ctx), gate: a.gate, gateTests: a.gateTests}
-	b.sources, b.sourcesOK = treeFingerprint(a.cfg.Agent.WorkspaceDir, true)
-	if !a.isChild || a.gate == "" {
-		b.gate, b.gateTests = a.gateFingerprint(), max(a.testCount(), a.gateTests)
-	}
-	return b
+	return r.a.takeStart(r.ctx)
 }
 
 // runThenCloseGoal runs a goal's subtasks and closes the goal after them, measured against the

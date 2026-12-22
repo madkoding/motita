@@ -115,9 +115,11 @@ func TestDirectModeChangesAndPassesTheGate(t *testing.T) {
 	}
 }
 
-// A request that only needed an answer is a reply: nothing changed, no gate.
+// A person who writes and gets words back is not sent through a check: nothing changed, no gate. The
+// configured check is only skipped because somebody is there; see TestBothModesJudgeAlike.
 func TestDirectModeAnswerIsAReply(t *testing.T) {
 	e, _ := directAgent(t, []llm.StreamChunk{text("Hello!")})
+	e.agent.Interactive = true
 	r := runDirect(e, "hi")
 	if !r.Pass || r.Kind != KindChat || r.Reply != "Hello!" || r.Validation != nil {
 		t.Fatalf("result: %+v", r)
@@ -300,6 +302,7 @@ func TestDirectRunShrinksOlderToolOutputs(t *testing.T) {
 func TestDirectModeRetriesARepeatingReply(t *testing.T) {
 	cut := []llm.StreamChunk{{Event: llm.StreamError, Error: llm.ErrRepeating}}
 	e, s := directAgent(t, cut, []llm.StreamChunk{text("Hello!")})
+	e.agent.Interactive = true
 	r := runDirect(e, "hi")
 	if !r.Pass || r.Reply != "Hello!" || len(s.sent) != 2 {
 		t.Fatalf("result: %+v, turns %d", r, len(s.sent))

@@ -131,15 +131,22 @@ func directCommand(tc llm.ToolCall) (Command, error) {
 
 // directRun is one direct run: its conversation and what it has done so far.
 type directRun struct {
-	a        *Agent
-	ctx      context.Context
-	t        task.Task
-	res      TaskResult
-	msgs     []llm.Message
-	baseline string
-	before   *runBaseline
-	used     bool
-	gateTry  int
+	a    *Agent
+	ctx  context.Context
+	t    task.Task
+	res  TaskResult
+	msgs []llm.Message
+	// from is what the run is judged against (see judge.go).
+	from *startPoint
+	// mem keeps the last run of each check the model ran, and nothing else: the conversation holds
+	// every output already.
+	mem *workMemory
+	// used says the run called a tool at all.
+	used    bool
+	gateTry int
+	// checkTries counts the answers sent back over a check of the run's own that still fails, and
+	// checkRound is the round of the last one.
+	checkTries, checkRound int
 	// goalChecks counts the times a goal was asked to check its work before stopping, and
 	// workedSinceCheck says it called tools after the last one. See goalCheck.
 	goalChecks       int
@@ -151,10 +158,10 @@ type directRun struct {
 // direct runs a task in direct mode.
 func (a *Agent) direct(ctx context.Context, t task.Task) TaskResult {
 	start := time.Now()
-	r := &directRun{a: a, ctx: ctx, t: t, res: TaskResult{Task: t.Description, Kind: KindTask}}
-	r.baseline, _ = treeFingerprint(a.cfg.Agent.WorkspaceDir, true)
-	r.before = a.startBaseline(ctx)
-	defer r.before.close(ctx)
+	r := &directRun{a: a, ctx: ctx, t: t, res: TaskResult{Task: t.Description, Kind: KindTask},
+		from: a.takeStart(ctx), mem: &workMemory{checksOnly: true}}
+	defer r.from.before.close(ctx)
+	a.holdTo(r.from)
 	a.steer.Begin()
 	defer a.steer.End()
 	r.msgs = []llm.Message{
@@ -218,10 +225,12 @@ func (r *directRun) step() bool {
 	})
 	if reply.WantsTools() {
 		r.used, r.workedSinceCheck = true, true
-		for i, out := range r.a.directRunAll(r.ctx, reply.Calls) {
+		for i, out := range r.a.directRunAll(r.ctx, reply.Calls, r.mem, r.res.Attempts) {
 			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: out, ToolCallID: reply.Calls[i].ID})
 		}
 		r.shrinkOutputs()
+		// A change is noted when it happens: one put back later is still judged by the gate.
+		r.a.unchanged(r.ctx, r.from)
 		return false
 	}
 	return r.answer(strings.TrimSpace(reply.Content))
@@ -276,17 +285,19 @@ func (r *directRun) answer(text string) bool {
 	if r.goalCheck() {
 		return false
 	}
-	if cur, ok := treeFingerprint(a.cfg.Agent.WorkspaceDir, true); !ok || cur == r.baseline {
+	if r.onlyAnswered() {
 		r.res.Kind, r.res.Pass, r.res.Reply, r.res.Summary = KindChat, true, text, text
 		r.res.Reason = "answered; no file changed"
 		a.converse(r.t, text)
 		return true
 	}
-	a.report("validating with anchor...")
-	v := a.validateClaim(r.ctx, r.before)
+	if r.openCheck() {
+		return false
+	}
+	v := a.judge(r.ctx, r.from, nil)
 	r.res.Validation, r.res.Summary = &v, text
 	if v.Pass || r.gateTry >= a.directGateLimit() {
-		r.res.Pass, r.res.Reason = v.Pass, v.Reason
+		r.res.Pass, r.res.Reason = v.Pass, v.Reason+r.mem.unproven()
 		a.report("task finished: %s", v.Reason)
 		return true
 	}
@@ -294,6 +305,50 @@ func (r *directRun) answer(text string) bool {
 	a.report(directGatePrefix+" (%d/%d)", r.gateTry, a.directGateLimit())
 	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: gateFeedback(v)})
 	return false
+}
+
+// onlyAnswered reports a turn that needed no verdict: nothing was changed, and nothing the
+// configuration states is left to check. A configured check (anchor kind command, or checks) says
+// what a task must achieve, so it is not skipped for work done with tools, nor for a run nobody
+// watches; a person who got words back for words can see for themselves.
+func (r *directRun) onlyAnswered() bool {
+	kind := strings.ToLower(r.a.cfg.Anchor.Kind)
+	switch {
+	case !r.used && (r.a.Interactive || kind == "auto"):
+		return true
+	case kind == "auto":
+		return r.a.untouched(r.ctx, r.from)
+	default:
+		// With no anchor at all there is nothing to run, and an unchanged tree needs none.
+		return anchor.None(kind) && r.a.unchanged(r.ctx, r.from)
+	}
+}
+
+// openCheck sends the answer back while a check the run ran itself still fails, and reports whether
+// it did: the anchor only runs what the project declares, so it can be green over it. An answer given
+// again with no work in between is taken: the model has said what it will not or cannot fix, and the
+// result names the check.
+func (r *directRun) openCheck() bool {
+	open := r.mem.openFailures()
+	round := r.res.Attempts
+	if len(open) == 0 || r.checkTries >= maxVerifyChallenges || (r.checkTries > 0 && round == r.checkRound+1) {
+		return false
+	}
+	r.checkTries, r.checkRound = r.checkTries+1, round
+	r.a.report(failingCheckPrefix+"; sending the run back to it (%d/%d)", r.checkTries, maxVerifyChallenges)
+	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: directOpenCheck(open)})
+	return true
+}
+
+// directOpenCheck tells the model which of its own checks still fails.
+func directOpenCheck(open []verifRecord) string {
+	var b strings.Builder
+	b.WriteString("You changed files and stopped, but a check you ran is still failing and no later run of it " +
+		"passed:\n" + openCheckList(open))
+	b.WriteString("Fix it and run it again. If it failed before your change, show it: run the same check on a clean " +
+		"worktree of HEAD and compare. If it cannot run here, or the failure is not yours to fix, answer again and " +
+		"say so plainly, naming the check. Never report it as passing.")
+	return b.String()
 }
 
 // gateFeedback is what a red gate tells the model.
@@ -334,13 +389,13 @@ func (a *Agent) directReply(ctx context.Context, msgs []llm.Message) (llm.Reply,
 
 // directRun runs one tool call as a round of one action and returns what it printed.
 func (a *Agent) directRun(ctx context.Context, tc llm.ToolCall) string {
-	return a.directRunAll(ctx, []llm.ToolCall{tc})[0]
+	return a.directRunAll(ctx, []llm.ToolCall{tc}, nil, 0)[0]
 }
 
 // directRunAll runs the tool calls of one reply as ONE round, so independent reads run side by
 // side and the commands that need approval are asked together, and returns each call's output in
 // the order of the calls. A call whose arguments cannot be read is answered without running.
-func (a *Agent) directRunAll(ctx context.Context, calls []llm.ToolCall) []string {
+func (a *Agent) directRunAll(ctx context.Context, calls []llm.ToolCall, mem *workMemory, round int) []string {
 	outs := make([]string, len(calls))
 	var actions []Command
 	var at []int
@@ -355,7 +410,7 @@ func (a *Agent) directRunAll(ctx context.Context, calls []llm.ToolCall) []string
 	if len(actions) == 0 {
 		return outs
 	}
-	for j, out := range a.runEach(ctx, actions, "") {
+	for j, out := range a.runEach(ctx, actions, mem, round) {
 		outs[at[j]] = out
 	}
 	return outs

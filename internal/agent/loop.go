@@ -33,17 +33,13 @@ type taskRun struct {
 	proceededOnAssumption string
 
 	// The execution cycle: see execute for what each of these is.
-	journal     []roundRecord
-	mem         *workMemory
-	baseline    string
-	baselineOK  bool
+	journal []roundRecord
+	mem     *workMemory
+	// from is what the run is judged against (see judge.go).
+	from        *startPoint
 	lastSources string
-	// touched records that the sources differed from the baseline at some point of the run, even
-	// if a later round put them back: such a run is judged by the gate (see untouched).
-	touched bool
-	before  *runBaseline
-	// pinned is what a goal's closing round measures against instead of taking a new baseline.
-	pinned         *goalBaseline
+	// pinned is what a goal's closing round measures against instead of taking a new start.
+	pinned         *startPoint
 	readOnlyRounds int
 	// singleActionRounds counts the progress rounds in a row that proposed exactly one action.
 	singleActionRounds int
@@ -488,27 +484,16 @@ func (r *taskRun) execute() TaskResult {
 	// still valid, and the model's own notes. See workmemory.go for why the journal alone
 	// made a run re-read the same files a hundred times.
 	r.mem = &workMemory{}
-	// The sources as the run found them. It is what a claim of "done" is measured against: a
-	// project's own checks are green on a tree nobody touched, so the anchor alone cannot tell
-	// "finished" from "never started". See tree.go.
-	// A goal's closing round starts from what the TURN started with, not from what its subtasks
-	// left: see goalBaseline.
-	if p := r.pinned; p != nil {
-		r.baseline, r.baselineOK, r.before = p.sources, p.sourcesOK, p.before
-		a.gate, a.gateTests = p.gate, p.gateTests
-	} else {
-		r.baseline, r.baselineOK = treeFingerprint(a.cfg.Agent.WorkspaceDir, true)
-		// The same tree as a commit, for the anchor: a check that fails on a claim is run again
-		// on it to tell a failure the run caused from one that was already there. See baseline.go.
-		r.before = a.startBaseline(r.ctx)
-		defer r.before.close(r.ctx)
-		// The project's gate as the task found it: a PASS from a gate the run itself rewrote is not
-		// taken without the user's word. A background agent keeps the one its main agent started with.
-		if !a.isChild || a.gate == "" {
-			a.gate, a.gateTests = a.gateFingerprint(), max(a.testCount(), a.gateTests)
-		}
+	// What a claim of "done" is measured against: a project's own checks are green on a tree
+	// nobody touched, so the anchor alone cannot tell "finished" from "never started". A goal's
+	// closing round starts from what the TURN started with, not from what its subtasks left.
+	r.from = r.pinned
+	if r.from == nil {
+		r.from = a.takeStart(r.ctx)
+		defer r.from.before.close(r.ctx)
 	}
-	r.lastSources = r.baseline
+	a.holdTo(r.from)
+	r.lastSources = r.from.sources
 	defer r.logRoundSummary()
 	r.resume()
 	if r.seed != nil {
@@ -586,12 +571,8 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 
 	// [8] The model claims the task is done: validate with the anchor, unless it changed nothing
 	// the project's own gate could judge (see untouched).
-	if r.untouched() {
-		r.a.report("%s", untouchedReason)
-	} else {
-		r.a.report("validating with anchor...")
-	}
-	validation := r.validate()
+	validation := r.a.judge(r.ctx, r.from, r.gateRun)
+	r.gateRun = nil
 	r.res.Validation = &validation
 
 	if validation.Pass && runErr == nil {
@@ -842,7 +823,7 @@ func (r *taskRun) progressNotes() string {
 	// long it has been reading, and that what it read is in front of it.
 	if cur, ok := r.mem.sources(r.a.cfg.Agent.WorkspaceDir); ok && cur != r.lastSources {
 		r.lastSources, r.readOnlyRounds = cur, 0
-		r.touched = r.touched || cur != r.baseline
+		r.from.touched = r.from.touched || cur != r.from.sources
 	} else {
 		r.readOnlyRounds++
 	}
@@ -903,7 +884,7 @@ func (r *taskRun) claimSentBack(action Action) bool {
 // rounds that only read, and not yet questioned.
 func (r *taskRun) unbackedClaim() bool {
 	cur, ok := r.mem.sources(r.a.cfg.Agent.WorkspaceDir)
-	if !ok || !r.baselineOK || cur != r.baseline {
+	if !ok || !r.from.ok || cur != r.from.sources {
 		return false
 	}
 	return r.unbackedDone == 0 && r.readOnlyRounds >= doneGuardAfter && !r.a.research
@@ -949,11 +930,7 @@ func (r *taskRun) finish(action Action, validation anchor.Result) (res TaskResul
 		return r.finalActionFailed(action, finalAction, finalErr)
 	}
 	r.res.Pass = true
-	r.res.Reason = validation.Reason
-	if blocked := r.mem.blockedChecks(); len(blocked) > 0 {
-		r.res.Reason += "; NOT VALIDATED: `" + collapse(truncate(blocked[0].command, 80)) + "` could not run (" +
-			blockedCause(blocked[0]) + ")"
-	}
+	r.res.Reason = validation.Reason + r.mem.unproven()
 	if len(r.unmet) > 0 {
 		// The audit's last word was "not shown" and it ran out of challenges: the run is
 		// finished, but the answer must not read as if every criterion had been met.

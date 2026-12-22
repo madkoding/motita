@@ -21,7 +21,7 @@ func TestDirectCallsOfOneReplyAreOneRound(t *testing.T) {
 		*call("c2", "nope", nil).Call,
 		*call("c3", "shell", map[string]string{"command": lines[2].Command}).Call,
 	}
-	outs := a.directRunAll(context.Background(), calls)
+	outs := a.directRunAll(context.Background(), calls, nil, 0)
 	if len(*asked) != 1 || (*asked)[0].Rule != BatchRule || *ran != 2 {
 		t.Fatalf("the two lines must be one question: asked %+v, ran %d", *asked, *ran)
 	}
@@ -35,7 +35,7 @@ func TestDirectCallsOfOneReplyAreOneRound(t *testing.T) {
 		t.Errorf("the third output: %q", outs[2])
 	}
 
-	if outs := a.directRunAll(context.Background(), calls[1:2]); !strings.HasPrefix(outs[0], "Error:") {
+	if outs := a.directRunAll(context.Background(), calls[1:2], nil, 0); !strings.HasPrefix(outs[0], "Error:") {
 		t.Errorf("a reply of only bad calls: %q", outs)
 	}
 }
@@ -64,7 +64,7 @@ func TestDirectReadsOfOneReplyRunSideBySide(t *testing.T) {
 		*call("r1", "shell", map[string]string{"command": "cat a.txt"}).Call,
 		*call("r2", "shell", map[string]string{"command": "cat b.txt"}).Call,
 	}
-	outs := a.directRunAll(context.Background(), calls)
+	outs := a.directRunAll(context.Background(), calls, nil, 0)
 	if most < 2 {
 		t.Errorf("the reads ran one by one")
 	}

@@ -429,6 +429,7 @@ func (rr *roundRun) remember(action Command, output string, truncated bool, exit
 	mem.executed++
 	mem.noteVerification(action.Command, rr.round, exit, err, output)
 	switch {
+	case mem.checksOnly:
 	case isWrite(action):
 		// It looks like it could write; whether it DID is a question about the files.
 		mem.sync(rr.a.cfg.Agent.WorkspaceDir)

@@ -84,6 +84,9 @@ type workMemory struct {
 	// executed and recalled count, for the round in progress, the commands that ran and the
 	// reads answered from memory. The loop resets them each round.
 	executed, recalled int
+	// checksOnly keeps only the checks and the installs: the reads of a direct run are in its
+	// conversation, so holding them, and walking the tree to know if they are still true, buys nothing.
+	checksOnly bool
 }
 
 // readKey is the identity of a command: the same words in the same order.
@@ -188,6 +191,9 @@ func (m *workMemory) forget(key string) {
 // and `git status` all look like writes, run in every long task, and changed none of the files
 // the model had read - and each one cost the run its whole evidence, which it then re-read.
 func (m *workMemory) sync(dir string) bool {
+	if m.checksOnly {
+		return false
+	}
 	cur, src, ok := treeFingerprints(dir)
 	changed := !ok || !m.fpOK || cur != m.fp
 	m.fp, m.fpOK, m.src, m.unsynced, m.dir = cur, ok, src, false, dir

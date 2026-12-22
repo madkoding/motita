@@ -566,13 +566,7 @@ func unresolvedCheckChallenge(open []verifRecord, attempt int) string {
 		b.WriteString("You reported \"done\": true AGAIN, and the same kind of check is still failing " +
 			"with nothing shown about it:\n")
 	}
-	for _, r := range open {
-		fmt.Fprintf(&b, "- `%s` (round %d, exit %d)", collapse(truncate(r.command, 200)), r.round, r.exit)
-		if r.masked {
-			b.WriteString(" - " + maskedHint)
-		}
-		b.WriteString("\n  last output:\n" + indentLines(truncate(r.tail, verifyTailChars), "    ") + "\n")
-	}
+	b.WriteString(openCheckList(open))
 	b.WriteString(blockedNote(blockedOf(open)))
 	b.WriteString("\nDo ONE of these in this round, then claim done again:\n" +
 		"1. FIX it: read the failure, change what it names, run the check again until it passes.\n" +
@@ -584,6 +578,32 @@ func unresolvedCheckChallenge(open []verifRecord, attempt int) string {
 		"failed, say in \"notes\" exactly what is unproven and why.\n" +
 		"\"It was already failing\" is a claim to demonstrate, not to assume.")
 	return b.String()
+}
+
+// openCheckList is one entry per failing check: the command, how it ended and the end of its output.
+func openCheckList(open []verifRecord) string {
+	var b strings.Builder
+	for _, r := range open {
+		fmt.Fprintf(&b, "- `%s` (round %d, exit %d)", collapse(truncate(r.command, 200)), r.round, r.exit)
+		if r.masked {
+			b.WriteString(" - " + maskedHint)
+		}
+		b.WriteString("\n  last output:\n" + indentLines(truncate(r.tail, verifyTailChars), "    ") + "\n")
+	}
+	return b.String()
+}
+
+// unproven is what a verdict's reason adds about the run's own checks: the one that could not run,
+// or the one that still fails.
+func (m *workMemory) unproven() string {
+	if blocked := m.blockedChecks(); len(blocked) > 0 {
+		return "; NOT VALIDATED: `" + collapse(truncate(blocked[0].command, 80)) + "` could not run (" +
+			blockedCause(blocked[0]) + ")"
+	}
+	if open := m.openFailures(); len(open) > 0 {
+		return "; STILL FAILING: `" + collapse(truncate(open[0].command, 80)) + "`"
+	}
+	return ""
 }
 
 // indentLines prefixes every line of s.
