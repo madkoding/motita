@@ -359,9 +359,13 @@ const errNoFolder = "that folder does not exist"
 
 // projectFolderProblem says why dir cannot be a project's folder, empty when it can.
 func (s *Server) projectFolderProblem(dir string) string {
+	return folderProblem(s.opts.WorkspaceDir, dir)
+}
+
+// folderProblem is projectFolderProblem for the workspace root ws.
+func folderProblem(ws, dir string) string {
 	// The workspace is compared resolved too: reached through a link (on macOS, anything under
 	// /var or /tmp), it would otherwise be a different path from the folder.
-	ws := s.opts.WorkspaceDir
 	if real, err := filepath.EvalSymlinks(ws); err == nil {
 		ws = real
 	}

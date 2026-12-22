@@ -1006,6 +1006,27 @@ The default port is **7477**: unassigned in the IANA registry, absent from
 with outgoing connections. Some hosts widen that range; if a start fails with `address
 already in use`, move it with `-gateway 127.0.0.1:<port>`.
 
+#### Where the terminal works
+
+`motita` works in the **folder it was launched from**, whether it brings up its own gateway,
+joins one that is already running, or runs with `-gateway off`:
+
+- Each folder has its own conversation. Launching there again goes back to the last one used, and
+  `/new` opens another in the same folder. The folder of a project opens the project.
+- The top bar names the folder the conversation works in, with your home as `~`. On a narrow
+  terminal it loses its first folders (`.../shop/api`), and the reasoning level makes way for it.
+- The commands are confined to that folder as in any session (`sandbox.disk_access`).
+- A conversation nobody spoke in is not listed, so opening a terminal and closing it leaves
+  nothing behind.
+- The home folder, the root of a disk, a system folder and `~/.motita` are not worked in: confining
+  the commands there would leave your keys within reach. The first screen says so, and the
+  conversation uses motita's own workspace.
+- `-session <id>` keeps the folder that conversation has, and `-connect` never sends yours: the
+  gateway may be on another machine.
+
+`agent.workspace_dir` is not this folder: it is where the gateway keeps the sessions and projects
+that have no folder of their own.
+
 #### Running as a client
 
 `-connect <host:port>` and `-session <id>` make this process a remote control:
@@ -1961,6 +1982,7 @@ The natural style asks the gateway for each line:
 | `POST /v1/sessions/{id}/narrate` | One spoken line about the turn: `stage` (`start`, `progress` or `answer`), `lang`, `request`, and `notes` and `said` (progress) or `answer`. Answers `{"text": …}`, empty when there is nothing new; `501` when the session's model cannot be asked. |
 | `POST /v1/sessions/{id}/next-suggestion` | One short request the person could make next, written by the summary model after a finished turn: `lang`, `request`, `answer` and `files` (paths the turn changed). Answers `{"text": …}`; `400` without an answer, `502` when the model fails, `501` when the session has no model. The web composer shows it as its hint (switch: Settings → Appearance), takes it on ArrowRight or the arrow button. |
 | `POST /v1/sessions/prune-blank` | Remove the sessions that were opened and never used: no turn, checkpoint, queued message, run, pull request or name of their own. The default session and any checkout with uncommitted work stay. Answers `{"removed": [ids], "count": n}`. |
+| `POST /v1/sessions/open-folder` | The conversation that works in a folder of the gateway's machine: `{"path": "/abs", "fresh": false}`. `200` with the last one used there, or `201` with a new one (always, with `fresh`): `{"session": {…}, "resumed": bool}`. `400` for a folder nothing may work in. It takes the bearer token only, not the page's cookie, and is not forwarded to connected computers. |
 
 - **Conversation** (needs speech input): after the answer to a turn you spoke has been read to its
   end, the microphone listens again and sends what you say as the next turn, so a conversation goes

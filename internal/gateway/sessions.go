@@ -196,6 +196,11 @@ type conversation struct {
 	// generated) can tell that the conversation it was for is no longer there.
 	closing bool
 	epoch   uint64
+
+	// unlisted marks a conversation a terminal opened for the folder it was launched in. Like the
+	// default one, it is left out of the list until something is said in it (see dormant), so
+	// opening a terminal and closing it leaves no "New session" behind. Guarded by stateMu.
+	unlisted bool
 }
 
 // setAutoApprove turns "allow all commands for this session" on or off.
@@ -999,17 +1004,15 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.makeRoom()
 	conv, err := s.createSession()
-	switch {
-	case errors.Is(err, ErrCeilingReached):
-		writeError(w, http.StatusConflict, err.Error())
-	case err != nil:
-		writeError(w, http.StatusNotImplemented, err.Error())
-	default:
-		isolate := s.joinThread(conv, body.ProjectID, body.ParentID, body.Isolate)
-		s.placeAndSave(conv, body.ProjectID, project, body.Git, isolate)
-		writeJSON(w, http.StatusCreated, conv.status())
+	if err != nil {
+		refuseSession(w, err)
+		return
 	}
+	isolate := s.joinThread(conv, body.ProjectID, body.ParentID, body.Isolate)
+	s.placeAndSave(conv, body.ProjectID, project, body.Git, isolate)
+	writeJSON(w, http.StatusCreated, conv.status())
 }
 
 // placeAndSave puts a new session where it runs - in the project when one was named, in a
@@ -1172,8 +1175,8 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": out, "max_sessions": s.maxSessions()})
 }
 
-// dormant reports whether this is the default session with nothing in it: no turn, no
-// checkpoint, no run and no name of its own.
+// dormant reports whether this is the default session, or one a terminal opened for its folder
+// (see unlisted), with nothing in it: no turn, no checkpoint, no run and no name of its own.
 //
 // The default session always exists in memory, because the terminal that started the gateway
 // and the scheduler talk to it. But a conversation the user never opened is not one they have,
@@ -1181,7 +1184,7 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 // "New session" nobody created. So it is left out of the list until something is said in it,
 // and a front end with an empty list waits for the user to create a session.
 func (c *conversation) dormant() bool {
-	if c.id != DefaultSession || c.svc == nil {
+	if c.svc == nil || c.id != DefaultSession && !c.isUnlisted() {
 		return false
 	}
 	c.stateMu.Lock()

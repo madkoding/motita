@@ -39,6 +39,9 @@ type configView struct {
 	// a self-hosted Ollama (no key) from Ollama Cloud (a key): without it the terminal interface
 	// marked every local Ollama as "no key", because the provider alone cannot say which one it is.
 	BaseURL string `json:"base_url,omitempty"`
+	// Workspace is the folder the session works in. The terminal interface remembers an "always
+	// allow" per folder, and without it every session shared the default one.
+	Workspace string `json:"workspace,omitempty"`
 	// Warnings is set only on the answer to a model change, and names what the change means for
 	// THIS session: "history" when the conversation so far was written with another model, and
 	// "running" when a turn in flight finishes with the old one. They are codes and not sentences
@@ -64,6 +67,7 @@ func viewOf(cfg config.Config) configView {
 		ReasoningOn:   level != "off",
 		APIKeyPresent: cfg.LLM.APIKey != "",
 		BaseURL:       publicURL(cfg.LLM.BaseURL),
+		Workspace:     cfg.Agent.WorkspaceDir,
 	}
 }
 
@@ -93,6 +97,9 @@ func configFromView(v configView) config.Config {
 	cfg.LLM.Reasoning.Level = v.Reasoning
 	cfg.LLM.Reasoning.Enabled = v.ReasoningOn
 	cfg.LLM.BaseURL = v.BaseURL
+	if v.Workspace != "" {
+		cfg.Agent.WorkspaceDir = v.Workspace
+	}
 	if v.APIKeyPresent {
 		// The sentinel, never a key: this side of the wire has no key to carry.
 		cfg.LLM.APIKey = RedactedKey

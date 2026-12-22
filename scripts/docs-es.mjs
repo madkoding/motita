@@ -48,7 +48,7 @@ ${flow("Los cinco pasos de la configuración", [["Proveedor", "Qué modelo respo
       "Revisión de diseño de la TUI",
     ],
     body: `
-<p>Ejecuta <code>motita</code> sin argumentos y obtienes una interfaz de terminal completa, escrita solo con la biblioteca estándar de Go.</p>
+<p>Ejecuta <code>motita</code> sin argumentos y obtienes una interfaz de terminal completa, escrita solo con la biblioteca estándar de Go. Trabaja en la carpeta desde donde la ejecutas: entra en tu proyecto, escribe <code>motita</code>, y el agente lee, edita y ejecuta comandos ahí. Cada carpeta conserva su propia conversación.</p>
 <img src="shots/tui-welcome.webp" alt="La interfaz de terminal justo después de la configuración" width="948" height="632" loading="lazy" />
 <h2>Lo que ves</h2>
 <ul>

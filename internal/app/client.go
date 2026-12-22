@@ -129,7 +129,7 @@ func (op Options) newClient(baseURL, token, session string) tui.Runner {
 	if op.NewClient != nil {
 		return op.NewClient(baseURL, token, session)
 	}
-	return sessionSwitcher{gateway.NewClientForSession(baseURL, token, session)}
+	return &folderSwitcher{sessionSwitcher: sessionSwitcher{gateway.NewClientForSession(baseURL, token, session)}}
 }
 
 // runClient runs the interface as a REMOTE of a gateway somebody else is running.

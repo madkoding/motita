@@ -316,6 +316,11 @@ the directory stays the same across turns, so every turn can reuse the prompt ca
 Run it with no arguments and you get a full TUI. Written against the standard library
 alone — it's the same binary, not a wrapper around something else.
 
+**It works in the folder you run it from.** Launch `motita` inside a project and the agent
+reads, edits and runs commands there. Come back to the same folder and you are in the
+conversation it had; `/new` starts another one in it. The top bar names the folder. See
+[where a conversation works](REFERENCE.md#where-the-terminal-works).
+
 ![The interface right after the setup](screenshots/tui-welcome.png)
 
 - **One line says who is answering**: the provider and model, how hard it thinks, and —

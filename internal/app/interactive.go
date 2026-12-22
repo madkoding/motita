@@ -89,6 +89,7 @@ func (op Options) runTUI(
 	if client == nil {
 		// The documented escape hatch: with the gateway off the interface takes the direct path it
 		// has always had.
+		workHere(ui, runner, cfg)
 		return ui.Run(ctx)
 	}
 	// The interface names the build ACTUALLY ANSWERING, which is not always this one: a service an
@@ -105,6 +106,9 @@ func (op Options) runTUI(
 	// to a gateway" from inside one.
 	ui.Runner = client
 	ui.Setup = runner.RunConfig
+	if fl.session == "" {
+		op.openHere(ctx, ui, client)
+	}
 	return ui.Run(ctx)
 }
 
