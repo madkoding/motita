@@ -131,25 +131,27 @@ func TestDirectModeAnswerIsAReply(t *testing.T) {
 	}
 }
 
-// A red gate goes back into the conversation, at most directGateRetries times.
+// A red gate goes back into the conversation, at most agent.max_retries times, and once when the
+// model answers again without having worked on it.
 func TestDirectModeHandsARedGateBack(t *testing.T) {
-	e, s := directAgent(t,
-		[]llm.StreamChunk{call("c1", "write_file", map[string]string{"path": "other.txt", "content": "x"})},
-		[]llm.StreamChunk{text("done")},
-		[]llm.StreamChunk{text("still done")},
-		[]llm.StreamChunk{text("really done")},
-	)
+	write := []llm.StreamChunk{call("c1", "write_file", map[string]string{"path": "other.txt", "content": "x"})}
+	answer := []llm.StreamChunk{text("done")}
+	e, s := directAgent(t, write, answer, write, answer, write, answer, write, answer)
+	e.agent.cfg.Agent.MaxRetries = 2
 	r := runDirect(e, "make it")
-	if r.Pass || r.Validation == nil || r.Summary != "really done" {
-		t.Fatalf("result: %+v", r)
+	if r.Pass || r.Validation == nil || r.Summary != "done" || len(s.sent) != 6 {
+		t.Fatalf("turns %d, result: %+v", len(s.sent), r)
 	}
-	last := s.sent[len(s.sent)-1]
+	last := s.sent[2]
 	fb := last[len(last)-1].Content
 	if !strings.Contains(fb, "did not pass") || !strings.Contains(fb, "test -f ok.txt") {
 		t.Errorf("gate feedback: %q", fb)
 	}
-	if len(s.sent) != 4 {
-		t.Errorf("turns = %d, want 4", len(s.sent))
+
+	e, s = directAgent(t, write, answer, []llm.StreamChunk{text("it is not mine to fix")})
+	e.agent.cfg.Agent.MaxRetries = 8
+	if r := runDirect(e, "make it"); r.Pass || r.Summary != "it is not mine to fix" || len(s.sent) != 3 {
+		t.Errorf("turns %d, result: %+v", len(s.sent), r)
 	}
 }
 

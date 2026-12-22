@@ -40,8 +40,8 @@ const goalDirective = "\n\nThis is a GOAL: the user delegated every decision and
 // criteria (a plain task: maxAuditChallenges).
 const goalAuditChallenges = 5
 
-// goalDirectGateRetries is how many times a red gate is handed back to a goal in direct mode (a
-// plain task: directGateRetries).
+// goalDirectGateRetries is the least times a red gate is handed back to a goal in direct mode (a
+// plain task: agent.max_retries).
 const goalDirectGateRetries = 5
 
 // goalDirectChecks bounds how many times a goal in direct mode is asked to check the request part
@@ -172,9 +172,9 @@ func (a *Agent) auditMin() int {
 // directGateLimit is how many times a red gate is handed back in direct mode.
 func (a *Agent) directGateLimit() int {
 	if a.isGoal() {
-		return goalDirectGateRetries
+		return max(goalDirectGateRetries, a.cfg.Agent.MaxRetries)
 	}
-	return directGateRetries
+	return a.cfg.Agent.MaxRetries
 }
 
 // workByRequest reports a turn whose request is work by itself, whatever the analysis read: the

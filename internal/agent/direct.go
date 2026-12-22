@@ -23,9 +23,6 @@ import (
 // on fake checks and the write limits all apply. The project's gate runs once, when the model
 // says it is finished and the tree changed; a red gate goes back into the same conversation.
 
-// directGateRetries is how many times a red gate is handed back before the run ends with it.
-const directGateRetries = 2
-
 // directAskAgain is how many replies in a row that say nothing usable (cut, empty or repeating
 // themselves) are asked again, with a note, before the run ends on it.
 const directAskAgain = 3
@@ -146,8 +143,10 @@ type directRun struct {
 	// every output already.
 	mem *workMemory
 	// used says the run called a tool at all.
-	used    bool
-	gateTry int
+	used bool
+	// gateTry counts the answers the gate or the final action refused, and gateRound is the round
+	// of the last one.
+	gateTry, gateRound int
 	// checkTries counts the answers sent back over a check of the run's own that still fails, and
 	// checkRound is the round of the last one.
 	checkTries, checkRound int
@@ -184,8 +183,17 @@ func (a *Agent) direct(ctx context.Context, t task.Task) TaskResult {
 			return r.res
 		}
 	}
-	r.res.Reason = fmt.Sprintf("the task is not finished after %d rounds of tool calls", r.res.Attempts)
-	a.report("%s", r.res.Reason)
+	return r.end(fmt.Sprintf("the task is not finished after %d rounds of tool calls", r.res.Attempts))
+}
+
+// end closes a run that did not pass, and fires the escalation the configuration states for one. A
+// person who cancelled knows already.
+func (r *directRun) end(reason string) TaskResult {
+	r.res.Reason = reason
+	r.a.report("%s", reason)
+	if r.ctx.Err() == nil {
+		r.a.escalate(r.ctx, "")
+	}
 	return r.res
 }
 
@@ -245,15 +253,16 @@ func (r *directRun) step() bool {
 
 // failed ends the run on an error of the engine, or on the person's cancel, which reads as one.
 func (r *directRun) failed(err error) bool {
+	reason := "could not reach the reasoning engine: " + err.Error()
 	switch {
 	case r.ctx.Err() != nil:
-		r.res.Reason = "the run was cancelled"
+		reason = "the run was cancelled"
 	case errors.Is(err, llm.ErrRefused):
-		r.res.Reason = err.Error()
+		reason = err.Error()
 	default:
-		r.res.Reason = "could not reach the reasoning engine: " + err.Error()
+		// The engine: said above.
 	}
-	r.a.report("%s", r.res.Reason)
+	r.end(reason)
 	return true
 }
 
@@ -284,8 +293,7 @@ func (r *directRun) unusable(reply llm.Reply, err error) (why, note string) {
 func (r *directRun) askAgain(why, note string) bool {
 	if r.again >= directAskAgain {
 		r.res.Summary = strings.TrimSpace(r.partial)
-		r.res.Reason = fmt.Sprintf("the model gave no usable answer %d times in a row: %s", r.again+1, why)
-		r.a.report("%s", r.res.Reason)
+		r.end(fmt.Sprintf("the model gave no usable answer %d times in a row: %s", r.again+1, why))
 		return true
 	}
 	r.again++
@@ -331,25 +339,64 @@ func (r *directRun) answer(text string) bool {
 	if r.goalCheck() {
 		return false
 	}
+	r.res.Summary = text
 	if r.onlyAnswered() {
-		r.res.Kind, r.res.Pass, r.res.Reply, r.res.Summary = KindChat, true, text, text
-		r.res.Reason = "answered; no file changed"
-		a.converse(r.t, text)
-		return true
+		return r.reply(text)
 	}
 	if r.openCheck() {
 		return false
 	}
 	v := a.judge(r.ctx, r.from, nil)
-	r.res.Validation, r.res.Summary = &v, text
-	if v.Pass || r.gateTry >= a.directGateLimit() {
-		r.res.Pass, r.res.Reason = v.Pass, v.Reason+r.mem.unproven()
-		a.report("task finished: %s", v.Reason)
+	r.res.Validation = &v
+	if !v.Pass {
+		return r.refused(v.Reason, gateFeedback(v))
+	}
+	if !r.finalAction() {
+		return r.refused(r.res.Reason, r.res.Reason+"\nFix what stopped it, then answer again.")
+	}
+	r.res.Pass, r.res.Reason = true, v.Reason+r.mem.unproven()
+	a.report("task finished: %s", v.Reason)
+	return true
+}
+
+// reply closes a turn that only needed an answer.
+func (r *directRun) reply(text string) bool {
+	// Work nobody watches ends with the final action even when it changed nothing (a nightly check
+	// that notifies): only words, an answer somebody is reading, and a commit of nothing have none.
+	unwatched := r.used && !r.a.Interactive && !strings.EqualFold(r.a.cfg.FinalAction.Kind, "git_commit")
+	if unwatched && !r.finalAction() {
+		return r.refused(r.res.Reason, r.res.Reason+"\nFix what stopped it, then answer again.")
+	}
+	r.res.Kind, r.res.Pass, r.res.Reply = KindChat, true, text
+	r.res.Reason = "answered; no file changed"
+	r.a.converse(r.t, text)
+	return true
+}
+
+// finalAction runs the configured final action and reports whether it went well; when it did not, the
+// result's reason says why.
+func (r *directRun) finalAction() bool {
+	did, err := r.a.runFinalAction(r.ctx, Command{Description: truncate(firstLineOf(r.t.Description), 200)}, "")
+	r.res.FinalAction = did
+	if err != nil {
+		r.res.Reason = fmt.Sprintf("the final action failed: %v\nOutput: %s", err, did)
+	}
+	return err == nil
+}
+
+// refused hands an answer the gate or the final action refused back to the model, up to
+// agent.max_retries times. The same answer given again with no work in between ends the run: it would
+// only be refused again. It reports whether the run ended.
+func (r *directRun) refused(reason, note string) bool {
+	limit := r.a.directGateLimit()
+	unmoved := r.gateTry > 0 && r.res.Attempts == r.gateRound+1 && !r.a.isGoal()
+	if r.gateTry >= limit || unmoved || r.ctx.Err() != nil {
+		r.end(reason)
 		return true
 	}
-	r.gateTry++
-	a.report(directGatePrefix+" (%d/%d)", r.gateTry, a.directGateLimit())
-	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: gateFeedback(v)})
+	r.gateTry, r.gateRound = r.gateTry+1, r.res.Attempts
+	r.a.report(directGatePrefix+" (%d/%d)", r.gateTry, limit)
+	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: note})
 	return false
 }
 

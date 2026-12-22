@@ -190,3 +190,71 @@ func TestTheVerdictFingerprintOutsideARepository(t *testing.T) {
 		t.Error("a tree that cannot be read is not known to be unchanged")
 	}
 }
+
+// TestBothModesRunTheConfiguredEnd: final_action and on_failure are what the configuration says to do
+// when a task ends. Direct mode ignored both without a word.
+func TestBothModesRunTheConfiguredEnd(t *testing.T) {
+	for _, c := range []struct {
+		name, check, final, reason string
+		pass, notified, escalated  bool
+	}{
+		{name: "passed", check: "true", final: "true", pass: true, notified: true},
+		{name: "refused by the gate", check: "false", final: "true", escalated: true, reason: "main"},
+		{name: "final action failed", check: "true", final: "false", notified: true, escalated: true,
+			reason: "final action"},
+	} {
+		j := judged{rounds: [][]string{{"echo x > a.txt"}}, anchor: c.check}
+		modes := map[string]func(*testing.T, func(*config.Config)) TaskResult{"phased": j.phased, "direct": j.direct}
+		for mode, run := range modes {
+			t.Run(c.name+"/"+mode, func(t *testing.T) {
+				dir := t.TempDir()
+				final, failure := filepath.Join(dir, "final"), filepath.Join(dir, "failure")
+				res := run(t, func(cfg *config.Config) {
+					j.setup(t, filepath.Join(dir, "mark"))(cfg)
+					cfg.Agent.MaxRetries = 1
+					cfg.FinalAction = config.FinalAction{Kind: "command", Command: "sh",
+						Args: []string{"-c", "echo x >> " + final + "; " + c.final}}
+					cfg.Agent.OnFailure = config.OnFailure{Kind: "command", Command: "echo x >> " + failure}
+				})
+				_, notified := os.Stat(final)
+				escalations, _ := os.ReadFile(failure)
+				if res.Pass != c.pass || (notified == nil) != c.notified || (string(escalations) == "x\n") != c.escalated ||
+					!strings.Contains(res.Reason, c.reason) {
+					t.Errorf("final action ran: %v, escalations: %q, result: %+v", notified == nil, escalations, res)
+				}
+			})
+		}
+	}
+}
+
+// TestWhenAnAnswerHasAFinalAction: work nobody watches that changed nothing still notifies; words, and
+// an answer somebody is reading, do not, and there is nothing to commit.
+func TestWhenAnAnswerHasAFinalAction(t *testing.T) {
+	look := []llm.StreamChunk{call("1", "shell", map[string]string{"command": "ls"})}
+	for _, c := range []struct {
+		name        string
+		turns       [][]llm.StreamChunk
+		interactive bool
+		kind        string
+		want        string
+	}{
+		{"unwatched work", [][]llm.StreamChunk{look}, false, "command", "command exit=0 output="},
+		{"words", nil, false, "command", ""},
+		{"a person", [][]llm.StreamChunk{look}, true, "command", ""},
+		{"nothing to commit", [][]llm.StreamChunk{look}, false, "git_commit", ""},
+	} {
+		e, _ := directAgent(t, c.turns...)
+		e.agent.Interactive = c.interactive
+		e.agent.cfg.Anchor = config.Anchor{Kind: "auto"}
+		e.agent.cfg.FinalAction = config.FinalAction{Kind: c.kind, Command: "true"}
+		if r := runDirect(e, "is it up?"); !r.Pass || r.Kind != KindChat || r.FinalAction != c.want {
+			t.Errorf("%s: %+v", c.name, r)
+		}
+	}
+	e, _ := directAgent(t, look)
+	e.agent.cfg.Anchor = config.Anchor{Kind: "auto"}
+	e.agent.cfg.FinalAction = config.FinalAction{Kind: "command", Command: "false"}
+	if r := runDirect(e, "is it up?"); r.Pass || !strings.Contains(r.Reason, "the final action failed") {
+		t.Errorf("a failed notification: %+v", r)
+	}
+}

@@ -235,6 +235,30 @@ If the analysis declares the task **not understandable** (information missing),
 nothing runs: the task is discarded with the reason and counts as a failure for
 the exit code.
 
+### Direct mode
+
+With `agent.direct` on (the default) a task is one conversation with native tool calls instead of
+the phases above. The sandbox, the policy and the approvals are the same, and so is the verdict:
+
+- The run ends when the model stops calling tools. If nothing changed, its answer is the result.
+  Otherwise the anchor runs, with the same baseline and the same guard on a gate the run rewrote.
+  What git ignores is build output; any other file counts as a change, lock files included.
+- A check the configuration states (`anchor.kind: command`, or `checks`) also runs when nothing
+  changed. Only a reply without tools to a person who is there skips it.
+- A red gate goes back to the model up to `agent.max_retries` times. It goes back once when the model
+  answers again without working on it.
+- An answer also goes back while a check the model ran itself still fails. If the model leaves it
+  that way, the result says `STILL FAILING` or `NOT VALIDATED` and names the check.
+- `final_action` runs after a PASS, and after work that changed nothing when nobody is watching
+  (except `git_commit`, which would have nothing to commit). `agent.on_failure` runs when the task
+  does not pass, unless a person cancelled it.
+- An answer cut by the output limit is continued, and an empty reply is asked again, at most three
+  times in a row. A refusal ends the run with the provider's explanation.
+
+Direct mode does not read `agent.subtask_depth`, `agent.subtask_retries`, `agent.criteria_audit`,
+`agent.assume_first`, `agent.quick_plan` or `prompts`: they belong to the phases. A configuration that
+changes one of them gets a warning in the log when it is loaded.
+
 ---
 
 ## Installation
