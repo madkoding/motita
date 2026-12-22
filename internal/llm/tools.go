@@ -49,6 +49,16 @@ type ToolCall struct {
 type FunctionCall struct {
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments"`
+	// cut marks a call the output limit cut (see Reply.stopped).
+	cut bool
+}
+
+// Cut is the error a call cut by the output limit is answered with, nil for a whole one.
+func (fc FunctionCall) Cut() error {
+	if fc.cut {
+		return errCutCall
+	}
+	return nil
 }
 
 // DecodeArguments decodes the arguments of a function call into dest.
@@ -56,7 +66,12 @@ type FunctionCall struct {
 // It accepts two shapes returned by different providers and gateways:
 //   - a JSON string containing an object ("{\"a\":1}"), which is the OpenAI spec;
 //   - a JSON object directly ({"arguments":{"a":1}}), which some gateways emit.
+//
+// The arguments of a call that was cut are refused: half a file is not the file.
 func (fc FunctionCall) DecodeArguments(dest any) error {
+	if err := fc.Cut(); err != nil {
+		return err
+	}
 	if len(fc.Arguments) == 0 {
 		return nil
 	}
@@ -106,8 +121,10 @@ type Reply struct {
 	Calls []ToolCall
 	// Thinking is the model's reasoning before the answer, when the provider sent it apart.
 	Thinking string
-	// FinishReason is what the provider reported ("stop", "tool_calls", "length").
-	FinishReason string
+	// FinishReason is why the model stopped.
+	FinishReason StopReason
+	// Refusal is the provider's explanation of a refusal, when it gave one.
+	Refusal string
 	// Usage is what the call consumed, as the provider reported it; zero when it reported
 	// nothing. The same figure is recorded in the Meter of the call's context (WithMeter).
 	Usage Usage

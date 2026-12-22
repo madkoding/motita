@@ -630,11 +630,11 @@ func (t *claudeTurn) keep() {
 // finish ends the turn: the reply, with the reason it stopped.
 func (t *claudeTurn) finish() Reply {
 	t.keep()
-	t.reply.FinishReason = "stop"
+	t.reply.FinishReason = StopEnd
 	if len(t.reply.Calls) > 0 {
-		t.reply.FinishReason = "tool_calls"
+		t.reply.FinishReason = StopTools
 	} else if t.stop == "max_tokens" {
-		t.reply.FinishReason = "length"
+		t.reply.FinishReason = StopLength
 	} else {
 		// A plain stop.
 	}

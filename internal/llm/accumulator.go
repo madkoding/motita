@@ -11,6 +11,8 @@ type StreamResult struct {
 	Content  strings.Builder
 	Thinking strings.Builder
 	calls    []callPieces
+	// end is the reply the provider closed the stream with, for what only its end says.
+	end Reply
 }
 
 // callPieces is one tool call while its fragments arrive.
@@ -26,7 +28,10 @@ type callPieces struct {
 // Handle adds a chunk to the accumulator and returns true when the stream ended.
 func (sr *StreamResult) Handle(chunk StreamChunk) bool {
 	switch chunk.Event {
-	case StreamDone, StreamError:
+	case StreamDone:
+		sr.end = chunk.Reply
+		return true
+	case StreamError:
 		return true
 	case StreamText:
 		sr.Content.WriteString(chunk.Text)
@@ -122,16 +127,15 @@ func (p callPieces) done() ToolCall {
 	return call
 }
 
-// hasCalls reports whether the reply asked for a tool so far.
-func (sr *StreamResult) hasCalls() bool { return len(sr.calls) > 0 }
-
 // FinalReply builds the accumulated Reply from the stream.
 func (sr *StreamResult) FinalReply() Reply {
 	var calls []ToolCall
 	for _, p := range sr.calls {
 		calls = append(calls, p.done())
 	}
-	return Reply{Content: sr.Content.String(), Thinking: sr.Thinking.String(), Calls: calls, FinishReason: "stop"}
+	r := Reply{Content: sr.Content.String(), Thinking: sr.Thinking.String(), Calls: calls,
+		Refusal: sr.end.Refusal, Usage: sr.end.Usage}
+	return r.stopped(string(sr.end.FinishReason))
 }
 
 // sendableArguments are a call's arguments as the JSON text a request can carry back. Arguments that

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 
 	"github.com/madkoding/motita/internal/i18n"
@@ -29,12 +30,16 @@ const (
 	msgUnreachable  = "Could not reach the provider: check your connection."
 	msgTimeout      = "The provider took too long to answer."
 	msgTemporaryTip = "Try again in a moment."
+	msgNoRoom       = "The model spent its whole output limit without answering."
+	msgRefused      = "The model refused the request."
+	msgCut          = "The provider closed the connection before the reply was complete."
 )
 
 // friendlyMessages lists every sentence above, for Localize.
 var friendlyMessages = []string{
 	msgBadKey, msgNoAccess, msgQuota, msgRateLimit, msgNoModel, msgOverloaded, msgServer,
 	msgTooLong, msgBadRequest, msgUnknown, msgUnreachable, msgTimeout, msgTemporaryTip,
+	msgNoRoom, msgRefused, msgCut,
 }
 
 // providerError is the part of a provider's error body that says what went wrong. Each provider
@@ -153,6 +158,17 @@ func Friendly(code int, body string) string {
 	default:
 		return msgUnknown
 	}
+}
+
+// streamedError is a failure a provider sent as a line of a stream that had already begun. It carries
+// no status of its own unless its code is one; without one it is the provider's fault.
+func streamedError(raw json.RawMessage) error {
+	body := `{"error":` + string(raw) + `}`
+	code, err := strconv.Atoi(parseProviderError(body).Code)
+	if err != nil || code < 400 || code > 599 {
+		code = 500
+	}
+	return &HTTPError{Code: code, Body: body}
 }
 
 // oneLine is s on a single line, cut to max runes.

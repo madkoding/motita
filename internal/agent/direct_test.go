@@ -49,7 +49,9 @@ func (s *scriptedTools) CompleteToolsStream(
 	for _, c := range turn {
 		ch <- c
 	}
-	ch <- llm.StreamChunk{Event: llm.StreamDone}
+	if n := len(turn); n == 0 || turn[n-1].Event != llm.StreamDone {
+		ch <- llm.StreamChunk{Event: llm.StreamDone}
+	}
 	close(ch)
 	return ch
 }
@@ -311,13 +313,67 @@ func TestDirectModeRetriesARepeatingReply(t *testing.T) {
 		t.Errorf("the retry did not carry the note: %+v", last)
 	}
 
-	turns := make([][]llm.StreamChunk, directRepeatRetries+1)
+	turns := make([][]llm.StreamChunk, directAskAgain+1)
 	for i := range turns {
 		turns[i] = cut
 	}
 	e2, s2 := directAgent(t, turns...)
 	r = runDirect(e2, "hi")
-	if r.Pass || !strings.Contains(r.Reason, "repeating") || len(s2.sent) != directRepeatRetries+1 {
+	if r.Pass || !strings.Contains(r.Reason, "repeating") || len(s2.sent) != directAskAgain+1 {
 		t.Fatalf("result: %+v, turns %d", r, len(s2.sent))
+	}
+}
+
+// stopped is the end of a reply that stopped for a reason.
+func stopped(why llm.StopReason) llm.StreamChunk {
+	return llm.StreamChunk{Event: llm.StreamDone, Reply: llm.Reply{FinishReason: why}}
+}
+
+// A reply with nothing in it is not an answer: it used to end the task as done, with an empty result.
+func TestDirectModeAsksAnEmptyReplyAgain(t *testing.T) {
+	e, s := directAgent(t, []llm.StreamChunk{}, []llm.StreamChunk{text("Hello!")})
+	e.agent.Interactive = true
+	if r := runDirect(e, "hi"); !r.Pass || r.Reply != "Hello!" || len(s.sent) != 2 {
+		t.Fatalf("result: %+v, turns %d", r, len(s.sent))
+	}
+	if last := s.sent[1][len(s.sent[1])-1]; last.Content != directEmptyNote {
+		t.Errorf("the note: %+v", last)
+	}
+	e, s = directAgent(t, make([][]llm.StreamChunk, directAskAgain+1)...)
+	e.agent.Interactive = true
+	if r := runDirect(e, "hi"); r.Pass || !strings.Contains(r.Reason, "empty") || len(s.sent) != directAskAgain+1 {
+		t.Fatalf("result: %+v, turns %d", r, len(s.sent))
+	}
+}
+
+// An answer the output limit cut is finished and joined, and a call it cut is not run.
+func TestDirectModeFinishesACutReply(t *testing.T) {
+	e, s := directAgent(t,
+		[]llm.StreamChunk{call("1", "write_file", map[string]string{"path": "a.txt", "content": "ha"}),
+			stopped(llm.StopLength)},
+		[]llm.StreamChunk{text("The answer is fo"), stopped(llm.StopLength)}, []llm.StreamChunk{text("rty-two.")})
+	e.agent.cfg.Anchor = config.Anchor{Kind: "auto"}
+	if r := runDirect(e, "hi"); !r.Pass || r.Reply != "The answer is forty-two." {
+		t.Fatalf("result: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, "a.txt")); err == nil {
+		t.Error("half a file was written")
+	}
+	if last := s.sent[1][len(s.sent[1])-1]; !strings.Contains(last.Content, "cut by the output limit") {
+		t.Errorf("the model was not told: %+v", last)
+	}
+}
+
+// A refusal and a cancel say what they are, instead of an engine that could not be reached.
+func TestDirectModeSaysWhyItEnded(t *testing.T) {
+	e, _ := directAgent(t, []llm.StreamChunk{{Event: llm.StreamError, Error: llm.ErrRefused}})
+	if r := runDirect(e, "hi"); r.Pass || r.Reason != llm.ErrRefused.Error() {
+		t.Errorf("refused: %+v", r)
+	}
+	e, s := directAgent(t, []llm.StreamChunk{{Event: llm.StreamError, Error: context.Canceled}})
+	ctx, cancel := context.WithCancel(context.Background())
+	s.onAsked = func(int) { cancel() }
+	if r := e.agent.processTask(ctx, task.Task{Description: "hi"}, 0); r.Reason != "the run was cancelled" {
+		t.Errorf("cancelled: %+v", r)
 	}
 }

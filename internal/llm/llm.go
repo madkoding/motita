@@ -261,6 +261,9 @@ func (c *Client) CompleteStream(
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
+	if errors.As(streamErr, new(fatalError)) {
+		return "", streamErr
+	}
 	// The reason is named. A stream that ends with no error and no text used to be logged as
 	// `error=<nil>`, which reads as a bug in the logger and hides what happened: the endpoint
 	// closed the stream without an answer.
@@ -281,6 +284,10 @@ func (c *Client) Complete(ctx context.Context, messages []Message) (string, erro
 		text, err := c.call(ctx, messages)
 		if err == nil {
 			return text, nil
+		}
+		if larger, ok := c.roomier(ctx, err); ok {
+			ctx = larger
+			continue
 		}
 		pause, v := retry.after(err)
 		switch v {
@@ -339,6 +346,10 @@ func (c *Client) CompleteToolsStream(ctx context.Context, messages []Message, to
 			if err == nil {
 				return
 			}
+			if larger, ok := c.roomier(ctx, err); ok {
+				ctx = larger
+				continue
+			}
 			pause, v := retry.after(err)
 			switch v {
 			case verdictFatal:
@@ -375,6 +386,10 @@ func forwardStream(chunkCh <-chan StreamChunk, out chan<- StreamChunk, stop cont
 		if !forwarded && chunk.Event == StreamError {
 			return chunk.Error
 		}
+		if err := chunk.Reply.Failure(); chunk.Event == StreamDone && err != nil {
+			// The thinking that was forwarded is not an answer the caller has begun to use.
+			return err
+		}
 		forwarded = true
 		out <- chunk
 		if chunk.Event == StreamText && watch.feed(chunk.Text) {
@@ -402,7 +417,14 @@ func (c *Client) completeWithTool(ctx context.Context, messages []Message, tools
 	for {
 		reply, err := c.callTools(ctx, messages, tools)
 		if err == nil {
+			err = reply.Failure()
+		}
+		if err == nil {
 			return reply, nil
+		}
+		if larger, ok := c.roomier(ctx, err); ok {
+			ctx = larger
+			continue
 		}
 		pause, v := retry.after(err)
 		switch v {

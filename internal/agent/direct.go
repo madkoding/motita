@@ -26,9 +26,13 @@ import (
 // directGateRetries is how many times a red gate is handed back before the run ends with it.
 const directGateRetries = 2
 
-// directRepeatRetries is how many replies cut for repeating themselves are asked again, with a
-// note, before the run ends on it.
-const directRepeatRetries = 2
+// directAskAgain is how many replies in a row that say nothing usable (cut, empty or repeating
+// themselves) are asked again, with a note, before the run ends on it.
+const directAskAgain = 3
+
+// directEmptyNote is what a reply with nothing in it is followed by.
+const directEmptyNote = "Your last reply was empty. If the request is done, answer with what you did; " +
+	"if not, continue with the tools."
 
 // directRepeatNote is what a reply cut for repeating itself is followed by.
 const directRepeatNote = "Your last reply was cut because it kept repeating the same text. " +
@@ -151,8 +155,12 @@ type directRun struct {
 	// workedSinceCheck says it called tools after the last one. See goalCheck.
 	goalChecks       int
 	workedSinceCheck bool
-	// repeats counts the replies cut for repeating themselves that were asked again.
-	repeats int
+	// again counts the replies in a row that said nothing usable (see askAgain).
+	again int
+	// partial is the answer so far when the output limit cut it, and cuts how many replies it cut:
+	// the ones after are given more room.
+	partial string
+	cuts    int
 }
 
 // direct runs a task in direct mode.
@@ -204,7 +212,7 @@ func (r *directRun) step() bool {
 		r.msgs = append(r.msgs, llm.Message{Role: "user", Content: steer.Note(notes)})
 	}
 	call, done := r.a.steer.Call(r.ctx)
-	reply, err := r.a.directReply(call, r.msgs)
+	reply, err := r.a.directReply(llm.WithMoreOutput(call, r.cuts), r.msgs)
 	// The person wrote while the model answered, or as it finished its answer: the reply is
 	// dropped and the turn is asked again with the message in front of it.
 	cut := steer.Interrupted(r.ctx, call) || (err == nil && !reply.WantsTools() && r.a.steer.Pending())
@@ -212,19 +220,18 @@ func (r *directRun) step() bool {
 	if cut {
 		return false
 	}
-	if r.retryRepeat(err) {
-		return false
+	if why, note := r.unusable(reply, err); why != "" {
+		return r.askAgain(why, note)
 	}
 	if err != nil {
-		r.res.Reason = "could not reach the reasoning engine: " + err.Error()
-		r.a.report("%s", r.res.Reason)
-		return true
+		return r.failed(err)
 	}
 	r.msgs = append(r.msgs, llm.Message{
 		Role: "assistant", Content: reply.Content, ToolCalls: reply.Calls, Thinking: reply.Thinking,
 	})
 	if reply.WantsTools() {
 		r.used, r.workedSinceCheck = true, true
+		r.again, r.partial = 0, ""
 		for i, out := range r.a.directRunAll(r.ctx, reply.Calls, r.mem, r.res.Attempts) {
 			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: out, ToolCallID: reply.Calls[i].ID})
 		}
@@ -233,19 +240,58 @@ func (r *directRun) step() bool {
 		r.a.unchanged(r.ctx, r.from)
 		return false
 	}
-	return r.answer(strings.TrimSpace(reply.Content))
+	return r.answer(strings.TrimSpace(r.partial + reply.Content))
 }
 
-// retryRepeat answers a reply cut for repeating itself: a short note and the turn asked again,
-// at most directRepeatRetries times. It used to end the whole turn as an unreachable engine.
-func (r *directRun) retryRepeat(err error) bool {
-	if !errors.Is(err, llm.ErrRepeating) || r.repeats >= directRepeatRetries {
-		return false
+// failed ends the run on an error of the engine, or on the person's cancel, which reads as one.
+func (r *directRun) failed(err error) bool {
+	switch {
+	case r.ctx.Err() != nil:
+		r.res.Reason = "the run was cancelled"
+	case errors.Is(err, llm.ErrRefused):
+		r.res.Reason = err.Error()
+	default:
+		r.res.Reason = "could not reach the reasoning engine: " + err.Error()
 	}
-	r.repeats++
-	r.a.log.Warn("the reply was cut for repeating itself; asking again", "try", r.repeats)
-	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: directRepeatNote})
+	r.a.report("%s", r.res.Reason)
 	return true
+}
+
+// unusable says why a reply cannot be acted on although the engine answered, and the note that asks
+// for another: it was cut for repeating itself, it has nothing in it, or the output limit cut the
+// answer. Each used to end the turn, and the last two as a finished task.
+func (r *directRun) unusable(reply llm.Reply, err error) (why, note string) {
+	cut := err == nil && reply.FinishReason == llm.StopLength
+	if cut {
+		r.cuts++
+	}
+	switch {
+	case errors.Is(err, llm.ErrRepeating):
+		return "it kept repeating the same text", directRepeatNote
+	case err == nil && reply.Empty():
+		return "its replies were empty", directEmptyNote
+	case cut && !reply.WantsTools():
+		r.partial += reply.Content
+		r.msgs = append(r.msgs, llm.Message{Role: "assistant", Content: reply.Content})
+		return "the output limit kept cutting its answer", llm.ContinueNote
+	default:
+		return "", ""
+	}
+}
+
+// askAgain follows a reply that cannot be used with a note and asks the turn again, at most
+// directAskAgain times in a row. It reports whether the run ended.
+func (r *directRun) askAgain(why, note string) bool {
+	if r.again >= directAskAgain {
+		r.res.Summary = strings.TrimSpace(r.partial)
+		r.res.Reason = fmt.Sprintf("the model gave no usable answer %d times in a row: %s", r.again+1, why)
+		r.a.report("%s", r.res.Reason)
+		return true
+	}
+	r.again++
+	r.a.log.Warn("the reply could not be used; asking again", "reason", why, "try", r.again)
+	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: note})
+	return false
 }
 
 // The tool outputs a direct run keeps: the newest few up to roundDetailOutput, the next ones
@@ -378,10 +424,8 @@ func (a *Agent) directReply(ctx context.Context, msgs []llm.Message) (llm.Reply,
 		switch chunk.Event {
 		case llm.StreamError:
 			return llm.Reply{}, chunk.Error
-		case llm.StreamText, llm.StreamToolCall, llm.StreamThinking:
-			acc.Handle(chunk)
 		default:
-			// The end of the stream carries nothing the turn keeps.
+			acc.Handle(chunk)
 		}
 	}
 	return acc.FinalReply(), nil

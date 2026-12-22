@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -174,6 +173,7 @@ func (c *Client) callResponsesStream(
 			"type": "json_schema", "name": "reply", "schema": schema, "strict": false,
 		}}
 	}
+	c.giveRoom(ctx, body)
 	resp, _, err := c.send(ctx, "/responses", body, true)
 	if err != nil {
 		return nil, err
@@ -195,6 +195,8 @@ type responsesReader struct {
 	out   chan<- StreamChunk
 	acc   StreamResult
 	usage Usage
+	// refusal is the text of a refusal, sent in place of the answer's.
+	refusal strings.Builder
 }
 
 // read forwards the stream until it ends.
@@ -232,16 +234,11 @@ func responsesPayload(line []byte) ([]byte, bool) {
 	return payload, true
 }
 
-// hasAnswer reports whether the stream has delivered text or a tool call so far.
-func (s *responsesReader) hasAnswer() bool {
-	return s.acc.Content.Len() > 0 || s.acc.hasCalls()
-}
-
-// finish sends the whole reply, with its usage.
-func (s *responsesReader) finish() {
-	r := s.acc.FinalReply()
-	if len(r.Calls) > 0 {
-		r.FinishReason = "tool_calls"
+// finish sends the whole reply, with its usage and the reason it stopped.
+func (s *responsesReader) finish(reason string) {
+	r := s.acc.FinalReply().stopped(reason)
+	if s.refusal.Len() > 0 {
+		r.FinishReason, r.Refusal = StopRefused, s.refusal.String()
 	}
 	r.Usage = s.usage
 	recordUsage(s.ctx, s.src, s.usage)
@@ -253,17 +250,13 @@ func (s *responsesReader) fail(err error) {
 	s.out <- StreamChunk{Event: StreamError, Error: err}
 }
 
-// end closes the stream on a read error: the end of a body that delivered an answer is that
-// answer, and the end of one that did not is a failure.
+// end closes the stream on a read error. The final event is what says the response is over, so a
+// body that ends without one was cut.
 func (s *responsesReader) end(err error) {
-	switch {
-	case err != io.EOF:
-		s.fail(err)
-	case s.hasAnswer():
-		s.finish()
-	default:
-		s.fail(errors.New("the /responses stream ended without a completed response"))
+	if err == io.EOF {
+		err = ErrCut
 	}
+	s.fail(err)
 }
 
 // handle reads one event, and reports whether it ended the stream.
@@ -279,10 +272,12 @@ func (s *responsesReader) handle(ev responsesEvent) bool {
 		if ev.Delta != "" {
 			s.out <- StreamChunk{Event: StreamThinking, Text: ev.Delta}
 		}
+	case "response.refusal.delta":
+		s.refusal.WriteString(ev.Delta)
 	case "response.output_item.done":
 		s.itemDone(ev)
 	case "response.completed", "response.done":
-		s.finish()
+		s.finish("")
 		return true
 	case "response.incomplete":
 		s.incomplete(ev)
@@ -318,18 +313,14 @@ func (s *responsesReader) itemDone(ev responsesEvent) {
 	s.out <- StreamChunk{Event: StreamToolCall, Call: &call}
 }
 
-// incomplete ends a response the server cut short: what it delivered stands, and nothing at all
-// is a failure that asking again the same way will not fix.
+// incomplete ends a response the server cut short: what it delivered stands, with the reason it is
+// not whole.
 func (s *responsesReader) incomplete(ev responsesEvent) {
-	reason := "unknown"
+	reason := "incomplete"
 	if ev.Response.IncompleteDetails != nil {
 		reason = ev.Response.IncompleteDetails.Reason
 	}
-	if s.hasAnswer() {
-		s.finish()
-	} else {
-		s.fail(fatalError{fmt.Errorf("the response is incomplete (%s)", reason)})
-	}
+	s.finish(reason)
 }
 
 // responsesFailure is the message of a failed response.
@@ -362,8 +353,11 @@ func (c *Client) callResponses(ctx context.Context, messages []Message, tools []
 	if streamErr != nil {
 		return Reply{}, streamErr
 	}
-	if strings.TrimSpace(reply.Content) == "" && len(reply.Calls) == 0 {
-		return Reply{}, errors.New("codex returned no text and no tool calls")
+	if err := reply.Failure(); err != nil {
+		return Reply{}, err
+	}
+	if reply.Empty() {
+		return Reply{}, fmt.Errorf("codex returned no text and no tool calls (%s)", reply.FinishReason)
 	}
 	return reply, nil
 }

@@ -71,6 +71,7 @@ func (c *Client) callGemini(ctx context.Context, messages []Message) (string, er
 		generation["responseMimeType"] = "application/json"
 		generation["responseJsonSchema"] = schema
 	}
+	c.giveRoom(ctx, generation)
 	body := map[string]any{
 		"contents":         contents,
 		"generationConfig": generation,
@@ -100,6 +101,9 @@ func (c *Client) callGemini(ctx context.Context, messages []Message) (string, er
 	for _, part := range resp.Candidates[0].Content.Parts {
 		sb.WriteString(part.Text)
 	}
+	if err := geminiStop(Reply{Content: sb.String()}, resp.Candidates[0].FinishReason).Failure(); err != nil {
+		return "", err
+	}
 	if sb.Len() == 0 {
 		return "", fmt.Errorf("gemini returned an empty response (finishReason=%q)", resp.Candidates[0].FinishReason)
 	}
@@ -111,6 +115,7 @@ func (c *Client) callGeminiTools(ctx context.Context, messages []Message, tools 
 
 	generation := map[string]any{"maxOutputTokens": c.cfg.MaxTokens}
 	c.geminiSampling(generation)
+	c.giveRoom(ctx, generation)
 	body := map[string]any{
 		"contents":         contents,
 		"generationConfig": generation,
@@ -142,7 +147,7 @@ func (c *Client) callGeminiTools(ctx context.Context, messages []Message, tools 
 		return Reply{}, errors.New("gemini returned a response with no candidates (safety block?)")
 	}
 
-	reply := Reply{FinishReason: resp.Candidates[0].FinishReason, Usage: resp.UsageMetadata.usage()}
+	reply := Reply{Usage: resp.UsageMetadata.usage()}
 	for i, part := range resp.Candidates[0].Content.Parts {
 		if part.Text != "" && !part.Thought {
 			reply.Content += part.Text
@@ -151,10 +156,16 @@ func (c *Client) callGeminiTools(ctx context.Context, messages []Message, tools 
 			reply.Calls = append(reply.Calls, call)
 		}
 	}
-	if len(reply.Calls) > 0 {
-		reply.FinishReason = "tool_calls"
+	return geminiStop(reply, resp.Candidates[0].FinishReason), nil
+}
+
+// geminiStop is r with the reason Gemini gave. Its refusals carry no explanation but their name.
+func geminiStop(r Reply, reason string) Reply {
+	r = r.stopped(reason)
+	if r.FinishReason == StopRefused {
+		r.Refusal = reason
 	}
-	return reply, nil
+	return r
 }
 
 // geminiToolCall reads the function call of part i, when it carries a readable one. Gemini names

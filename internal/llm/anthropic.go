@@ -11,7 +11,12 @@ import (
 type anthropicResponse struct {
 	Content []anthropicContent `json:"content"`
 	Usage   *anthropicUsage    `json:"usage"`
-	Error   *struct {
+	// StopReason says why the message ended; StopDetails explains a refusal.
+	StopReason  string `json:"stop_reason"`
+	StopDetails struct {
+		Explanation string `json:"explanation"`
+	} `json:"stop_details"`
+	Error *struct {
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
 }
@@ -129,6 +134,7 @@ func (c *Client) callAnthropic(ctx context.Context, messages []Message) (string,
 		body["system"] = system
 	}
 	c.placeCacheMarks(body, messages)
+	c.giveRoom(ctx, body)
 
 	data, err := c.postAnthropic(ctx, body)
 	if err != nil {
@@ -143,6 +149,9 @@ func (c *Client) callAnthropic(ctx context.Context, messages []Message) (string,
 		return "", &HTTPError{Code: 400, Body: resp.Error.Message}
 	}
 	text := anthropicText(resp.Content)
+	if err := resp.reply(Reply{Content: text}).Failure(); err != nil {
+		return "", err
+	}
 	if text == "" {
 		return "", errors.New("anthropic returned a response with no text")
 	}
@@ -176,6 +185,7 @@ func (c *Client) callAnthropicTools(ctx context.Context, messages []Message, too
 		body["system"] = system
 	}
 	c.placeCacheMarks(body, messages)
+	c.giveRoom(ctx, body)
 
 	data, err := c.postAnthropic(ctx, body)
 	if err != nil {
@@ -190,7 +200,7 @@ func (c *Client) callAnthropicTools(ctx context.Context, messages []Message, too
 		return Reply{}, &HTTPError{Code: 400, Body: resp.Error.Message}
 	}
 
-	reply := Reply{FinishReason: "stop", Usage: resp.Usage.usage()}
+	reply := Reply{Usage: resp.Usage.usage()}
 	for _, part := range resp.Content {
 		switch part.Type {
 		case "text":
@@ -201,7 +211,13 @@ func (c *Client) callAnthropicTools(ctx context.Context, messages []Message, too
 			// Thinking and other blocks are not part of the reply.
 		}
 	}
-	return reply, nil
+	return resp.reply(reply), nil
+}
+
+// reply is r with the reason the message ended.
+func (resp anthropicResponse) reply(r Reply) Reply {
+	r.Refusal = resp.StopDetails.Explanation
+	return r.stopped(resp.StopReason)
 }
 
 // anthropicToolCall is a tool_use block as a tool call.

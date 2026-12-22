@@ -162,7 +162,7 @@ const maxBudgetTokens = 65536
 // the answer, so a modest max_tokens can be spent entirely on thinking and leave 0 bytes of
 // text (finish_reason="length"). Repeating that request unchanged truncates again.
 func raiseBudget(body map[string]any, learnedCap int) bool {
-	for _, key := range []string{"max_completion_tokens", "max_tokens"} {
+	for _, key := range []string{"max_completion_tokens", "max_tokens", "max_output_tokens", "maxOutputTokens"} {
 		cur, ok := body[key].(int)
 		ceiling := maxBudgetTokens
 		if learnedCap > 0 {
@@ -186,6 +186,7 @@ func (c *Client) openAIChoice(
 ) (openAIChoice, *openAIUsage, error) {
 	body := c.openAIBody(messages, tools)
 	c.addResponseFormat(ctx, body, tools)
+	c.giveRoom(ctx, body)
 	for {
 		data, err := c.post(ctx, "/chat/completions", body)
 		if err != nil {

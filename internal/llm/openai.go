@@ -156,12 +156,11 @@ func (c *Client) callOpenAITools(ctx context.Context, messages []Message, tools 
 			choice.FinishReason, choice.Message.Content, len(choice.Message.ToolCalls)))}
 	}
 	return Reply{
-		Content:      choice.Message.Content,
-		Thinking:     choice.Message.ReasoningContent + choice.Message.Reasoning,
-		Calls:        choice.Message.ToolCalls,
-		FinishReason: choice.FinishReason,
-		Usage:        usage.usage(),
-	}, nil
+		Content:  choice.Message.Content,
+		Thinking: choice.Message.ReasoningContent + choice.Message.Reasoning,
+		Calls:    choice.Message.ToolCalls,
+		Usage:    usage.usage(),
+	}.stopped(choice.FinishReason), nil
 }
 
 // openAIStreamDelta is the incremental piece inside a streaming chunk.
@@ -172,6 +171,8 @@ type openAIStreamDelta struct {
 	// OpenAI-compatible servers use for it (DeepSeek and vLLM; Ollama and OpenRouter).
 	ReasoningContent string `json:"reasoning_content"`
 	Reasoning        string `json:"reasoning"`
+	// Refusal is the text of a refusal, which OpenAI sends in place of the content.
+	Refusal string `json:"refusal"`
 }
 
 // openAICallDelta is a fragment of a tool call. Index says which call of the reply it belongs to;
@@ -193,13 +194,17 @@ func (d openAICallDelta) call() *ToolCall {
 // openAIStreamChunk is one SSE line from /chat/completions?stream=true.
 type openAIStreamChunk struct {
 	Choices []struct {
-		Delta        openAIStreamDelta `json:"delta"`
-		FinishReason string            `json:"finish_reason"`
+		Delta openAIStreamDelta `json:"delta"`
+		// Message is the whole answer, from a server that does not stream (see whole).
+		Message      *openAIStreamDelta `json:"message"`
+		FinishReason string             `json:"finish_reason"`
 	} `json:"choices"`
 	// Usage arrives on a chunk of its own, after the one with finish_reason and with no
 	// choices, when the request asked for it (stream_options.include_usage). Some servers
 	// put it on the last chunk with choices instead; both are read.
 	Usage *openAIUsage `json:"usage"`
+	// Error is a failure after the answer began, which a gateway sends as one more line.
+	Error json.RawMessage `json:"error"`
 }
 
 func (c *Client) callOpenAIToolsStream(
@@ -207,6 +212,7 @@ func (c *Client) callOpenAIToolsStream(
 ) (<-chan StreamChunk, error) {
 	body := c.openAIBody(messages, tools)
 	c.addResponseFormat(ctx, body, tools)
+	c.giveRoom(ctx, body)
 	body["stream"] = true
 	// A stream reports no usage unless asked, and only OpenAI's own API is asked. The other
 	// /chat/completions servers (Ollama, Qwen, Copilot, a local server behind the openai
@@ -243,10 +249,16 @@ type openAIStream struct {
 	usage     Usage
 	// finished is set when the answer ended but the usage asked for has not arrived yet.
 	finished bool
+	stop     string // the finish_reason received
+	refusal  strings.Builder
 }
 
 // read forwards the stream until it ends.
 func (s *openAIStream) read(reader *bufio.Reader) {
+	if first, _ := reader.Peek(1); string(first) == "{" {
+		s.whole(reader)
+		return
+	}
 	for {
 		line, err := readStreamLine(reader)
 		if err != nil {
@@ -271,6 +283,19 @@ func (s *openAIStream) read(reader *bufio.Reader) {
 	}
 }
 
+// whole reads the plain JSON body of a server that ignores "stream": true. No line of an event stream
+// starts with a brace.
+func (s *openAIStream) whole(body io.Reader) {
+	var answer openAIStreamChunk
+	if err := json.NewDecoder(body).Decode(&answer); err != nil {
+		s.out <- StreamChunk{Event: StreamError, Error: fmt.Errorf("unreadable OpenAI response: %w", err)}
+		return
+	}
+	if !s.handle(answer) {
+		s.done()
+	}
+}
+
 // ssePayload is the data of one server-sent event line; comments, blank lines and other fields
 // carry none. The space after "data:" is optional in SSE.
 func ssePayload(line []byte) ([]byte, bool) {
@@ -278,18 +303,25 @@ func ssePayload(line []byte) ([]byte, bool) {
 	return bytes.TrimSpace(payload), ok
 }
 
-// end closes the stream on a read error: the end of the body is the end of the answer.
+// end closes the stream on a read error. A body that ends before the provider said the reply was
+// over was cut: what arrived is not the answer.
 func (s *openAIStream) end(err error) {
-	if err == io.EOF {
-		s.done()
-	} else {
+	switch {
+	case err != io.EOF:
 		s.out <- StreamChunk{Event: StreamError, Error: err}
+	case s.finished:
+		s.done()
+	default:
+		s.out <- StreamChunk{Event: StreamError, Error: ErrCut}
 	}
 }
 
 // done sends the whole reply, with its usage.
 func (s *openAIStream) done() {
-	reply := s.acc.FinalReply()
+	reply := s.acc.FinalReply().stopped(s.stop)
+	if s.refusal.Len() > 0 {
+		reply.FinishReason, reply.Refusal = StopRefused, s.refusal.String()
+	}
 	reply.Usage = s.usage
 	recordUsage(s.ctx, s.src, s.usage)
 	s.out <- StreamChunk{Event: StreamDone, Reply: reply}
@@ -305,8 +337,15 @@ func (s *openAIStream) handle(chunk openAIStreamChunk) bool {
 			return true
 		}
 	}
+	if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
+		s.out <- StreamChunk{Event: StreamError, Error: streamedError(chunk.Error)}
+		return true
+	}
 	if len(chunk.Choices) == 0 {
 		return false
+	}
+	if whole := chunk.Choices[0].Message; whole != nil {
+		s.emit(*whole)
 	}
 	s.emit(chunk.Choices[0].Delta)
 	// finish_reason is by definition the end of the completion: the
@@ -318,7 +357,7 @@ func (s *openAIStream) handle(chunk openAIStreamChunk) bool {
 	//
 	// The one exception is a stream that asked OpenAI for its usage and has not had it:
 	// OpenAI sends it on the next chunk and then [DONE], so reading on cannot hang there.
-	if chunk.Choices[0].FinishReason == "" {
+	if s.stop = chunk.Choices[0].FinishReason; s.stop == "" {
 		return false
 	}
 	if s.wantUsage && s.usage.Total() == 0 {
@@ -331,6 +370,7 @@ func (s *openAIStream) handle(chunk openAIStreamChunk) bool {
 
 // emit forwards a delta's thinking, text and tool calls, and adds them to the reply.
 func (s *openAIStream) emit(delta openAIStreamDelta) {
+	s.refusal.WriteString(delta.Refusal)
 	if thought := delta.ReasoningContent + delta.Reasoning; thought != "" {
 		s.out <- StreamChunk{Event: StreamThinking, Text: thought}
 		s.acc.Handle(StreamChunk{Event: StreamThinking, Text: thought})
