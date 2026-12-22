@@ -378,7 +378,7 @@ func (c *Client) CompleteToolsStream(ctx context.Context, messages []Message, to
 
 // forwardStream forwards one opened stream to out. A failure before anything reached the caller
 // is a failed attempt like one that could not open, and is returned so it goes through the same
-// retry policy; once something was forwarded, the stream is the caller's to its end.
+// retry policy; once something was forwarded, the stream is the caller's to its end (see BrokeOff).
 func forwardStream(chunkCh <-chan StreamChunk, out chan<- StreamChunk, stop context.CancelFunc) error {
 	forwarded := false
 	var watch repeatWatch
@@ -389,6 +389,9 @@ func forwardStream(chunkCh <-chan StreamChunk, out chan<- StreamChunk, stop cont
 		if err := chunk.Reply.Failure(); chunk.Event == StreamDone && err != nil {
 			// The thinking that was forwarded is not an answer the caller has begun to use.
 			return err
+		}
+		if chunk.Event == StreamError {
+			chunk.Error = brokenOff{chunk.Error}
 		}
 		forwarded = true
 		out <- chunk
@@ -448,6 +451,16 @@ func (c *Client) completeWithTool(ctx context.Context, messages []Message, tools
 		}
 	}
 }
+
+// brokenOff is the failure of a stream after part of its reply had reached the caller.
+type brokenOff struct{ error }
+
+func (e brokenOff) Unwrap() error { return e.error }
+
+// BrokeOff says that a stream failed half way for a reason that asking again may fix: the connection
+// dropped, the provider failed. The client cannot ask again by itself, since the caller already holds
+// part of the reply; a caller that can throw that part away, because it did nothing with it yet, can.
+func BrokeOff(err error) bool { return errors.As(err, new(brokenOff)) && retryable(err) }
 
 // HTTPError describes a failure with a status code so that retryability can be
 // decided.

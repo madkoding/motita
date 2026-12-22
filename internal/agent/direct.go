@@ -27,6 +27,9 @@ import (
 // themselves) are asked again, with a note, before the run ends on it.
 const directAskAgain = 3
 
+// directReconnects is how many replies in a row may break off half way before the run ends on it.
+const directReconnects = 5
+
 // directEmptyNote is what a reply with nothing in it is followed by.
 const directEmptyNote = "Your last reply was empty. If the request is done, answer with what you did; " +
 	"if not, continue with the tools."
@@ -95,6 +98,8 @@ type directRun struct {
 	// the ones after are given more room.
 	partial string
 	cuts    int
+	// broke counts the replies in a row that broke off half way (see reconnect).
+	broke int
 }
 
 // direct runs a task in direct mode.
@@ -167,8 +172,9 @@ func (r *directRun) step() bool {
 		return r.askAgain(why, note)
 	}
 	if err != nil {
-		return r.failed(err)
+		return !r.reconnect(err) && r.failed(err)
 	}
+	r.broke = 0
 	r.msgs = append(r.msgs, llm.Message{
 		Role: "assistant", Content: reply.Content, ToolCalls: reply.Calls, Thinking: reply.Thinking,
 	})
@@ -184,6 +190,25 @@ func (r *directRun) step() bool {
 		return false
 	}
 	return r.answer(strings.TrimSpace(r.partial + reply.Content))
+}
+
+// reconnect waits to ask again for a reply that broke off half way, and reports whether the run goes
+// on. No tool of that reply ran, so asking again loses nothing; ending there lost the whole task.
+func (r *directRun) reconnect(err error) bool {
+	if r.broke >= directReconnects || !llm.BrokeOff(err) {
+		return false
+	}
+	wait := min(r.a.cfg.LLM.BackoffInitial<<r.broke, r.a.cfg.LLM.BackoffMax)
+	r.broke++
+	r.a.report("the reply broke off half way (%s); asking again (%d/%d)", err, r.broke, directReconnects)
+	r.a.log.Warn("the reply broke off; asking again", "try", r.broke, "wait", wait.String(), "error", err,
+		"detail", llm.Detail(err))
+	select {
+	case <-r.ctx.Done():
+		return false
+	case <-time.After(wait):
+		return true
+	}
 }
 
 // failed ends the run on an error of the engine, or on the person's cancel, which reads as one.

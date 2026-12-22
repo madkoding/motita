@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/madkoding/motita/internal/config"
 )
 
 // stopWire is how one provider says that a reply was cut, refused or is empty. The recordings follow
@@ -207,5 +209,36 @@ func TestTheLastCallOfACutReplyIsNotRun(t *testing.T) {
 func TestARefusalWithoutAnExplanation(t *testing.T) {
 	if err := (Reply{FinishReason: StopRefused}).Failure(); err == nil || err.Error() != msgRefused {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// A stream that fails after part of the reply was delivered says so, unless asking again cannot help.
+func TestBrokeOff(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		chunks []StreamChunk
+		want   bool
+	}{
+		{"half way", []StreamChunk{{Event: StreamText, Text: "half"}, {Event: StreamError, Error: ErrCut}}, true},
+		{"before it began", []StreamChunk{{Event: StreamError, Error: ErrCut}}, false},
+		{"half way, over the request", []StreamChunk{{Event: StreamText, Text: "half"},
+			{Event: StreamError, Error: &HTTPError{Code: 400}}}, false},
+	} {
+		cl := clientFor(t, "http://127.0.0.1:1", func(cfg *config.LLM) { cfg.MaxAttempts = 1 })
+		cl.openStream = func(context.Context, []Message, []Tool) (<-chan StreamChunk, error) {
+			ch := make(chan StreamChunk, len(c.chunks))
+			for _, chunk := range c.chunks {
+				ch <- chunk
+			}
+			close(ch)
+			return ch, nil
+		}
+		var err error
+		for chunk := range cl.CompleteToolsStream(context.Background(), nil, nil) {
+			err = chunk.Error
+		}
+		if err == nil || BrokeOff(err) != c.want {
+			t.Errorf("%s: %v broke off = %v", c.name, err, BrokeOff(err))
+		}
 	}
 }
