@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
@@ -9,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/madkoding/motita/internal/gitx"
 )
 
 // THE STATE OF THE WORKING TREE, as one comparable string.
@@ -77,18 +80,45 @@ func treeFingerprint(dir string, sourcesOnly bool) (string, bool) {
 // and the sources only (the work's). A round used to walk the tree once for each, and the walk is
 // what a fingerprint costs.
 func treeFingerprints(dir string) (all, sources string, ok bool) {
-	if strings.TrimSpace(dir) == "" {
-		return "", "", false
-	}
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return "", "", false
-	}
-	w := &treeWalk{dir: dir}
-	err := filepath.WalkDir(dir, w.visit)
-	if err != nil || w.tooMany {
+	w, ok := walkTree(dir)
+	if !ok {
 		return "", "", false
 	}
 	return digest(w.lines), digest(w.sources), true
+}
+
+// walkTree walks dir, and reports whether every file of it was counted.
+func walkTree(dir string) (*treeWalk, bool) {
+	w := &treeWalk{dir: dir, outputLines: map[string]string{}}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return w, false
+	}
+	err := filepath.WalkDir(dir, w.visit)
+	return w, err == nil && !w.tooMany
+}
+
+// listedFiles is gitx.ListedFiles, as a variable so a test can make it fail.
+var listedFiles = gitx.ListedFiles
+
+// verdictFingerprint is the tree as a claim of done is judged by it: the sources, plus the files of
+// the output directories and the lock files the PROJECT keeps. A name alone does not say a file is
+// build output - `vendor/` or `build/` is source in many projects, and a lock file is the whole
+// change of a dependency update - so what git ignores is left out and the rest counts. Outside a
+// repository nothing says which is which, and all of it counts: the gate runs once too often
+// rather than not at all.
+func verdictFingerprint(ctx context.Context, dir string) (string, bool) {
+	w, ok := walkTree(dir)
+	if !ok {
+		return "", false
+	}
+	listed, err := listedFiles(ctx, dir)
+	lines := w.sources
+	for rel, line := range w.outputLines {
+		if err != nil || listed[filepath.ToSlash(rel)] {
+			lines = append(lines, line)
+		}
+	}
+	return digest(lines), true
 }
 
 // digest is the fingerprint of a walk's lines.
@@ -105,7 +135,9 @@ type treeWalk struct {
 	lines   []string
 	sources []string
 	outputs []string
-	tooMany bool
+	// outputLines are the lines of the files that are not sources, by relative path.
+	outputLines map[string]string
+	tooMany     bool
 }
 
 // visit is the WalkDir callback of the walk.
@@ -125,7 +157,9 @@ func (w *treeWalk) visit(p string, d fs.DirEntry, err error) error {
 		line := rel + "\x00" + strconv.FormatInt(info.Size(), 10) + "\x00" +
 			strconv.FormatInt(info.ModTime().UnixNano(), 10)
 		w.lines = append(w.lines, line)
-		if !lockFiles[name] && !w.inOutput(p) {
+		if lockFiles[name] || w.inOutput(p) {
+			w.outputLines[rel] = line
+		} else {
 			w.sources = append(w.sources, line)
 		}
 	}

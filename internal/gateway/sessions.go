@@ -152,12 +152,14 @@ type conversation struct {
 	// the end and reattaches by the run's id is given its outcome instead of a 404. Guarded by
 	// stateMu, like current.
 	lastRun *run
-	// pending is the approval waiting to be answered, and nil when nothing is being asked.
+	// pending are the approvals waiting to be answered, oldest first. Only the first is asked: the
+	// others wait their turn, and are announced when it comes, so one never takes another's place
+	// on a screen that shows one at a time.
 	//
 	// It lives on the CONVERSATION rather than inside the run so that a client which reconnects
 	// can be told about it: the question was asked while it was away, and a client that is not
 	// told will sit forever watching a run that is waiting for the answer it will never give.
-	pending *pendingApproval
+	pending []*pendingApproval
 	// autoApprove is the user's "allow all commands for this session": while it is set, every
 	// command the policy would ASK about is approved without asking. It never reaches what the
 	// policy DENIES - that is decided before any approver is consulted - nor the questions that
@@ -252,6 +254,8 @@ type pendingApproval struct {
 	rule    string
 	// items are the lines the question is about, with their rules: one, or a round's batch.
 	items []agent.BatchItem
+	// turn is closed when the questions before this one are over.
+	turn chan struct{}
 }
 
 func newConversation(id string, svc Service) *conversation {
@@ -402,29 +406,44 @@ func (c *conversation) pendingFor(rn *run) *pendingApproval {
 	if c.current != rn {
 		return nil
 	}
-	return c.pending
+	return c.firstPending()
 }
 
-// setPendingApproval records the question being asked.
-func (c *conversation) setPendingApproval(p *pendingApproval) {
+// firstPending is the question being asked, if any. The caller holds stateMu.
+func (c *conversation) firstPending() *pendingApproval {
+	if len(c.pending) == 0 {
+		return nil
+	}
+	return c.pending[0]
+}
+
+// setPendingApproval puts a question behind the ones already waiting, and says whether there are
+// any: it is then asked once p.turn closes.
+func (c *conversation) setPendingApproval(p *pendingApproval) (waits bool) {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	c.pending = p
+	p.turn = make(chan struct{})
+	c.pending = append(c.pending, p)
+	return len(c.pending) > 1
 }
 
 // pendingApprovalNow returns the question being asked, if any.
 func (c *conversation) pendingApprovalNow() *pendingApproval {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	return c.pending
+	return c.firstPending()
 }
 
-// clearPendingApproval drops the question, and is called from a defer so a late answer cannot land
-// on the next one.
-func (c *conversation) clearPendingApproval() {
+// clearPendingApproval drops the question p, and no other, and gives the next one its turn. It is
+// called from a defer so a late answer cannot land on the next one.
+func (c *conversation) clearPendingApproval(p *pendingApproval) {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	c.pending = nil
+	first := c.firstPending()
+	c.pending = slices.DeleteFunc(c.pending, func(q *pendingApproval) bool { return q == p })
+	if next := c.firstPending(); next != nil && next != first {
+		close(next.turn)
+	}
 }
 
 // cancelRun stops the run in flight and reports whether there was one to stop.
@@ -586,7 +605,7 @@ func (c *conversation) status() SessionStatus {
 	st := SessionStatus{ID: c.id, Title: c.title, ProjectID: c.projectID, ParentID: c.parentID,
 		Created: c.created, LastUsed: c.lastUsed, Running: c.running && c.terminal == nil, Rev: c.rev,
 		Terminal: c.terminal != nil, AutoApprove: c.autoApprove, AgentsRunning: runningSubagents(c.agents),
-		AwaitingApproval: c.pending != nil, Queued: len(c.queue)}
+		AwaitingApproval: len(c.pending) > 0, Queued: len(c.queue)}
 	st.Workspace = c.workspace
 	if c.svc != nil {
 		cfg := c.svc.Config()

@@ -89,6 +89,54 @@ jobs:
       - name: Web UI type check
         run: cd web && npm run typecheck
 
+  # A real browser on a real gateway with a scripted model: what no test of a single module can see,
+  # because it takes the page, the stream and the gateway together. Playwright is installed here, in
+  # one pinned version, and is not a dependency of web/.
+  web-e2e:
+    name: web UI · browser end to end
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PLAYWRIGHT_VERSION: "1.63.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/go-env
+        with:
+          cache-key: go-web-e2e
+          fallback-key: go-gateway-
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install Playwright and its Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/playwright" --no-audit --no-fund \
+            "playwright@$PLAYWRIGHT_VERSION"
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+
+      - name: Browser end-to-end test
+        env:
+          E2E_SHOTS: ${{ runner.temp }}/shots
+        run: |
+          mkdir -p "$E2E_SHOTS"
+          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" ./scripts/e2e-web.sh
+
+      - name: Keep what the page looked like when a check failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-e2e-screenshots
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - uses: ./.github/actions/go-cache-save
+        with:
+          cache-key: go-web-e2e
+
   # Checks that read the source alone start at once, beside the web build: formatting, the
   # unsafe ban, the Go floor and both installers need neither the embedded UI nor a compile.
   hygiene:
@@ -368,7 +416,7 @@ jobs:
   verify:
     name: fmt · vet · test
     if: always()
-    needs: [web, web-test, hygiene, audit-report, vet, staticcheck, govulncheck, test, coverage, windows]
+    needs: [web, web-test, web-e2e, hygiene, audit-report, vet, staticcheck, govulncheck, test, coverage, windows]
     runs-on: ubuntu-latest
     steps:
       - name: every quality job passed

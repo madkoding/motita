@@ -760,9 +760,39 @@ func TestTheServiceWorkerPrecachesWhatThePageLoads(t *testing.T) {
 	if len(named) == 0 {
 		t.Fatal("the page names no assets")
 	}
+	loads := []string{"/theme-init.js"}
 	for _, m := range named {
-		if !cached[m[1]] {
-			t.Errorf("the page loads %s but the worker does not precache it", m[1])
+		loads = append(loads, m[1])
+	}
+	for _, u := range append(loads, textFaces(t, loads)...) {
+		if !cached[u] {
+			t.Errorf("the page loads %s but the worker does not precache it", u)
 		}
 	}
+}
+
+// textFaces is every font the page's stylesheets name, but for the icon face, which is loaded on
+// demand. The precache went on naming a face the page had left behind, and offline the text fell
+// back to the system's (audit F185).
+func textFaces(t *testing.T, loads []string) []string {
+	t.Helper()
+	var faces []string
+	for _, u := range loads {
+		if !strings.HasSuffix(u, ".css") {
+			continue
+		}
+		css, _, err := Content(u)
+		if err != nil {
+			t.Fatalf("the stylesheet %s is not served: %v", u, err)
+		}
+		for _, m := range regexp.MustCompile(`url\(["']?(/[^"')]+\.woff2)`).FindAllStringSubmatch(string(css), -1) {
+			if !strings.Contains(m[1], "NerdFont-Icons") {
+				faces = append(faces, m[1])
+			}
+		}
+	}
+	if len(faces) == 0 {
+		t.Fatal("the stylesheets name no text face")
+	}
+	return faces
 }

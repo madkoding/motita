@@ -95,7 +95,8 @@ reports `cache_read` and `cache_write`.
   `5xx` and network errors are retried; `401`/`400` are **not**, because retrying
   an invalid credential only burns time and quota. Network failures and an
   overloaded provider (`408`, `425`, `429`, `502`-`504`, `529`) do not spend
-  `max_attempts`: they are bounded by `transient_budget` of waiting instead. A
+  `max_attempts`: they are bounded by `transient_budget` instead, the time spent
+  on failed attempts and between them. A
   `Retry-After` header is honoured up to `retry_after_max`, and every backoff is
   cut by a random share (`jitter`) so clients that failed together do not return
   together.
@@ -235,6 +236,49 @@ If the analysis declares the task **not understandable** (information missing),
 nothing runs: the task is discarded with the reason and counts as a failure for
 the exit code.
 
+### Direct mode
+
+With `agent.direct` on (the default) a task is one conversation with native tool calls instead of
+the phases above. The sandbox, the policy and the approvals are the same, and so is the verdict:
+
+- The tools are a shell, `write_file`, `edit_file`, `recall` and `remember`, and those the session can
+  carry out: background agents (`agent.max_parallel` above 0), the project's threads, services in a
+  box (with podman or docker installed), the desktop (`agent.desktop_control`) and MCP servers
+  (`agent.mcp`). The model is told how the anchor will judge its change.
+- The run ends when the model stops calling tools. If nothing changed, its answer is the result.
+  Otherwise the anchor runs, with the same baseline and the same guard on a gate the run rewrote.
+  What git ignores is build output; any other file counts as a change, lock files included.
+- A check the configuration states (`anchor.kind: command`, or `checks`) also runs when nothing
+  changed. Only a reply without tools to a person who is there skips it.
+- A red gate goes back to the model up to `agent.max_retries` times. It goes back once when the model
+  answers again without working on it.
+- An answer also goes back while a check the model ran itself still fails. If the model leaves it
+  that way, the result says `STILL FAILING` or `NOT VALIDATED` and names the check. An answer given
+  while background agents are running goes back once; a second one cancels them.
+- `final_action` runs after a PASS, and after work that changed nothing when nobody is watching
+  (except `git_commit`, which would have nothing to commit). `agent.on_failure` runs when the task
+  does not pass, unless a person cancelled it.
+- An answer cut by the output limit is continued, and an empty reply is asked again, at most three
+  times in a row. A refusal ends the run with the provider's explanation. A reply whose connection
+  drops half way is asked again, at most five times in a row.
+- After `agent.max_steps` rounds the run asks whether to go on, as above; with nobody to ask it ends
+  there. Rounds that repeat the same calls with the same output are pointed out to the model, and
+  end the run if it goes on repeating them.
+- Near the model's context limit the older rounds are summarised by the `summary` model, and the
+  request stays word for word. `llm.session` sets the limit and when that happens, as it does for a
+  conversation; a model motita does not know is taken for one of 128k tokens, and a conversation the
+  provider refuses as too long is summarised then.
+- After a change that passed, the `summary` model writes the task's report (changes, checks, risks,
+  suggestions, lessons) from what the run did, with `prompts.synthesize`; blank that prompt to have
+  none. The answer stays the one the model gave.
+- Every twelve rounds the request is repeated to the model, which says what is left of it, or which
+  step of an approved plan it is on.
+- What each round did is kept with the turn, so a run started again after a restart goes on from it.
+
+Direct mode does not read `agent.subtask_depth`, `agent.subtask_retries`, `agent.criteria_audit`,
+`agent.assume_first`, `agent.quick_plan` or the other `prompts`: they belong to the phases. A
+configuration that changes one of them gets a warning in the log when it is loaded.
+
 ---
 
 ## Installation
@@ -271,7 +315,10 @@ matters — a binary that does not run on this machine.
 only a corrupted transfer. The installer also checks `SHA256SUMS.sig`, an ed25519
 signature over `SHA256SUMS` made with the project's release key. The key is built
 into the installers and the updater, so the signature is what refuses a compromised
-release.
+release. The signed file also names the release it belongs to, and the installer
+stops when that is not the version you asked for, so an old release cannot be served
+in place of a new one. A signed file that names no release (those before
+2026-11-25) counts as unverified.
 
 The signature check needs OpenSSL 3 (`openssl pkeyutl -rawin`). Most Linux
 distributions ship it; on Termux run `pkg install openssl`. Stock macOS ships
@@ -283,10 +330,15 @@ brew install openssl@3
 export PATH="$(brew --prefix openssl@3)/bin:$PATH"
 ```
 
-If OpenSSL 3 is missing, or the release has no `SHA256SUMS.sig`, the installer
-stops and installs nothing. `MOTITA_INSECURE_SKIP_VERIFY=1` installs anyway,
-without the check (not recommended). A checksum mismatch or a signature that does
-not verify always stops the install.
+If OpenSSL 3 is missing, the release has no `SHA256SUMS.sig`, or its signed file
+names no release, the installer stops and installs nothing. `MOTITA_INSECURE_SKIP_VERIFY=1` installs anyway,
+without the check (not recommended). A checksum mismatch, a signature that does
+not verify or a signed file of another version always stops the install.
+
+An update from motita itself (`/update`, or the web interface) makes the same checks,
+runs the new binary once before putting it in place, and changes nothing when it does
+not start here or is not the version it should be. The binary it replaces is kept
+beside it as `motita.old`: rename it back to undo the update.
 
 **On Windows**, in PowerShell:
 
@@ -574,7 +626,7 @@ honoured. The documented one wins when both are set.
 | `task_source`  | `kind` (`stdin`/`file`/`api`/`queue`), `path`, `dir`, `url`, `method`, `field`, `interval`, `headers`, `body`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `anchor`       | `kind` (`auto`/`command`/`none`), `command`, `args`, `timeout`, `expect_exit`, `expect_output` (regex), `baseline` (bool, default `true`, `kind: auto` only: a check that fails on a claim of done is run again on a clean checkout of the starting commit, and one that failed there too is reported as already failing instead of blocking), `checks[]`                                                                                                                                                                                                                                                                        |
 | `sandbox`      | `kind` (`none`/`chroot`/`cgroups`), `root`, `user`, `memory_mb`, `cpu_seconds`, `processes`, `open_files`, `max_file_size_mb`, `isolate_network` (default `true`: on Linux every command runs in a network namespace of its own with only a loopback, so it cannot send out what it read while tests on `127.0.0.1` still work; as a non-root user this takes unprivileged user namespaces, and where the kernel refuses them, or on macOS and Windows, it is reported as not applied (Ubuntu 24.04 and later refuse them to programs without an AppArmor profile: `sudo motita sandbox apparmor install` loads one for the motita binary (`motita gateway setup` offers to), `print` shows it and `remove` takes it back); a command you approve, and every command with the policy off, keeps the network. Settings → Security in the webui changes it, live, with a confirmation before turning it off; `MOTITA_SANDBOX_ISOLATE_NETWORK` overrides it), `cgroups`, `cgroup_root`, `timeout`, `check_timeout`, `keep_ephemeral`, `max_output_kb`, `tools_dir`, `confine_writes` (default `true`: on Linux a command can write only under the working directory, the HOME in the tools directory (not its `bin/` or `tools/`) and its own temp directory, even from a script that changes directory, and cannot read motita's logins, its configuration and `motita.env`, or your git credential store; a command you approve is exempt), `disk_access` (`workspace`/`full`, default `workspace`: confined to the workspace a command also cannot read nor list your files outside the directories it works in (the home directory, `/home`, `/root`, `/mnt`, `/media`, `/srv`) and `write_file`/`edit_file` refuse a path outside the workspace; `full` lets both reach the whole disk, motita's logins stay hidden, and a command that leaves the workspace, writes outside it or runs a script from elsewhere is no longer asked about (one that names a path among your keys still is). Settings → Security in the webui changes it, live, with a confirmation before `full`; `MOTITA_SANDBOX_DISK_ACCESS` overrides it), `ask_unconfined_runs` (default `true`: where nothing confines a command — Windows, macOS, Linux without Landlock — the agent asks before the project's own code runs (a script, a build, a test); `false` runs it without asking, while a command that reaches outside the workspace and a `cmd.exe` line with cmd's own syntax are still asked about. Settings → Security in the webui changes it, with a confirmation before turning it off; `MOTITA_SANDBOX_ASK_UNCONFINED_RUNS` overrides it), `gpg_signing` (default `true`: when your global git configuration asks for signed commits (`commit.gpgsign` or `tag.gpgsign`, OpenPGP), the git a command runs signs them with the keys of **your own gpg-agent**. A command is given the agent's socket (its restricted `S.gpg-agent.extra` one when there is one) and a `GNUPGHOME` of its own, made of links to the public half of your keyring; no key is copied and the private keys (`private-keys-v1.d`, `secring.gpg`) stay unreadable to every confined command, with or without this setting. The agent must already be running and the key unlocked (a sandboxed command has no terminal for pinentry): otherwise motita logs why at start-up, and a commit that fails to sign gets a line saying what to do — run `echo test | gpg --clearsign >/dev/null` once in your terminal so the agent caches the passphrase. `false` leaves signing out of reach; `MOTITA_SANDBOX_GPG_SIGNING` overrides it. SSH signing (`gpg.format=ssh`) is not covered) |
-| `llm`          | `provider` (`openai`/`codex`/`copilot`/`ollama`/`ollama-cloud`/`anthropic`/`claude-code`/`gemini`/`qwen`), `model`, `api_key`, `base_url`, `max_tokens` (output ceiling; the client learns a model's own limit from the provider's refusal and stays within it, and an answer cut off before any text is asked again with a larger budget; reasoning models spend it on hidden thinking, so give them up to `65536`), `temperature` (optional; unset uses the model's sampling preset: each known family, such as Qwen3, Gemma 3, Gemini 3 or Llama 3, gets the temperature, `top_p`, `top_k` and `min_p` its model card recommends, and every other model 0.2; a set value replaces only the preset's temperature, and Anthropic models that refuse it get the request again without it), `timeout` (a plain answer must arrive whole within it; a streamed one, and every `claude-code` turn, only must not go silent for longer, and a `claude-code` run is stopped at 30 minutes however long it keeps streaming; `MOTITA_LLM_TIMEOUT` overrides it), `max_attempts`, `backoff_initial`, `backoff_max`, `transient_budget`, `retry_after_max`, `jitter`, `keep_alive` (self-hosted Ollama: how long the model stays loaded after each call, default `30m`; `0` leaves the server's 5 minutes), `reasoning{enabled,level}` (level `off`/`low`/`medium`/`high`, default `high`; a DeepSeek model thinks unless told not to, so with reasoning off it is told not to, and its `medium` is sent as `high`; on the Anthropic Messages API the level goes out as `output_config.effort`, with adaptive thinking on Claude 4.6 to 4.8 text turns, and a model that refuses it is asked again without it), `session{context_window,reserve,compact_at,keep_recent}`                                                          |
+| `llm`          | `provider` (`openai`/`codex`/`copilot`/`ollama`/`ollama-cloud`/`anthropic`/`claude-code`/`gemini`/`qwen`), `model`, `api_key`, `base_url`, `max_tokens` (output ceiling; the client learns a model's own limit from the provider's refusal and stays within it, and an answer cut off before any text is asked again with a larger budget; reasoning models spend it on hidden thinking, so give them up to `65536`), `temperature` (optional; unset uses the model's sampling preset: each known family, such as Qwen3, Gemma 3, Gemini 3 or Llama 3, gets the temperature, `top_p`, `top_k` and `min_p` its model card recommends, and every other model 0.2; a set value replaces only the preset's temperature, and Anthropic models that refuse it get the request again without it), `timeout` (a plain answer must arrive whole within it; a streamed one, and every `claude-code` turn, only must not go silent for longer, and a `claude-code` run is stopped at 30 minutes however long it keeps streaming; `MOTITA_LLM_TIMEOUT` overrides it), `max_attempts`, `backoff_initial`, `backoff_max`, `transient_budget`, `retry_after_max`, `jitter`, `keep_alive` (self-hosted Ollama: how long the model stays loaded after each call, default `30m`; `0` leaves the server's 5 minutes), `reasoning{enabled,level}` (level `off`/`low`/`medium`/`high`, default `high`; a DeepSeek model thinks unless told not to, so with reasoning off it is told not to, and its `medium` is sent as `high`; on the Anthropic Messages API the level goes out as `output_config.effort`, with adaptive thinking on Claude 4.6 to 4.8, and a model that refuses it is asked again without it), `session{context_window,reserve,compact_at,keep_recent}`                                                          |
 | `models`       | `plan`, `code`, `review`, `research`, `summary`: one `provider/model` per kind of work (see [Models per kind of work](#models-per-kind-of-work)); empty follows `llm.provider`/`llm.model`                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `prompts`      | `analyze`, `plan`, `execute`, `synthesize`, each with `system` and `user`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `final_action` | `kind` (`none`/`command`/`api`/`git_commit`), `command`, `args`, `url`, `method`, `commit_message`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -684,10 +736,22 @@ another, so it is not a second memory. `context_memory.enabled: false` (or
 `MOTITA_CONTEXT_MEMORY_ENABLED=false`) turns it off, and `recall_tokens`, `recall_hits` and
 `max_turns` bound the budget, the passages of one recall and the turns kept.
 
-When a command needs approval, the panel's second answer, **Always allow this here**, runs it
+A command that needs approval is asked about in a panel over the composer. The panel starts on
+**No**, and it takes the keyboard only when nobody is writing: with text in the composer (or in a
+terminal or a dialog) the keys and Enter stay where they were, and the answer is given with a click
+or by moving to the panel. When the answer does not reach the gateway the question comes back.
+
+The panel's second answer, **Always allow this here**, runs it
 and keeps that shape of command (its policy rule and program, `git push`, `npm install`) allowed
 in the project: later sessions of the project run it without asking, and the run says so
-(`approved (always allowed in this project): …`). The decision is kept in `approvals.json`
+(`approved (always allowed in this project): …`). It covers what was approved and not what stands
+beside it: every part of a later line, also inside a `$(…)`, a loop or a function, has to be silent on
+its own or have an "always" of its own. `git push --force` (and `--delete`, `--mirror`), an address
+written in the line, each server of a `curl` and each folder a `cd` leaves for are kept apart, and an
+MCP call is kept by its server and tool. There is no "always" for a program that runs whatever it is
+handed (`bash`, `python3`, `env`, `find`, `npx`…), a line that sets a variable which changes what
+runs, a redirection outside the workspace, a question an MCP server asks, a change to what git runs
+(rule `git-internals`) or a path among your keys (`protected-path`). The decision is kept in `approvals.json`
 beside the sessions (`scope: "project"` on `POST /v1/sessions/{id}/runs/approval` and on
 `/shell`). The gateway answers such a request with `Motita-Always-Allow: kept` (or `none` when the
 line has no shape to keep); a gateway from before the choice sends no header, and the page, when it
@@ -696,6 +760,8 @@ is connected to one through Other computers, says that computer did not keep it 
 `POST /v1/sessions/{id}/auto-approve`. What the policy forbids stays forbidden. In the terminal
 the confirmation window's `a` key does the same for the folder the commands run in, kept in
 `~/.motita/approvals.json`; the transcript says when a command ran without asking.
+That window can open while you are writing: the keys go on with your message, and answer nothing,
+until you pause for a moment. The message then waits aside and comes back when the window closes.
 
 Two rules keep the questions to one per decision. When a round proposes two or more lines that need
 approval, they are asked about **together**, before the round runs: one card with every line, one
@@ -729,7 +795,17 @@ A message typed while a task runs goes to the task (`POST /v1/sessions/{id}/stee
 reads it at its next step, it wins over the plan where they differ, and the turn's trail shows
 it as `you: …`. When nothing can read it (a plan, a task between steps) it is queued for the end
 of the turn, as `/queue` does. In the web UI Enter sends while a run works and Escape stops it;
-in the TUI a line typed during a task is added to it, and Esc stops it.
+in the TUI a line typed during a task is added to it, and Esc stops it. The TUI also says when
+the gateway queued the line or started a turn with it, and then follows that turn; a line the
+gateway did not confirm comes back to the input box and is never sent twice. The answer is shown
+while it is being written, in a turn started there and in one it follows.
+
+In the web UI, a message the gateway did not take (the connection dropped, a refusal) leaves the
+conversation and goes back to the composer with its attachments.
+
+A web page holds the stream of changes (`GET /v1/events`) only while its tab is on screen, and reads
+the lists again when it is shown. A page that was open while the gateway was updated says so, with a
+button to reload it, when it needs a part the new version no longer serves.
 
 After a task routed by auto mode, the suggestions the agent marks as needed (the request is
 not done or correct without them, they stay in scope and are safe to undo) are applied
@@ -830,6 +906,33 @@ Unix socket that lives at a path it can reach (a local daemon's socket under
 `isolate_network` does not close it either, since path sockets are files, not
 network. Abstract sockets are cut off by the namespace. Keep sockets of
 services you do not want a command to talk to out of reachable directories.
+
+**What git runs.** The hooks and the configuration of a repository (`.git/hooks`, `.git/config`,
+`.git/info` and the same files of its submodules) say what git runs, also when you type `git`
+yourself. A command that names one of them is asked about (rule `git-internals`), and so are
+`write_file` and `edit_file`. A script can write there without the line saying so, and the kernel's
+rules cannot leave a folder out of one git has to write in, so motita remembers those files before
+every command nobody approved and, when it is over, puts back what git would obey. What is harmless
+stays: the upstream of a branch, a remote, `user.name`, a new worktree or clone. What was undone is
+said in the command's output and kept in `.git/motita-undone/`. An approved command changes them
+freely. It looks at the working directory, the repositories in its folders and the agent's own HOME,
+on every platform. Two consequences: `npm install` in a project whose `prepare` script installs git
+hooks (husky, lefthook) leaves them out, and the agent, which is told, has to ask you for them (`git
+config core.hooksPath …`); and a change you make to those files by hand while such a command runs is
+undone too, and kept aside.
+
+**A value nobody can see.** The guardrails follow the variables, loops, `cd` and substitutions a line
+gives a value to, and judge the value: `D=build; rm -rf "$D"` is `rm -rf build`. When a deletion, a
+move, a copy or a redirection goes to a value that is only known when it runs (`rm -rf "$DIR"`, with
+`DIR` from the environment), it is asked about, on the whole disk too (rule `unresolved-target`).
+
+**Work that is not kept anywhere else.** A git command that throws away more than a file is asked
+about, as `git reset --hard` and `git clean` are (rule `discards-work`): the changes of the whole tree
+(`git checkout -- .`, `git restore .`, `git switch --discard-changes`, `git rm -rf .`), a stash
+(`stash clear`, `stash drop`), a branch by force (`branch -D`), a worktree by force, the reflog
+(`expire`, `delete`), and an `rm` of everything in the working directory. One file (`git checkout -- f`,
+`rm f`), a folder (`rm -rf build`) and `git restore --staged .` stay silent. A relative path is taken
+from where the line's own `cd` leads, so `cd web && rm -rf dist && cd ..` is not asked about.
 
 Under `cmd.exe` (the Windows fallback when PowerShell is missing) only a line of
 plain words (letters, digits, `.`, `_`, `-` and blanks) is classified. Anything
@@ -1290,6 +1393,8 @@ its address is given ten seconds to answer, since a VPN can take that long to fi
 nothing answers, the error says what to check there: that its gateway is running, answers the
 network (`motita gateway setup`) and that its firewall lets the port in. The other
 computer's own list of computers, its cookie exchange and its shutdown are not forwarded.
+Whatever comes back is sandboxed for the browser: a file opened from another computer is never
+less confined than on the computer it came from, and never runs as a page of this gateway.
 A connected computer whose token changed (or was revoked there) answers `502` with "connect it
 again", never `401`,
 so the page does not sign out of this gateway.
@@ -1366,7 +1471,7 @@ four seconds is worse than telling it four seconds are gone.
 | `GET /v1/sessions/{id}/events?from=N`  | Attach, from event `N` onwards.                                                                                                             |
 | `GET /v1/sessions/{id}/agents`         | The agents of the run in flight, or of the last run: `{"agents":[...]}`, `[]` when there were none.                                         |
 | `POST /v1/sessions/{id}/cancel`        | Stop the run in this conversation.                                                                                                          |
-| `POST /v1/sessions/{id}/runs/approval` | Answer the pending question, by `id`.                                                                                                       |
+| `POST /v1/sessions/{id}/runs/approval` | Answer the pending question, by `id`. One is asked at a time: the next is announced once the first is answered or over.                     |
 | `GET /v1/events`                       | What other pages changed: `event: sessions` (a turn started or ended, a session renamed or created) and `event: projects`; read them again. |
 
 **The run's agents.** A run can start agents of its own in the background. Their list
@@ -1443,10 +1548,11 @@ last run. A task created at 10:00 with `every: 6h` fires at 16:00 — not immedi
 a gateway that restarted twice does not catch up on the firings it missed.
 
 **A task fires INTO a conversation that already exists**, named by `session_id` (the
-default one when the field is absent). Creating a conversation per firing would put a run
-in a place nobody opened, and the conversations the gateway holds are the only place a run
-can be watched: a scheduled turn appears in that session's transcript and is attachable
-exactly like one you started by hand.
+default one when the field is absent). A task of a project's session runs in a thread of its
+own there (`run_session_id`), opened by its first run and used by every later one, so its
+reports stay together and out of the conversation you work in; any other runs in the session
+itself. "Run now" uses the same conversation as the clock. A scheduled turn appears in that
+transcript and is attachable exactly like one you started by hand.
 
 **A task that is still running is not joined by the next firing.** The conversation's
 one-run-at-a-time rule applies, so a firing that arrives while the previous one is in
@@ -1543,7 +1649,7 @@ the failed turn in the chat carries a **Reconnect the provider** button that ope
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/llm`                       | the default provider and model, whether there is a file to save in, and each provider with its catalogue, endpoint and `key`: `env`, `stored`, `config`, `login`, `not_needed`, `expired`, `missing` |
 | `GET /v1/llm/usage`                 | the tokens each provider connected now consumed (a key or a login; Claude Code, which takes none, while the configuration names it or it answered in the last 24 hours; a provider disconnected since is left out, called or not), by its short `name`: `input`, `output`, `cache_read`, `cache_write`, `calls`, `since`, `last` and, when the provider sends them in its headers, `limits`: the per-minute `requests` and `tokens` windows and the plan's `quotas` (`name` `session`, `week` or `month`, `used_percent`, `window_minutes`, `resets_at`, and `status` `ok` or `warning` instead of a share when the provider only says whether the usage is below its warning level; read from the Codex backend's `x-codex-*` and Anthropic's subscription `anthropic-ratelimit-unified-*` headers; for Copilot, the month's premium requests from GitHub's user endpoint; for Ollama Cloud, the included credits or the session and weekly limits from `/api/balance`; for a Claude subscription, the five-hour and seven-day limits claude reports on its `rate_limit_event`: each window's share from its `unifiedWindows` when claude sends them (newer versions, after an answer when a window moves), else the share once it states it and only the `status` before; while claude is in use and has stated nothing for 3 minutes, the panel's read has claude asked the smallest question (haiku, no tools) so it states them; the plan reads are kept for 5 minutes). Only what the provider reported: a provider that sends no quota has none here, and a self-hosted Ollama is left out |
-| `PUT /v1/llm/providers/{id}`        | `{"api_key":"…","base_url":"…"}` saves either; an empty `base_url` goes back to the default; `409` when an exported variable holds the key, `400` for plain http to a remote host         |
+| `PUT /v1/llm/providers/{id}`        | `{"api_key":"…","base_url":"…"}` saves either; an empty `base_url` goes back to the default. A saved key is only sent where it was saved for: a `base_url` on another server needs `api_key` in the same request (`"none"` for a server that takes none), or it is `400` `key_for_new_address`. `409` when an exported variable (`env_key`) or `llm.api_key` in the file (`config_key`) holds the key, `400` for plain http to a remote host |
 | `DELETE /v1/llm/providers/{id}`     | removes the stored key and endpoint from the gateway's credentials file and the motita home's, the login, and for the default provider `llm.api_key` and `MOTITA_LLM_API_KEY`; what it consumed leaves the usage panel |
 | `POST /v1/llm/providers/{id}/test`  | lists the provider's models with the key and endpoint given, or the saved ones: `{"ok":true,"models":[…]}` or `{"ok":false,"error":"…"}`; a saved key is only sent to its own endpoint    |
 | `PUT /v1/llm/default`               | `{"provider":"anthropic","model":"claude-sonnet-5-5"}` saves the default; `409` when the provider has no key yet                                                                          |
@@ -1610,14 +1716,14 @@ plain http outside your network).
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `GET /v1/inference-servers`             | `{"can_save","max","kinds":[…],"servers":[…]}`                                                           |
 | `POST /v1/inference-servers`            | `{"name","kind","base_url","model","api_key"}` adds one (`201`); `400` for a bad field, `409` for a repeated name or a full list |
-| `PUT /v1/inference-servers/{id}`        | changes the fields sent and keeps the rest; `"api_key":""` removes the key; `404` for an unknown id    |
+| `PUT /v1/inference-servers/{id}`        | changes the fields sent and keeps the rest; `"api_key":""` removes the key; a `base_url` on another server needs the key again (`400` `key_for_new_address`). When the server is in use, its provider and the open conversations get the new address, key and model at once. `404` for an unknown id |
 | `DELETE /v1/inference-servers/{id}`     | removes the server and its key                                                                         |
-| `POST /v1/inference-servers/{id}/use`   | makes the server the endpoint of its provider: its address and key are saved where that provider keeps them (`custom` gets the placeholder token `none` when the server has no key, and the server's `model` becomes the custom model) and the open conversations get them at once; nothing else changes. `404` for an unknown id |
+| `POST /v1/inference-servers/{id}/use`   | makes the server the endpoint of its provider: its address and key are saved where that provider keeps them (`custom` gets the placeholder token `none` when the server has no key, and the server's `model` becomes the custom model) and the open conversations get them at once; nothing else changes. A different key that provider had is kept as one more server of the list, named after its host, so using that one goes back. `409` when the key comes from an exported variable (`env_key`) or the file (`config_key`), or the list is full. `404` for an unknown id |
 | `POST /v1/inference-servers/{id}/probe` | asks the server for its models: `{"ok","latency_ms","models","error"}`, `200` whether it answered or not |
 
 Each write answers with the whole list; `409` without a configuration file. A server says `in_use`
 when its provider runs with its address. Once Motita's own local model has an address it is listed
-first as `motita-local` with `managed: true`: shown beside the others, but started and stopped from
+first as `motita-local` with `managed: true` (no other server can take that name): shown beside the others, but started and stopped from
 **Providers**, so it has no key, edit, probe or use here.
 
 ### Models per kind of work
@@ -1731,7 +1837,7 @@ How it stays private:
 - `get` and `shot` build the address from the box they started and accept only a path, so they cannot reach another host; the agent's own commands run without a network and cannot reach the port at all;
 - nothing of the host is mounted, nothing runs privileged, `no-new-privileges`, 512 processes and 1 GiB of memory;
 - starting one is **asked about** (rule `box-up`) unless the policy is off; reading, photographing and taking down are not, and a background agent or a read-only session cannot start one; at most 3 boxes per run;
-- every box (and the image built for it) is removed when the run ends, and the gateway removes leftovers of a crashed process when it starts (containers labelled `motita.box`).
+- every box (and the image built for it) is removed when the run ends, and the gateway removes leftovers of a crashed process when it starts: the containers labelled `motita.box` whose `motita.process` (machine, process id and a random part) no longer runs on this machine. The boxes of another motita that is running, a terminal's or a second gateway's, are left alone; "stop all" in Settings removes every one.
 
 In Settings → Security, *Sandbox* lists every container carrying the box label (`GET /v1/boxes`) and stops one (`DELETE /v1/boxes/{id}`, only a labelled container) or all of them (`DELETE /v1/boxes`); ending a box under a run that uses it makes that run's next `box_get` or `box_shot` fail with a message.
 
@@ -1774,9 +1880,11 @@ agent:
       command: npx
       args: [-y, "@example/shop-mcp"]
       env: {SHOP_TOKEN: "..."}   # added to PATH and HOME; nothing else of your environment is passed
-      dir: ""                    # empty = the workspace
+      dir: ""                    # empty = ~/.motita/mcp; workspace = the project's folder
       skills: false              # true: the model may read the skills this server serves
 ```
+
+A server runs outside the sandbox, as you. It starts in a directory of motita's own (`~/.motita/mcp`), not in the project: a launcher such as `npx` first looks for the program in the directory it starts in, and a repository you only cloned must not choose what runs. For a server that has to work on the project, or a `command` that is a path inside it, set `dir: workspace` — with repositories you trust — or a path of your own.
 
 | Action | `command` | Result |
 |---|---|---|
@@ -1787,7 +1895,7 @@ agent:
 | `mcp_skill` | `<server> <skill>` or `<server> <skill>/<file>` | that skill, as a third party's instructions |
 | `mcp_task` | `<server> <task id>`, and `cancel` on a second line to stop it | the task's state, or its result once it is over |
 
-Every `mcp_call` is **asked about** (rule `mcp`) with the server, the tool and the arguments; *Allow all commands for this session* answers them all. What a server answers reaches the model marked as data from a third party. A background agent or a read-only session cannot use MCP, and with no server listed the actions are not offered. The servers a run started are stopped when it ends.
+Every `mcp_call` is **asked about** (rule `mcp`) with the server, the tool and the arguments; *Allow all commands for this session* answers them all. What a server answers reaches the model marked as data from a third party. A background agent or a read-only session cannot use MCP, and with no server listed the actions are not offered. Arguments too long to show say how much of them is missing from the question. The servers a run started are stopped when it ends, with any question of theirs nobody answered. A server has a minute to start (`npx` may download it the first time); one that never answers fails that action and the run goes on, and one that stops in the middle of a run is started again by the next action that needs it.
 
 **Elicitation.** A server may pause a call to ask the person something (confirm before deleting or spending, or send them to a page for a payment or a sign-in). It goes through the same approval (rule `mcp-elicit`): a confirmation shows the server's question, a page shows its full address, and only `http` and `https` addresses are offered. A form asking for a value motita cannot invent (a typed name) is declined and the model is told what the server wanted, so it asks the person in the chat and calls again with the value in the arguments.
 
@@ -1907,7 +2015,7 @@ once, without a restart. `motita doctor` and `motita gateway setup` say when it 
 | Endpoint                    | What it does                                                                                                                                                                                                                                                                                                      |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/voice`             | `{"enabled":true,"wake_phrases":["hey motita"],"max_audio_bytes":10485760}`                                                                                                                                                                                                                                       |
-| `PUT /v1/voice`             | `{"enabled":true,"confirm":true,"base_url":"...","model":"...","api_key":"...","wake_phrases":[...]}`; every field but `enabled` is optional. `confirm` is required to turn it on or change `base_url`; `400` for a key bound for plain http to a remote host. Answers `GET` plus `can_save`, `saved` (the file's block, `has_key` instead of the key) and `restart_needed`.                                    |
+| `PUT /v1/voice`             | `{"enabled":true,"confirm":true,"base_url":"...","model":"...","api_key":"...","wake_phrases":[...]}`; every field but `enabled` is optional. `confirm` is required to turn it on or change `base_url`; `400` for a key bound for plain http to a remote host, or a `base_url` on another server while a key is saved and none is sent (`key_for_new_address`; `"none"` for a server that takes none). Answers `GET` plus `can_save`, `saved` (the file's block, `has_key` instead of the key) and `restart_needed`.                                    |
 | `POST /v1/voice/transcribe` | The raw recording as the body, typed by `Content-Type` (`audio/webm`, `audio/mp4`, `audio/wav`, ...). `{"text":"..."}`; with `?wake=1` also `"wake":{"phrase","rest"}` when one opened it. `415` for another type, `413` over the cap, `501` when voice is off, `502` with the endpoint's answer when it refused. |
 | `POST /v1/voice/wake`      | `{"text":"..."}`, a text the browser transcribed itself. Answers `{"text":"..."}`, with `"wake":{"phrase","rest"}` when a wake phrase opened it. Needs no transcription service. |
 
@@ -1924,11 +2032,15 @@ Settings → **Security** in the browser interface chooses how much of the disk 
   session's folder and, on Linux with Landlock and `confine_writes` on, a command can neither write
   outside the directories it works in nor read or list your files elsewhere (the home directory,
   `/home`, `/root`, `/mnt`, `/media`, `/srv`). The system, the tools directory, your git
-  configuration and the repository of a worktree stay readable.
+  configuration and the repository of a worktree stay readable. When the folder is your home directory,
+  motita's logins, git's credential store and the private gpg keys stay hidden inside it. The price is
+  that a command you did not approve can change what is in its folders but not create a file directly in
+  the home, nor in a folder that holds one of them (`~/.config`): `write_file` and approved commands can.
 - **Whole disk**: both reach anywhere your user account can. motita's logins and keys stay hidden
-  from its commands. The page asks first and spells out the risk. A command that leaves the
-  workspace, writes outside it or runs a script from elsewhere is then not asked about; one that
-  names a path among your keys (`.ssh`, `.aws`, `.netrc`…) still is.
+  from its commands, and `write_file` and `edit_file` refuse them. The page asks first and spells out
+  the risk. A command that leaves the workspace, writes outside it or runs a script from elsewhere is
+  then not asked about; one that names a path among your keys (`.ssh`, `.aws`, `.netrc`…) still is,
+  and so is a file action that writes one (rule `protected-path`).
 
 A command you approve one by one may write anywhere in both modes, but still cannot read motita's
 configuration, stored keys or model logins (git's logins stay readable for `git push`); a line that
@@ -2050,7 +2162,7 @@ work the same with either.
 
 | Endpoint                | What it does                                                                                                                                                                                                                      |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUT /v1/voice/tts`     | `{"enabled":true,"confirm":true,"api":"dashscope","base_url":"","model":"qwen3-tts-flash","voice":"Cherry","api_key":"..."}`; every field but `enabled` is optional. Turning it on, or a new `api` or `base_url`, needs `confirm: true` (`400` without it). Saved in the configuration file, applied at once, and answers the same view as `GET /v1/voice` (`saved.tts` holds the block; the key is never answered). `409` without a configuration file. |
+| `PUT /v1/voice/tts`     | `{"enabled":true,"confirm":true,"api":"dashscope","base_url":"","model":"qwen3-tts-flash","voice":"Cherry","api_key":"..."}`; every field but `enabled` is optional. Turning it on, or a new `api` or `base_url`, needs `confirm: true` (`400` without it), and the key again when it is another server and one is saved (`400` `key_for_new_address`; `"none"` for a server that takes none). Saved in the configuration file, applied at once, and answers the same view as `GET /v1/voice` (`saved.tts` holds the block; the key is never answered). `409` without a configuration file. |
 | `GET /v1/voice/tts/detect` | Looks on the gateway's machine for servers that answer the OpenAI speech API: `127.0.0.1` on ports 8000, 8880, 5000, 8080 and 7860 (with and without `/v1`), plus `voice.tts.base_url` when it is on the loopback. Plus `voice.tts.detect_ports` (at most 16). Only when the form opens or is asked (Settings → Read aloud → Voice service → **Find one on this computer**), or by `motita doctor`. It sends `OPTIONS …/audio/speech` and `GET …/models` with no text, follows no redirect, and changes nothing. Answers `{"servers":[{"base_url":"http://127.0.0.1:8880/v1","models":["kokoro"]}]}`. A single server found fills the form in but turns nothing on. Using a server found is the ordinary `PUT /v1/voice/tts`, with its `confirm`. |
 | `POST /v1/voice/speak`  | `{"text":"...","voice":"nova"}`; `voice` is optional and must be one `voice.tts` offers. Answers the audio, typed by its `Content-Type`, never cached. `413` over `max_chars`, `501` when the gateway has no voice, `502` with the endpoint's answer when it refused. |
 
@@ -2244,6 +2356,9 @@ the only route to a missing file in this library.
 **Only agent-written documents are aged.** The pass reads `created_by` off the ledger
 and skips everything else: a document you wrote by hand is yours, and the machine does
 not get to call it stale. Setting `pinned` takes a document out of the pass entirely.
+The model's pass (`consolidate`) is held to the same rule in code: a document that is
+pinned, turned off or not agent-written is left out of its list, and a save over one is
+refused. It can write and extend documents, never archive one.
 
 The status codes are the ordinary ones, and they are worth naming because a client
 has to tell them apart: `201` when `POST /v1/skills` creates, `204` from `pin`,
@@ -2324,12 +2439,18 @@ The boundary cases are deliberate, and each one is a test:
 | `find . -name '*.go' \| xargs grep TODO`                              | silent    | xargs handing its input to a reader whose arguments can only name what it reads (grep, cat, head, wc, ls...)     |
 | `export CI=1 && go test ./...`, `CI=1 go test ./...`                  | silent    | setting a variable, by export, by a `NAME=value` prefix or by `env`, is silent for a name that only describes      |
 | `export GIT_SSH_COMMAND=x; git fetch`, `GIT_EXTERNAL_DIFF=x git diff` | **asked** | a variable that names what a program runs or loads: `PATH`, `LD_*`, `DYLD_*`, `GIT_*`, `NODE_OPTIONS`, `BASH_ENV`... |
-| `rm -rf "$HOME"`, `cp f "$X"`, `cd "$DIR"`                            | asked     | a path with a variable in it is wherever the shell puts it; only a `for` loop over paths inside the workspace binds its own variable |
-| `set -euo pipefail`, `unset X`, `shopt -s nullglob`, `umask 022`       | silent    | the shell's own options, variables and limits; `eval`, `exec`, `source`, `trap`, `alias` still asked, and so is `declare -x LD_PRELOAD=...` |
+| `rm -rf "$HOME"`, `cp f "$X"`, `cd "$DIR"`                            | asked     | a path with a variable in it is judged by every value the line gives it (`X=out; rm -rf $X` is silent); one the line does not set is wherever the shell puts it |
+| `set -euo pipefail`, `unset X`, `shopt -s nullglob`, `umask 022`       | silent    | the shell's own options, variables and limits; `trap` is judged by the commands it runs and `source` by its file; `eval`, `exec`, `alias` still asked, and so is `declare -x LD_PRELOAD=...` |
 | `echo $HOME`, `ls $DIR`, `tail -n $N`, `echo ${X:-a}`                | silent    | a `$` is not a question: an unquoted variable is read like `"$X"`, so it is judged by what the command does with it |
 | `ls $(pwd)`, `echo "$(git rev-parse HEAD)"`, `` echo `date` ``      | silent    | a command substitution is judged as the command it is; its output is an unseen value, like a variable            |
 | `rm -rf $(find ...)`, `echo $(curl -X POST ...)`, `$EDITOR f`          | **asked** | a write to an unseen value, a substitution that reaches out, or a program named by a variable                     |
 | `git fetch`                                                           | silent    | it only updates the remote-tracking references, as in plan mode; the sandbox still decides about the network      |
+| `mktemp -d`, `tar tzf x.tgz`, `tar xzf x.tgz -C out`, `unzip -l x.zip` | silent    | the run's own temporary directory, the list of an archive, or a write inside the workspace; an option that runs a program or keeps absolute names is asked |
+| `find . -exec grep -n x {} +`, `git ls-files \| xargs gofmt -l`       | silent    | the program that gets the files only reads |
+| `npm start & sleep 2; curl -s http://localhost:3000/health`           | silent    | a GET or HEAD of the server the line starts; on its own it is asked, because a command that was not approved has a loopback of its own; data, another method or host, `-L`, or a file to write is asked too |
+| `PYTHONPATH=src pytest`, `GOFLAGS=-mod=mod go test ./...`             | silent    | folders of the workspace, and options that name no program or file; any other value is asked |
+| `git reset HEAD f`, `git cherry-pick`, `git revert`, `git apply`      | silent    | the index and the working tree, as `git restore --staged` and `git rebase`; a reset to another commit is asked |
+| `npm start`, `pnpm build`, `yarn lint`, `go tool cover -func=c.out`   | silent    | the project's own scripts, as `npm run start`, and a report |
 | `sort -o out.txt in.txt`, `uniq in.txt out.txt`, `xxd in.bin out.hex` | **asked** | a reader whose second operand is an output file                                                                   |
 | `pip install x`, `git push`                                           | asked     | it reaches the network                                                                                            |
 | `htop`, an unknown binary                                             | asked     | nobody can classify it; with `strict` on, refused                                                                 |
@@ -2482,6 +2603,7 @@ make check           # gofmt + go vet + go test  (what CI runs)
 make cover           # coverage per package and aggregate
 make e2e-agent       # agent end to end in a real i386 container
 make e2e             # one-shot task end to end in a real i386 container
+make e2e-web         # the web UI in a browser, on a real gateway with a scripted model
 ./scripts/verify.sh  # everything above, in order, with a coverage gate
 ```
 
@@ -2575,6 +2697,10 @@ internal/semantic/      Conventional Commits check for commit subjects and pull 
 internal/webui/         the browser interface's built assets
 internal/logx/        JSON logging with rotation
 internal/readonly/    structural read-only guarantee (no shell + allowlist)
+internal/shellread/   the one reader of command lines: commands, words, heredocs, substitutions
+internal/policy/      what is silent, asked about and refused, for each command of a line
+internal/approvals/   what an "always allow" covers
+internal/protect/     the person's keys and what git runs: which files they are, and their guard
 tools/mockapi/        OpenAI-compatible API for end-to-end tests
 tools/mockllm/        simulated LLM for the agent's E2E
 configs/              example configuration + 4 use cases

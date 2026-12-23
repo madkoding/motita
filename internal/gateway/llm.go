@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/netip"
@@ -236,12 +237,21 @@ func effectiveOwnBase(configured config.LLM, id string) string {
 	return config.StoredBaseURL(id)
 }
 
+// ownKey is the key a provider has, wherever it is sent.
+func ownKey(configured config.LLM, id string) string {
+	if strings.EqualFold(configured.Provider, id) {
+		return configured.APIKey
+	}
+	return config.ProviderKeyFromEnv(id)
+}
+
 // effectiveKey is the key a provider runs with.
 func effectiveKey(configured config.LLM, id string) string {
-	if strings.EqualFold(configured.Provider, id) {
-		return config.KeyForEndpoint(id, configured.BaseURL, configured.APIKey)
+	base := configured.BaseURL
+	if !strings.EqualFold(configured.Provider, id) {
+		base = effectiveBase(configured, id)
 	}
-	return config.KeyForEndpoint(id, effectiveBase(configured, id), config.ProviderKeyFromEnv(id))
+	return config.KeyForEndpoint(id, base, ownKey(configured, id))
 }
 
 // canChangeBase says whether a provider's endpoint is the user's to choose.
@@ -459,21 +469,6 @@ func requestedBase(p onboard.Provider, raw string) (string, string) {
 	return checkBaseURL(raw)
 }
 
-// requestedKey is the key a save asks for, or false once it has written why it cannot be saved.
-func (s *Server) requestedKey(w http.ResponseWriter, cfg config.LLM, p onboard.Provider, raw string) (string, bool) {
-	key := strings.TrimSpace(raw)
-	if why := checkKey(p, key); why != "" {
-		writeError(w, http.StatusBadRequest, why)
-		return "", false
-	}
-	if config.KeySource(s.opts.ConfigPath, cfg, p.ID) == config.KeyEnv {
-		writeRefusal(w, http.StatusConflict, "env_key", "the key comes from an environment variable, which wins over "+
-			"one saved here: unset it on the gateway's machine to manage the key from the settings")
-		return "", false
-	}
-	return key, true
-}
-
 // handleLLMSave stores a provider's key and/or endpoint. A field left out is left as it is; an
 // empty base_url goes back to the provider's default.
 func (s *Server) handleLLMSave(w http.ResponseWriter, r *http.Request) {
@@ -488,38 +483,18 @@ func (s *Server) handleLLMSave(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.needFile(w) {
 		return
 	}
-	cfg := s.configuredLLM()
-	base := effectiveBase(cfg, p.ID)
-	newBase := ""
+	ch := providerChange{key: body.APIKey}
 	if body.BaseURL != nil {
-		var why string
-		if newBase, why = requestedBase(p, *body.BaseURL); why != "" {
+		base, why := requestedBase(p, *body.BaseURL)
+		if why != "" {
 			writeError(w, http.StatusBadRequest, why)
 			return
 		}
-		base = p.DefaultBaseURL
-		if newBase != "" {
-			base = newBase
-		}
+		ch.base = &base
 	}
-	key := ""
-	if body.APIKey != nil {
-		if key, ok = s.requestedKey(w, cfg, p, *body.APIKey); !ok {
-			return
-		}
+	if s.changeProvider(w, s.configuredLLM(), p, ch) {
+		writeJSON(w, http.StatusOK, s.providerView(s.configuredLLM(), p))
 	}
-	hasKey := key != "" || effectiveKey(cfg, p.ID) != ""
-	if hasKey && config.IsClearTextToRemote(base) {
-		writeRefusal(w, http.StatusBadRequest, "cleartext", "plain http to a host outside your network would send the "+
-			"key in the clear: use https")
-		return
-	}
-	if err := s.saveProvider(cfg, p, body.APIKey != nil, key, body.BaseURL != nil, newBase); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.refreshSessions(p.ID)
-	writeJSON(w, http.StatusOK, s.providerView(s.configuredLLM(), p))
 }
 
 // checkKey says why a key cannot be saved, or "" when it can.
@@ -537,30 +512,25 @@ func checkKey(p onboard.Provider, key string) string {
 }
 
 // saveProvider writes what changed: the key, the endpoint, and the configuration's own endpoint
-// when the provider is the default one.
-func (s *Server) saveProvider(
-	cfg config.LLM, p onboard.Provider, setKey bool, key string, setBase bool, base string,
-) error {
+// when the provider is the default one. It checks nothing: see changeProvider.
+func (s *Server) saveProvider(cfg config.LLM, p onboard.Provider, ch providerChange) error {
 	path := s.opts.ConfigPath
-	if setKey {
-		if err := setCredential(path, config.ProviderStoreVariable(p.ID), key); err != nil {
+	if ch.key != nil {
+		if err := setCredential(path, config.ProviderStoreVariable(p.ID), *ch.key); err != nil {
 			return err
 		}
 		if err := s.dropSharedKey(cfg, p.ID); err != nil {
 			return err
 		}
 	}
-	if !setBase {
+	if ch.base == nil {
 		return nil
 	}
-	if err := setCredential(path, config.ProviderBaseURLVariable(p.ID), base); err != nil {
+	if err := setCredential(path, config.ProviderBaseURLVariable(p.ID), *ch.base); err != nil {
 		return err
 	}
 	if strings.EqualFold(cfg.Provider, p.ID) {
-		if base == "" {
-			base = p.DefaultBaseURL
-		}
-		return setLLMDefault(path, cfg.Provider, cfg.Model, base)
+		return setLLMDefault(path, cfg.Provider, cfg.Model, cmp.Or(*ch.base, p.DefaultBaseURL))
 	}
 	return nil
 }
@@ -594,8 +564,15 @@ func (s *Server) handleLLMForget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.configuredLLM()
-	setKey := config.ProviderNeedsKey(p.ID)
-	err := s.saveProvider(cfg, p, setKey, "", canChangeBase(p), "")
+	setKey, nothing := config.ProviderNeedsKey(p.ID), ""
+	ch := providerChange{}
+	if setKey {
+		ch.key = &nothing
+	}
+	if canChangeBase(p) {
+		ch.base = &nothing
+	}
+	err := s.saveProvider(cfg, p, ch)
 	if err == nil && setKey {
 		err = s.forgetEverywhere(cfg, p)
 	}
@@ -678,8 +655,7 @@ func (s *Server) handleLLMTest(w http.ResponseWriter, r *http.Request) {
 		// A saved key goes only to the address it was saved for: a test of another address
 		// carries the key typed with it.
 		if base != strings.TrimRight(l.BaseURL, "/") && strings.TrimSpace(body.APIKey) == "" && l.APIKey != "" {
-			writeRefusal(w, http.StatusBadRequest, "key_for_new_address",
-				"type the key again to try it on a new address: the saved one is only sent where it was saved for")
+			errKeyForNewAddress.write(w)
 			return
 		}
 		l.BaseURL = base
@@ -688,8 +664,7 @@ func (s *Server) handleLLMTest(w http.ResponseWriter, r *http.Request) {
 		l.APIKey = k
 	}
 	if l.APIKey != "" && config.IsClearTextToRemote(l.BaseURL) {
-		writeRefusal(w, http.StatusBadRequest, "cleartext", "plain http to a host outside your network would send the "+
-			"key in the clear: use https")
+		errClearText.write(w)
 		return
 	}
 	l.Timeout, l.MaxAttempts = testTimeout, 1

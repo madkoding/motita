@@ -112,10 +112,10 @@ func TestABareNameIsNotAWorkspaceProgram(t *testing.T) {
 // so a program named that way is never mistaken for the project's own tooling.
 func TestTheWorkspaceItselfCannotBeReachedThroughATilde(t *testing.T) {
 	dir := t.TempDir()
-	if isInsideWorkspace("~/bin/script.sh", dir) {
+	if (Mode{}).isInsideWorkspace("~/bin/script.sh", dir) {
 		t.Error("a tilde path is never inside the workspace")
 	}
-	if isInsideWorkspace("./script.sh", "") {
+	if (Mode{}).isInsideWorkspace("./script.sh", "") {
 		t.Error("with no workspace there is nothing to be inside of")
 	}
 	if d := testMode().DecideLine("~/bin/mytool", dir); d.Verdict != Ask {
@@ -166,13 +166,13 @@ func TestAProjectProgramHandedAnOutsidePathIsAskedAbout(t *testing.T) {
 // the project's own tooling and the unclassified rule has to decide it.
 func TestAProgramOutsideTheWorkspaceIsNotProjectLocal(t *testing.T) {
 	dir := t.TempDir()
-	if _, hit := projectLocalDecision("/usr/local/bin/something", nil, dir); hit {
+	if _, hit := (Mode{}).projectLocalDecision("/usr/local/bin/something", nil, dir); hit {
 		t.Error("a program outside the workspace is not project-local")
 	}
-	if _, hit := projectLocalDecision("./x", nil, ""); hit {
+	if _, hit := (Mode{}).projectLocalDecision("./x", nil, ""); hit {
 		t.Error("with no workspace there is nothing to be inside of")
 	}
-	if _, hit := projectLocalDecision("./x /tmp/other", nil, dir); !hit {
+	if _, hit := (Mode{}).projectLocalDecision("./x /tmp/other", nil, dir); !hit {
 		t.Error("an outside argument must be caught even when the program itself is missing")
 	}
 }

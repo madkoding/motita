@@ -409,6 +409,10 @@ func TestMain(m *testing.M) {
 		runHelperServer()
 		return
 	}
+	if mode := os.Getenv("MCP_TEST_HOSTILE"); mode != "" {
+		runHostileServer(mode)
+		return
+	}
 	os.Exit(m.Run())
 }
 

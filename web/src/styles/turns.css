@@ -1,0 +1,168 @@
+/* ─── Turns, the pinned input and the checkpoint menu ─────────────────
+ * Each input is a group with its steps and its answer. The input is sticky INSIDE the group:
+ * it stays at the top while its own turn is on screen, and when the reader scrolls up past it
+ * the previous input takes its place - which is exactly a sticky element bounded by its parent. */
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.turn-head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  align-self: stretch;
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  padding-top: 11px;
+}
+/* The input that opened a turn is a card: a bar with who wrote it, the mode it ran in and its one
+   menu, then the text, which scrolls on its own so the menu is never clipped. */
+.turn-head .msg.user.turn-card {
+  /* Opaque enough to sit over the text that scrolls under it. */
+  background: rgb(var(--bg-rgb) / 0.94);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px 10px 12px;
+}
+.turn-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  /* Out of the flow, its pills centred on the card's top border. */
+  position: absolute;
+  top: 0;
+  left: 10px;
+  right: 8px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.turn-who {
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--color-accent);
+}
+.turn-bar .cp-wrap {
+  margin-left: auto;
+}
+.turn-text {
+  max-height: 26vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.cp-wrap {
+  position: relative;
+  flex: none;
+}
+.cp-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--t3);
+  cursor: pointer;
+  background: rgb(var(--bg-rgb) / 0.9);
+  border: 1px solid rgb(var(--accent-rgb) / 0.18);
+}
+.cp-btn:hover,
+.cp-btn[aria-expanded="true"] {
+  color: var(--k-d8f3ff, #d8f3ff);
+  border-color: rgb(var(--accent-rgb) / 0.5);
+}
+.cp-menu {
+  /* Placed by FloatingMenu (fixed, in <body>): the inline top/left decide, not right. */
+  right: auto;
+  z-index: 60;
+  /* A compact box under its button, not the width of its longest hint: the hints wrap. */
+  width: max-content;
+  min-width: 0;
+  max-width: min(260px, calc(100vw - 8px));
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--s1);
+  border: 1px solid rgb(var(--accent-rgb) / 0.3);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+}
+.cp-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  color: var(--t1);
+}
+.cp-menu button:hover:not(:disabled) {
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+.cp-menu button small {
+  white-space: normal;
+  font-size: 0.72rem;
+  color: var(--t3);
+}
+.cp-menu button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.cp-menu button.is-armed {
+  background: rgba(125, 63, 62, 0.34);
+  color: var(--k-ffb0aa, #ffb0aa);
+}
+.cp-menu button.is-danger {
+  color: var(--k-ffb0aa, #ffb0aa);
+}
+.cp-menu button.is-armed small {
+  color: var(--k-ff9a92, #ff9a92);
+}
+/* Commands of a turn are one line each: they are held to the width of the block instead of
+   running past it, and the output stays in the terminal drawer. */
+.turn .trail-step.term-cmd {
+  overflow: hidden;
+}
+
+/* Action counter: the steps of a turn collapse into one line; click to expand. */
+.action-trail {
+  align-self: flex-start;
+  /* Lined up with the text of the input above it, under its card's bar. */
+  margin-left: 15px;
+}
+.action-trail-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.72rem;
+  color: var(--t3);
+  background: rgb(var(--bg-rgb) / 0.6);
+  border: 1px solid rgb(var(--ov-rgb) / 0.08);
+}
+.action-trail-toggle:hover {
+  color: var(--k-c8c8d6, #c8c8d6);
+}
+
+/* Chat typography, one step smaller (the messages' and the steps' own sizes are on .msg and
+ * .trail-step). */
+.msg code,
+.msg pre {
+  font-size: 0.8em;
+}

@@ -3,6 +3,8 @@
 // push subscription handed to the gateway. cov-voice-sw.test.mjs runs these scenarios, and
 // cov-voice-sw-bare.test.mjs once more, with the worker built without a precache manifest.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { transformSync } from "esbuild";
 
 // The scenarios are collected here, not registered: each .test.mjs that runs them declares them
 // with its own test() calls, in a process of its own (where a flag it sets first picks the
@@ -70,7 +72,8 @@ if (!bare) {
 }
 globalThis.self = scope;
 
-// Cache Storage: named caches of url -> Response.
+// Cache Storage: named caches of url -> Response. full makes it refuse to store.
+let full = false;
 const store = new Map();
 function cacheNamed(name) {
   if (!store.has(name)) {
@@ -87,6 +90,9 @@ function cacheNamed(name) {
       entries.set(url, new Response("asset " + url));
     },
     async put(r, res) {
+      if (full) {
+        throw new Error("QuotaExceededError");
+      }
       entries.set(key(r), res);
     },
   };
@@ -134,6 +140,14 @@ function event(extra = {}) {
   };
   return e;
 }
+// get is a request of the page as the worker sees it.
+const get = (url, mode, over = {}) => ({
+  url,
+  mode,
+  method: "GET",
+  cache: "default",
+  ...over,
+});
 const settled = (e) => Promise.all(e.waits);
 
 test("install precaches the assets but never the document, and a missing one does not fail it", async () => {
@@ -180,7 +194,7 @@ test("activate retires every other shell cache, keeps the voices, and takes the 
 
 test("the API is left to the network, the document comes from it, and assets from the cache", async () => {
   const api = event({
-    request: { url: "https://h/v1/sessions", mode: "cors" },
+    request: get("https://h/v1/sessions", "cors"),
   });
   listeners.fetch(api);
   assert.equal(
@@ -191,7 +205,7 @@ test("the API is left to the network, the document comes from it, and assets fro
 
   network = async () => new Response("<html>new", { status: 200 });
   const nav = event({
-    request: { url: "https://h/?session=1", mode: "navigate" },
+    request: get("https://h/?session=1", "navigate"),
   });
   listeners.fetch(nav);
   assert.equal(await (await nav.response).text(), "<html>new");
@@ -203,7 +217,7 @@ test("the API is left to the network, the document comes from it, and assets fro
   );
 
   network = async () => new Response("oops", { status: 500 });
-  const bad = event({ request: { url: "https://h/", mode: "navigate" } });
+  const bad = event({ request: get("https://h/", "navigate") });
   listeners.fetch(bad);
   assert.equal((await bad.response).status, 500);
   assert.equal(
@@ -215,7 +229,7 @@ test("the API is left to the network, the document comes from it, and assets fro
   network = async () => {
     throw new TypeError("offline");
   };
-  const offline = event({ request: { url: "https://h/", mode: "navigate" } });
+  const offline = event({ request: get("https://h/", "navigate") });
   listeners.fetch(offline);
   assert.equal(
     await (await offline.response).text(),
@@ -225,7 +239,7 @@ test("the API is left to the network, the document comes from it, and assets fro
   for (const entries of store.values()) {
     entries.delete("/");
   }
-  const none = event({ request: { url: "https://h/", mode: "navigate" } });
+  const none = event({ request: get("https://h/", "navigate") });
   listeners.fetch(none);
   assert.equal(
     (await none.response).type,
@@ -235,7 +249,7 @@ test("the API is left to the network, the document comes from it, and assets fro
 
   network = async () => new Response("js", { status: 200 });
   const asset = event({
-    request: { url: "https://h/assets/a.js", mode: "no-cors" },
+    request: get("https://h/assets/a.js", "no-cors"),
   });
   listeners.fetch(asset);
   assert.equal(await (await asset.response).text(), "js");
@@ -243,7 +257,7 @@ test("the API is left to the network, the document comes from it, and assets fro
   fetched.length = 0;
   network = async () => new Response("gone", { status: 404 });
   const again = event({
-    request: { url: "https://h/assets/a.js", mode: "no-cors" },
+    request: get("https://h/assets/a.js", "no-cors"),
   });
   listeners.fetch(again);
   assert.equal(
@@ -253,7 +267,7 @@ test("the API is left to the network, the document comes from it, and assets fro
   );
   assert.deepEqual(fetched, []);
   const missing = event({
-    request: { url: "https://h/assets/b.js", mode: "no-cors" },
+    request: get("https://h/assets/b.js", "no-cors"),
   });
   listeners.fetch(missing);
   assert.equal((await missing.response).status, 404);
@@ -262,6 +276,68 @@ test("the API is left to the network, the document comes from it, and assets fro
     undefined,
     "a 404 is not kept",
   );
+});
+
+// Audit F185: every file but the document was answered from the cache for good, so an updated
+// theme-init.js never reached a browser that had the old one.
+test("a file whose name does not change is answered from the cache and fetched again behind it", async () => {
+  const ask = async (over) => {
+    const e = event({
+      request: get("https://h/theme-init.js", "no-cors", over),
+    });
+    listeners.fetch(e);
+    const body = e.response && (await (await e.response).text());
+    await settled(e);
+    return body;
+  };
+  const kept = async () => (await caches.match("/theme-init.js")).text();
+  network = async () => new Response("v1");
+  assert.equal(await ask(), "v1");
+  assert.equal(await kept(), "v1");
+  network = async () => new Response("v2");
+  assert.equal(await ask(), "v1", "the copy answers at once");
+  assert.equal(await kept(), "v2", "and the next visit gets the new one");
+  full = true;
+  network = async () => new Response("v3");
+  assert.equal(await ask(), "v2");
+  full = false;
+  assert.equal(await kept(), "v2", "no room for it: the answer is not lost");
+  network = async () => {
+    throw new TypeError("offline");
+  };
+  assert.equal(await ask(), "v2", "offline the copy stands in");
+
+  fetched.length = 0;
+  assert.equal(await ask({ cache: "no-store" }), undefined);
+  assert.equal(await ask({ method: "POST" }), undefined);
+  assert.deepEqual(fetched, [], "a request that wants the network gets it");
+});
+
+// The worker runs here from a string, as each build ships it: a second import of the module would
+// upset its coverage.
+test("each build has a cache of its own", async () => {
+  const source = await readFile(new URL("../sw.ts", import.meta.url), "utf8");
+  const worker = new Function(
+    "self",
+    transformSync(source, { loader: "ts" }).code,
+  );
+  const cacheOf = async (build) => {
+    const on = {};
+    store.clear();
+    worker({
+      __WB_MANIFEST: [{ url: `assets/index-${build}.js`, revision: null }],
+      addEventListener: (type, f) => (on[type] = f),
+      skipWaiting: () => {},
+    });
+    const e = event();
+    on.install(e);
+    await settled(e);
+    return [...store.keys()][0];
+  };
+  const one = await cacheOf("aaa");
+  assert.match(one, /^motita-shell-[0-9a-z]+$/);
+  assert.notEqual(await cacheOf("bbb"), one);
+  assert.equal(await cacheOf("aaa"), one);
 });
 
 test("a push shows its notification unless a window is in front; the test always shows", async () => {

@@ -38,7 +38,7 @@ printf '#!/bin/sh\necho motita android arm64\n' > "$WORK/rel/motita-android-arm6
 printf '{\n  "tag_name": "v9.9.9",\n  "name": "v9.9.9"\n}\n' > "$WORK/rel/latest.json"
 ln -s . "$WORK/rel/v9.9.9"
 ln -s . "$WORK/rel/latest"
-sums() { (cd "$WORK/rel" && sha256sum motita-* | sort -k2 > SHA256SUMS); }
+sums() { (cd "$WORK/rel" && { echo "# motita ${1:-v9.9.9}"; sha256sum motita-* | sort -k2; } > SHA256SUMS); }
 sums
 
 (cd "$WORK/rel" && exec python3 -m http.server "$PORT" --bind 127.0.0.1) \
@@ -157,7 +157,21 @@ if command -v openssl >/dev/null 2>&1 && openssl pkeyutl -help 2>&1 | grep -q --
 
   openssl pkeyutl -sign -inkey "$WORK/key.pem" -rawin -in "$WORK/rel/SHA256SUMS" -out "$WORK/rel/SHA256SUMS.sig"
   out="$(run)" || fail "the installer failed on a signed release: $out"
-  printf '%s\n' "$out" | grep -q 'signature: ok' || fail "no verified signature reported: $out"
+  printf '%s\n' "$out" | grep -q 'signature: ok (v9.9.9)' || fail "no verified signature reported: $out"
+
+  # A release signed long ago, served as another one, is refused with the override too; one that
+  # does not say which it is can only be installed with it.
+  sign() { openssl pkeyutl -sign -inkey "$WORK/key.pem" -rawin -in "$WORK/rel/SHA256SUMS" -out "$WORK/rel/SHA256SUMS.sig"; }
+  rm -rf "$WORK/dest"
+  sums v1.0.0 && sign
+  if out="$(MOTITA_INSECURE_SKIP_VERIFY=1 run)"; then fail "the installer SUCCEEDED on another release's files"; fi
+  printf '%s\n' "$out" | grep -q 'signed for v1.0.0, not for v9.9.9' || fail "failed, but not on the version: $out"
+  [ ! -e "$WORK/dest/motita" ] || fail "a refused install left a binary behind"
+  sed -i 1d "$WORK/rel/SHA256SUMS" && sign
+  if out="$(run)"; then fail "the installer SUCCEEDED on a signed file that names no release"; fi
+  printf '%s\n' "$out" | grep -q 'does not say which release' || fail "the refusal does not say why: $out"
+  sums && sign
+  echo "the installer refuses a signed release that is not the one asked for"
 
   rm -rf "$WORK/dest"
   openssl genpkey -algorithm ed25519 -out "$WORK/other.pem" 2>/dev/null

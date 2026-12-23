@@ -5,6 +5,9 @@ import { isImeKey } from "./a11y";
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
 
+// AUTOFOCUS is the element a dialog says it starts on.
+const AUTOFOCUS = "[data-autofocus],[autofocus]";
+
 // useDialog gives a modal its keyboard behaviour: focus moves inside when it opens (to the element
 // marked data-autofocus, else the first focusable one), Tab stays inside, Escape closes, and focus
 // returns to whatever had it before. The listener runs in the capture phase and stops the event, so
@@ -49,12 +52,15 @@ export function useDialog(
 ) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // Read while the dialog is drawn: by the time the effect runs, a field with autofocus may already
+  // have taken the focus from what opened it.
+  const opener = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
+    const prev = opener.current;
     const root = ref.current;
     if (root) {
       const first =
-        root.querySelector<HTMLElement>("[data-autofocus]") ||
+        root.querySelector<HTMLElement>(AUTOFOCUS) ||
         root.querySelector<HTMLElement>(FOCUSABLE);
       first?.focus();
     }

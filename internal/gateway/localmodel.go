@@ -82,7 +82,7 @@ func (s *Server) closeLocalModel() {
 func (s *Server) localReady(r localmodel.Ready) error {
 	p, _ := onboard.Lookup(config.ProviderLocal)
 	cfg := s.configuredLLM()
-	err := s.saveProvider(cfg, p, true, r.APIKey, true, r.BaseURL)
+	err := s.saveProvider(cfg, p, providerChange{key: &r.APIKey, base: &r.BaseURL})
 	if err == nil {
 		err = setCredential(s.opts.ConfigPath, config.LocalContextVariable, strconv.Itoa(r.Context))
 	}
@@ -157,7 +157,8 @@ func (s *Server) handleLocalDelete(w http.ResponseWriter, r *http.Request) {
 	if s.opts.ConfigPath != "" {
 		p, _ := onboard.Lookup(config.ProviderLocal)
 		cfg := s.configuredLLM()
-		err := s.saveProvider(cfg, p, true, "", true, "")
+		nothing := ""
+		err := s.saveProvider(cfg, p, providerChange{key: &nothing, base: &nothing})
 		if err == nil {
 			err = setCredential(s.opts.ConfigPath, config.LocalContextVariable, "")
 		}

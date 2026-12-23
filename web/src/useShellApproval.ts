@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from "preact/hooks";
 import { t } from "./i18n";
 import { choose } from "./choose";
+import { isWriting } from "./a11y";
 import { withSession, type SessionList } from "./useSessionList";
 import type { RunState } from "./useRunState";
 import type { Drawers } from "./useDrawers";
@@ -13,12 +14,14 @@ import {
   APPROVAL_ARM_MS,
   APPROVAL_NO,
   APPROVAL_OPTIONS,
+  HTTP_CONFLICT,
   JSON_HEADERS,
   NEEDS_APPROVAL,
   NOT_KEPT,
   NO_RESULT,
   SESSIONS_PATH,
   SHELL_LOG_MAX,
+  TASK_INPUT_ID,
 } from "./appConst";
 
 // The header a gateway answers an "always allow" with, whatever became of it. A gateway from before
@@ -50,6 +53,18 @@ function approvalMove(key: string): number | null {
   return null;
 }
 
+// startsTyping says a key pressed on the panel itself (not on one of its buttons, where Space is a
+// press) is the first letter of something being written.
+function startsTyping(e: KeyboardEvent): boolean {
+  return (
+    e.key.length === 1 &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    e.target === e.currentTarget
+  );
+}
+
 export function useShellApproval({
   api,
   rs,
@@ -60,6 +75,7 @@ export function useShellApproval({
 }: Deps) {
   const {
     sessionRef,
+    runningRef,
     nextId,
     setShellLog,
     setApproval,
@@ -104,7 +120,11 @@ export function useShellApproval({
             method: "POST",
             headers: JSON_HEADERS,
             body: JSON.stringify(
-              choose(always, { command, approved, scope: "project" }, { command, approved }),
+              choose(
+                always,
+                { command, approved, scope: "project" },
+                { command, approved },
+              ),
             ),
           },
         );
@@ -161,12 +181,26 @@ export function useShellApproval({
     void runShellLine(pending.command, true, always);
   };
 
+  const answerFailed = () => {
+    setState("could not answer the approval", true);
+    setToast({
+      message: t("The approval could not be answered"),
+      type: "error",
+    });
+  };
+
+  // askedRef is the question on screen, for answerApproval, which is made only once.
+  const askedRef = useRef(approval);
+  askedRef.current = approval;
+
   // answerApproval sends the approval response.
   //
   // `always` is "always allow this here": the gateway keeps the shape of the command (its
   // rule and program) allowed in the project, so later sessions are not asked about it either.
+  // An answer that did not reach the gateway leaves the question unanswered, so it comes back.
   const answerApproval = useCallback(
     async (id: string, approve: boolean, always = false) => {
+      const asked = askedRef.current;
       setApproval(null);
       if (id.startsWith("shell:")) {
         answerShell(approve, always);
@@ -182,8 +216,12 @@ export function useShellApproval({
             choose(always, { id, approve, scope: "project" }, { id, approve }),
           ),
         });
-        // A refusal (the question was already answered, or the run is gone) is a failure too:
-        // the panel is closed, so the user must hear that the answer did not land.
+        // Refused because that question is over (answered elsewhere, or its run is gone): the panel
+        // stays closed, and the user hears that this answer did not land.
+        if (res.status === HTTP_CONFLICT) {
+          answerFailed();
+          return;
+        }
         if (!res.ok) {
           throw new Error(String(res.status));
         }
@@ -191,11 +229,10 @@ export function useShellApproval({
           setToast({ message: t(NOT_KEPT), type: "warning" });
         }
       } catch {
-        setState("could not answer the approval", true);
-        setToast({
-          message: t("The approval could not be answered"),
-          type: "error",
-        });
+        answerFailed();
+        if (sessionRef.current === sid && runningRef.current) {
+          setApproval((now) => now ?? asked);
+        }
       }
     },
     [runShellLine],
@@ -209,11 +246,17 @@ export function useShellApproval({
       return;
     }
     shownAtRef.current = Date.now();
-    setApprovalSel(0);
-    approvalRef.current?.focus();
+    setApprovalSel(APPROVAL_NO);
+    // The panel takes the keyboard only from someone who is not using it: half a sentence typed in
+    // the composer would go on as keys of the panel, and its Enter would be an answer. The question
+    // is said aloud either way (role="alert"), and Shift+Tab from the composer reaches it.
+    if (!isWriting(document.activeElement)) {
+      approvalRef.current?.focus();
+    }
   }, [approvalId]);
 
-  // onApprovalKey: arrows move between the options, Enter takes the highlighted one.
+  // onApprovalKey: arrows move between the options, Enter takes the highlighted one, and a letter
+  // is the start of a message: it goes to the composer, which is where it was meant for.
   const onApprovalKey = (e: KeyboardEvent) => {
     if (!approval) {
       return;
@@ -233,6 +276,8 @@ export function useShellApproval({
         approvalSel !== APPROVAL_NO,
         approvalSel === APPROVAL_ALL,
       );
+    } else if (startsTyping(e)) {
+      document.getElementById(TASK_INPUT_ID)?.focus();
     } else {
       // Any other key is not the approval's: the browser handles it.
     }

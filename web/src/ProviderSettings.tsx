@@ -4,10 +4,9 @@ import { choose } from "./choose";
 import { errorMessage } from "./errors";
 import { InsecureWarning } from "./InsecureWarning";
 import { ProviderLogo } from "./ProviderPicker";
-import type {
-  LocalModelSettings,
-  LocalModelSettingsProps,
-} from "./LocalModelSettings";
+import { lazyPart } from "./lazyPart";
+import { PartFailed } from "./LoadNotice";
+import type { LocalModelSettingsProps } from "./LocalModelSettings";
 import {
   type Api,
   type LLMProvider,
@@ -63,6 +62,11 @@ export function failureText(e: unknown): string {
     if (e.code === "env_key") {
       return t(
         "The key comes from an environment variable on the gateway's machine, which wins over one saved here.",
+      );
+    }
+    if (e.code === "config_key") {
+      return t(
+        "The key is written in the configuration file (llm.api_key): remove it from there to manage keys and providers here.",
       );
     }
     if (e.code === "cleartext") {
@@ -216,17 +220,10 @@ const LOCAL_PROVIDER = "local";
 
 // LocalSection loads the local model's section on demand: few gateways have the GPU for it, and
 // every visitor would download it otherwise.
-function LocalSection(props: LocalModelSettingsProps) {
-  const [Section, setSection] = useState<typeof LocalModelSettings | null>(
-    null,
-  );
-  useEffect(() => {
-    import("./LocalModelSettings").then((m) =>
-      setSection(() => m.LocalModelSettings),
-    );
-  }, []);
-  return Section && <Section {...props} />;
-}
+const LocalSection = lazyPart(
+  () => import("./LocalModelSettings").then((m) => m.LocalModelSettings),
+  PartFailed,
+);
 
 // LocalIfOffered is the local model's section, when the gateway offers the model.
 function LocalIfOffered({

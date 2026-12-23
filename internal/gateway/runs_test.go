@@ -602,7 +602,7 @@ func TestAnAnswerNeverBlocksOnAQuestionNobodyIsWaitingFor(t *testing.T) {
 	conv := srv.sessions[DefaultSession]
 	p := &pendingApproval{id: "the-id", ch: make(chan bool, 1)}
 	conv.setPendingApproval(p)
-	defer conv.clearPendingApproval()
+	defer conv.clearPendingApproval(p)
 
 	done := make(chan int, 1)
 	go func() {
@@ -646,7 +646,7 @@ func TestAnAnswerWithTheWrongIDAgainstALiveQuestionIsRefused(t *testing.T) {
 	conv := srv.sessions[DefaultSession]
 	p := &pendingApproval{id: "the-real-id", ch: make(chan bool, 1)}
 	conv.setPendingApproval(p)
-	defer conv.clearPendingApproval()
+	defer conv.clearPendingApproval(p)
 
 	w := post(
 		t,
@@ -677,8 +677,9 @@ func TestAnAnswerIsDroppedRatherThanBlockingOnAFullChannel(t *testing.T) {
 	full := make(chan bool, 1)
 	full <- true // the buffer is taken, as it would be if the run already read one answer
 	conv := srv.sessions[DefaultSession]
-	conv.setPendingApproval(&pendingApproval{id: "the-id", ch: full})
-	defer conv.clearPendingApproval()
+	p := &pendingApproval{id: "the-id", ch: full}
+	conv.setPendingApproval(p)
+	defer conv.clearPendingApproval(p)
 
 	done := make(chan int, 1)
 	go func() {

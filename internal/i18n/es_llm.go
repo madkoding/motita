@@ -17,7 +17,12 @@ var esLLM = map[string]string{ // #nosec G101 -- translation text; "token" here 
 	"The provider returned an error.":                      "El proveedor devolvió un error.",
 	"Could not reach the provider: check your connection.": "No se pudo contactar al proveedor: revisa tu conexión.",
 	"The provider took too long to answer.":                "El proveedor tardó demasiado en responder.",
-	"Try again in a moment.":                               "Inténtalo de nuevo en un momento.",
+	"The model spent its whole output limit without answering.": "El modelo gastó todo su límite de salida " +
+		"sin responder.",
+	"The model refused the request.": "El modelo rechazó la solicitud.",
+	"The provider closed the connection before the reply was complete.": "El proveedor cerró la conexión antes " +
+		"de completar la respuesta.",
+	"Try again in a moment.": "Inténtalo de nuevo en un momento.",
 }
 
 func init() { Register(ES, esLLM) }

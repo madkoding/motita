@@ -28,6 +28,9 @@ func TestMCPServersLoadAndValidate(t *testing.T) {
 	if s[0].Env["TOKEN"] != "abc" || s[1].Dir != "/srv" {
 		t.Fatalf("servers = %+v", s)
 	}
+	if s[0].Dir != "" {
+		t.Fatalf("a server that says no directory is given one: %q", s[0].Dir)
+	}
 	if !s[0].Skills || s[1].Skills {
 		t.Fatalf("servers = %+v", s)
 	}

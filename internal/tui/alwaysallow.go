@@ -35,12 +35,15 @@ func (t *TUI) approvalStore() *approvals.Store {
 
 // approvalScope is what an "always allow" covers in the terminal: the folder the commands run in,
 // which is the same scope the gateway gives a session outside any project on that folder.
-func (t *TUI) approvalScope() string {
+func (t *TUI) approvalScope() string { return "workspace:" + t.approvalDir() }
+
+// approvalDir is the folder the commands run in.
+func (t *TUI) approvalDir() string {
 	dir := t.Runner.Config().Agent.WorkspaceDir
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	return "workspace:" + dir
+	return dir
 }
 
 // alwaysAllowed says whether the person already said "always" to this shape of command here.
@@ -49,7 +52,7 @@ func (t *TUI) alwaysAllowed(req agent.ApprovalRequest) bool {
 		return false
 	}
 	for _, it := range req.Items() {
-		keys, ok := approvals.KeysOf(it.Rule, it.Command)
+		keys, ok := approvals.KeysOf(it.Rule, it.Command, t.approvalDir())
 		if !ok || !t.approvalStore().AllowedAll(t.approvalScope(), keys) {
 			return false
 		}
@@ -66,7 +69,7 @@ func (t *TUI) rememberApproval(req agent.ApprovalRequest) bool {
 	}
 	kept := false
 	for _, it := range req.Items() {
-		if keys, ok := approvals.KeysOf(it.Rule, it.Command); ok {
+		if keys, ok := approvals.KeysOf(it.Rule, it.Command, t.approvalDir()); ok {
 			_ = t.approvalStore().RememberAll(t.approvalScope(), keys)
 			kept = true
 		}
@@ -105,8 +108,9 @@ func (t *TUI) linesApproved(req agent.ApprovalRequest) bool {
 }
 
 // notACommand says whether a question is not about running a command: spending another step
-// budget, or accepting a PASS from a gate the run rewrote. "Always" never covers these, as in the
-// gateway: a yes to one of them must not become a standing yes to every later one.
+// budget, accepting a PASS from a gate the run rewrote, or answering an MCP server. "Always" never
+// covers these, as in the gateway: a yes to one of them must not become a standing yes to every later
+// one.
 func notACommand(req agent.ApprovalRequest) bool {
-	return req.Rule == agent.BudgetRule || req.Rule == agent.GateRule
+	return req.Rule == agent.BudgetRule || req.Rule == agent.GateRule || req.Rule == agent.MCPElicitRule
 }

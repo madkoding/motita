@@ -150,7 +150,7 @@ const PROGRESS_PATTERNS: [RegExp, string][] = [
   [/^(planning|plan ready|subtask)/, "plan"],
   [/^(analysing|understood)/, "analysis"],
   [/^(deciding|starting with: |round \d+ done)/, "reasoning"],
-  [/^(task complete|synthesizing)/, "synthesis"],
+  [/^(task (complete|finished)|synthesizing)/, "synthesis"],
   [/^\[recalled \d+ passages from memory\]$/, "memory"],
 ];
 
@@ -295,6 +295,45 @@ export function oneLine(text: string, max = 160): string {
   return flat;
 }
 
+// PROGRESS_LINES are the rest of the agent's own lines, each written as its format alone: {x} is any
+// text and the other names are numbers.
+const PROGRESS_LINES = [
+  "working directly...",
+  "you: {x}",
+  "carrying out the approved plan",
+  "the reply broke off half way ({x}); asking again ({a}/{b})",
+  "the conversation was close to the model's limit: its older rounds were summarised",
+  "continuing with another {n} rounds...",
+  "the project's checks failed; handing them back ({a}/{b})",
+  "done claimed but nothing has been changed yet; asking the model to confirm",
+  "done claimed while a check is still failing; sending the run back to it ({a}/{b})",
+  "done claimed with {n} criteria not shown; sending the run back ({a}/{b})",
+  "done claimed while {n} background agent(s) are still running; asking the model first",
+  "cancelling {n} background agent(s): the run is finishing without them",
+  "checking the result against what was asked...",
+  "goal: checking every part of the request before finishing ({a}/{b})",
+  "goal: the subtasks ran; checking the whole goal and finishing what is left",
+  "no file changed, so the project's checks were not run: they judge a change, and there is none",
+  "attempt failed: {x}",
+  "the run was cancelled",
+  "approved earlier in this turn: {x}",
+  "declined with the rest of the round: {x}",
+  "asking you to approve {n} commands of this round together",
+  "task finished: {x}",
+];
+
+// formOf is what a line of one format looks like, and the names of its parts in order.
+function formOf(format: string): [RegExp, string, string[]] {
+  const names: string[] = [];
+  const pattern = format
+    .replace(/[.()?]/g, "\\$&")
+    .replace(/\{(\w)\}/g, (_, name) => {
+      names.push(name);
+      return choose(name === "x", "([\\s\\S]*)", "(\\d+)");
+    });
+  return [new RegExp(`^${pattern}$`), format, names];
+}
+
 // PROGRESS_FORMS are the agent's own phase lines (agent.report in Go), in English on the wire, and
 // the format each one is shown with. Anything that is not one of these - a command, the model's
 // reasoning, a gateway message - is shown exactly as it arrived.
@@ -369,6 +408,7 @@ const PROGRESS_FORMS: [RegExp, string, string[]][] = [
     "the reply could not be used, asking again: {x}",
     ["x"],
   ],
+  ...PROGRESS_LINES.map(formOf),
 ];
 
 // The prefix of the words an action is announced with.

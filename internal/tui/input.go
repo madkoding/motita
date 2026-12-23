@@ -328,13 +328,18 @@ func (t *TUI) readLineLive(ctx context.Context) (string, bool) {
 		t.draft = ""
 		t.drawFrame()
 	}()
-	// A draft held aside while the search had the input is given back.
+	// A draft held aside while the search or an approval had the input is given back.
 	t.restoreDraft()
 
 	for {
 		b, ok := t.readByteOrCancel(ctx)
 		if !ok {
 			return "", false
+		}
+
+		// A window that opened over a message being written lets the typing go on in it.
+		if t.typingOn(b) {
+			continue
 		}
 
 		// Each key is answered by its own function. The body of this loop used to be one

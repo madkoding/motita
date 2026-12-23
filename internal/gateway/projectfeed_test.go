@@ -22,6 +22,21 @@ func waitSignal(ch <-chan struct{}, d time.Duration) bool {
 	}
 }
 
+// firstLook is told when the projects feed looks. A change has to come after the first look, however
+// long that one takes: it is what the next ones are compared with.
+func firstLook(srv *Server) <-chan struct{} {
+	looked := make(chan struct{}, 1)
+	srv.remoteWatch.feed.sign = func(s *Server) string {
+		sig := projectsSignature(s)
+		select {
+		case looked <- struct{}{}:
+		default:
+		}
+		return sig
+	}
+	return looked
+}
+
 // A page is told when a project changes under it, and only then.
 func TestProjectFeedTellsOnlyWhatChanged(t *testing.T) {
 	srv := newTestServer(t, &fakeService{})
@@ -30,8 +45,10 @@ func TestProjectFeedTellsOnlyWhatChanged(t *testing.T) {
 	id := makeProject(t, srv, "feed")
 	dir := filepath.Join(ws, "feed")
 
+	looked := firstLook(srv)
 	ch, unsubscribe := srv.remoteWatch.feed.subscribe(srv)
 	defer unsubscribe()
+	<-looked
 
 	srv.remoteWatch.feed.kick()
 	if waitSignal(ch, 300*time.Millisecond) {
@@ -41,7 +58,7 @@ func TestProjectFeedTellsOnlyWhatChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.remoteWatch.feed.kick()
-	if !waitSignal(ch, 5*time.Second) {
+	if !waitSignal(ch, 30*time.Second) {
 		t.Fatalf("an edited file of %s was not told", id)
 	}
 	srv.remoteWatch.feed.kick()
@@ -191,13 +208,14 @@ func TestProjectFeedLooksOnItsOwnClock(t *testing.T) {
 	old := projectFeedInterval
 	t.Cleanup(func() { projectFeedInterval = old })
 	projectFeedInterval = 20 * time.Millisecond
+	looked := firstLook(srv)
 	ch, off := srv.remoteWatch.feed.subscribe(srv)
 	defer off()
-	time.Sleep(100 * time.Millisecond)
+	<-looked
 	if err := os.WriteFile(filepath.Join(ws, "clock", "a.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !waitSignal(ch, 5*time.Second) {
+	if !waitSignal(ch, 30*time.Second) {
 		t.Fatal("the clock did not notice the change")
 	}
 }

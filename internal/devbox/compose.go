@@ -215,11 +215,12 @@ func (m *Manager) composeOverride(services []string) string {
 	sort.Strings(services)
 	var sb strings.Builder
 	sb.WriteString("services:\n")
+	labels := fmt.Sprintf("    labels:\n      %s: \"1\"\n      %s: %q\n      %s: %q\n",
+		Label, OwnerLabel, m.owner, ProcessLabel, process)
 	for _, s := range services {
-		fmt.Fprintf(&sb, "  %s:\n    labels:\n      %s: \"1\"\n      %s: %q\n",
-			strconv.Quote(s), Label, OwnerLabel, m.owner)
+		sb.WriteString("  " + strconv.Quote(s) + ":\n" + labels)
 	}
-	fmt.Fprintf(&sb, "networks:\n  default:\n    internal: true\n    labels:\n      %s: \"1\"\n", Label)
+	sb.WriteString("networks:\n  default:\n    internal: true\n" + labels)
 	return sb.String()
 }
 

@@ -1,0 +1,1061 @@
+/* ─── Settings ───────────────────────────────────────────────────────
+ * Phone first: the dialog takes the whole visible screen (`--app-h`, padded by the safe area)
+ * and its sections are tabs across the top. From the md breakpoint it is a centred window with
+ * the sections listed down the left and the chosen one on the right. Sizes are set here and not
+ * with Tailwind size utilities, so compact density (which shrinks `--spacing`) cannot squeeze
+ * the window; compact only tightens the inside, below. */
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+}
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  height: var(--app-h, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  color: var(--t1);
+}
+.settings-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgb(var(--ov-rgb) / 0.08);
+}
+/* On a phone the tabs are one row that scrolls sideways: six of them do not fit its width. */
+.settings-nav {
+  flex: none;
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid rgb(var(--ov-rgb) / 0.08);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.settings-nav::-webkit-scrollbar {
+  display: none;
+}
+.settings-tab {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 36px;
+  padding: 0 0.75rem;
+  border-radius: 0.6rem;
+  font-size: 0.8125rem;
+  color: var(--t3);
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out);
+}
+/* On a phone the three tabs share the width, and "Conexiones de git" did not fit in its third:
+ * nowrap pushed it past the panel's edge. The icon goes above the label, which may wrap. */
+@media (max-width: 767px) {
+  .settings-tab {
+    flex-direction: column;
+    gap: 0.25rem;
+    /* Zero basis: every tab gets the same share. The floor keeps a long label from being squeezed,
+     * so when they do not all fit the row scrolls instead. */
+    flex: 1 0 6.5rem;
+    min-width: 6.5rem;
+    /* Icon pinned to the top, so one- and two-line labels start at the same height. */
+    justify-content: flex-start;
+    padding: 0.5rem 0.25rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
+  }
+  /* Compact: the same tabs, a tighter box. */
+  html[data-density="compact"] .settings-tab {
+    min-height: 0;
+    gap: 0.125rem;
+    padding: 0.25rem 0.25rem;
+  }
+  /* The row fades at the edge that has more tabs behind it. It follows the scroll, so nothing fades
+   * when they all fit or at the end that is already showing. Without scroll timelines: no fade. */
+  @supports (animation-timeline: scroll()) {
+    .settings-nav {
+      mask-image: linear-gradient(
+        to right,
+        transparent 0,
+        #000 var(--tabs-fade-l),
+        #000 calc(100% - var(--tabs-fade-r)),
+        transparent 100%
+      );
+      animation: tabs-fade linear both;
+      animation-timeline: scroll(self inline);
+    }
+  }
+}
+@property --tabs-fade-l {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tabs-fade-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes tabs-fade {
+  0% {
+    --tabs-fade-l: 0px;
+    --tabs-fade-r: 1.5rem;
+  }
+  5% {
+    --tabs-fade-l: 1.5rem;
+  }
+  95% {
+    --tabs-fade-r: 1.5rem;
+  }
+  100% {
+    --tabs-fade-l: 1.5rem;
+    --tabs-fade-r: 0px;
+  }
+}
+.settings-tab[aria-selected="true"] {
+  color: var(--t1);
+  background: rgba(38, 89, 118, 0.28);
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+.settings-tab:focus-visible,
+.settings-seg-opt:has(input:focus-visible),
+.settings-switch:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.settings-group + .settings-group {
+  margin-top: 1.5rem;
+}
+.settings-group-title {
+  margin-bottom: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--k-7a7a8c, #7a7a8c);
+}
+.settings-card {
+  border: 1px solid rgb(var(--ov-rgb) / 0.08);
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / calc(var(--well-k) * 0.22));
+}
+.settings-card + .settings-card {
+  margin-top: 0.5rem;
+}
+/* A setting: on a narrow phone its control goes under its name, full width; with room they
+ * share one line, the name on the left and the control on the right. */
+.settings-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  padding: 0.75rem 0.875rem;
+}
+.settings-row + .settings-row {
+  border-top: 1px solid rgb(var(--ov-rgb) / 0.06);
+}
+.settings-row-text {
+  min-width: 0;
+}
+.settings-row-control {
+  display: flex;
+  gap: 0.5rem;
+}
+/* A switch sits on the right even on a phone: it is too small to stretch. */
+.settings-row:has(.settings-switch-hit) {
+  flex-direction: row;
+  align-items: center;
+  gap: 1rem;
+}
+.settings-row:has(.settings-switch-hit) .settings-row-text {
+  flex: 1 1 auto;
+}
+@media (min-width: 480px) {
+  .settings-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .settings-row-text {
+    flex: 1 1 auto;
+  }
+  .settings-row-control {
+    flex: none;
+  }
+}
+/* A setting whose control is too wide to share its line (the network choices) keeps it under
+ * the name at every width. */
+.settings-row.settings-row-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+/* The confirmation a network change asks for, inside the card under the setting it changes. */
+.settings-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  border-top: 1px solid rgb(var(--ov-rgb) / 0.06);
+  background: rgb(var(--ov-rgb) / 0.03);
+}
+.settings-confirm + .settings-row {
+  border-top: 1px solid rgb(var(--ov-rgb) / 0.06);
+}
+.settings-confirm-lines {
+  margin: 0;
+  padding-left: 1.125rem;
+  list-style: disc;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--t2);
+}
+.settings-confirm-lines li + li {
+  margin-top: 0.25rem;
+}
+/* A line of text at the end of a card: an error, or what a service reported. */
+.settings-card-note {
+  margin: 0;
+  padding: 0.5rem 0.875rem 0.75rem;
+}
+.settings-seg:has(input:disabled) .settings-seg-opt {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+/* The steps that turn blocked notifications back on, under the setting they belong to. */
+.settings-steps {
+  margin: 0;
+  padding: 0 0.875rem 0.75rem 2.125rem;
+  list-style: decimal;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--t2);
+}
+.settings-steps li + li {
+  margin-top: 0.25rem;
+}
+/* An account keeps its buttons beside its name while they fit, and moves them under it, to the
+ * right, when they do not. */
+.settings-row.git-account {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.75rem;
+}
+.git-account .settings-row-text {
+  flex: 1 1 9rem;
+}
+.git-account-actions {
+  margin-left: auto;
+}
+/* The host's logo, on a tile the size of two text lines. */
+.git-account-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(var(--ov-rgb) / 0.08);
+  background: rgba(43, 43, 48, 0.3);
+  color: var(--t3);
+}
+.git-account-state::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: currentColor;
+}
+.settings-add {
+  padding: 0.75rem 0.875rem;
+}
+.settings-add-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+@media (min-width: 480px) {
+  .settings-add-fields {
+    flex-direction: row;
+  }
+}
+
+/* The providers tab. A provider's form opens under its row, the full width of the card. */
+.llm-icon {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--t2);
+}
+.llm-name {
+  overflow-wrap: anywhere;
+}
+.llm-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  border: 1px solid rgba(38, 89, 118, 0.6);
+  background: rgba(38, 89, 118, 0.28);
+  color: var(--k-9fd2ec, #9fd2ec);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+.llm-form {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed rgb(var(--ov-rgb) / 0.08);
+}
+.llm-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--t3);
+}
+.llm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+/* The quality check: the verdict on top, the tasks one per line. */
+.eval-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  border-top: 1px dashed rgb(var(--ov-rgb) / 0.08);
+}
+.eval-headline {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--t1);
+}
+.eval-better,
+.eval-pass {
+  color: var(--c-green);
+}
+.eval-worse {
+  color: var(--color-danger);
+}
+.eval-tasks,
+.eval-history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.eval-task {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+}
+.eval-history {
+  margin-top: 0.25rem;
+}
+/* Signing in with an account: the link and the device code the provider asks for. */
+.llm-login,
+.llm-login-step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.llm-login-code {
+  align-self: flex-start;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(var(--ov-rgb) / 0.12);
+  background: rgb(0 0 0 / calc(var(--well-k) * 0.35));
+  color: var(--t1);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+/* The default model's fields: full width on a phone, a fixed column with room. */
+@media (min-width: 480px) {
+  .llm-field {
+    flex: 0 1 18rem;
+  }
+}
+/* A kind of work's model: the provider, then the model under it. */
+.llm-task-field {
+  flex-direction: column;
+}
+/* Every kind's fields share one column width, whatever the length of its description. */
+@media (min-width: 480px) {
+  .llm-task-field {
+    flex: 0 0 18rem;
+  }
+}
+html[data-density="compact"] .llm-form {
+  gap: 0.25rem;
+  padding-top: 0.25rem;
+}
+
+/* A segmented control: one radio button per choice, the chosen one filled. Under a setting's
+ * name on a phone it fills the row. */
+.settings-seg {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 0.6rem;
+  border: 1px solid rgb(var(--ov-rgb) / 0.1);
+  background: rgb(0 0 0 / calc(var(--well-k) * 0.35));
+}
+.settings-seg-opt {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 0.75rem;
+  border-radius: 0.45rem;
+  font-size: 0.75rem;
+  color: var(--t3);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s, color 0.15s;
+}
+.settings-seg-opt:has(input:checked) {
+  background: var(--color-accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+/* An on/off switch, drawn on the checkbox itself so it keeps its role and keyboard. */
+.settings-switch-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.settings-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.5rem;
+  height: 1.5rem;
+  margin: 0;
+  border-radius: 999px;
+  background: rgb(var(--ov-rgb) / 0.16);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.settings-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--t1);
+  transition: transform 0.15s;
+}
+.settings-switch:checked {
+  background: var(--color-accent);
+}
+.settings-switch:checked::after {
+  transform: translateX(1rem);
+}
+
+@media (hover: hover) {
+  .settings-tab:not([aria-selected="true"]):hover,
+  .settings-seg-opt:not(:has(input:checked)):hover {
+    color: var(--t1);
+    background: rgba(51, 51, 55, 0.36);
+  }
+}
+/* A finger gets 44px targets, 36px in compact density (the same floors as every button). */
+@media (pointer: coarse) {
+  .settings-seg-opt,
+  .settings-switch-hit {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  html[data-density="compact"] :is(.settings-seg-opt, .settings-switch-hit) {
+    min-height: 36px;
+    min-width: 36px;
+  }
+}
+
+@media (min-width: 768px) {
+  .settings-backdrop {
+    padding: 1rem;
+  }
+  .settings-panel {
+    display: grid;
+    grid-template-columns: 12.5rem minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    width: min(48rem, 100%);
+    height: min(36rem, calc(100vh - 2rem));
+    padding: 0;
+    border: 1px solid rgb(var(--ov-rgb) / 0.1);
+    border-radius: 1rem;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
+    overflow: hidden;
+  }
+  .settings-head {
+    grid-column: 1 / -1;
+    padding: 0.875rem 1.25rem;
+  }
+  .settings-nav {
+    flex-direction: column;
+    padding: 0.75rem;
+    border-bottom: 0;
+    border-right: 1px solid rgb(var(--ov-rgb) / 0.08);
+  }
+  .settings-tab {
+    flex: none;
+    justify-content: flex-start;
+  }
+  .settings-tab[aria-selected="true"] {
+    box-shadow: inset 2px 0 0 var(--color-accent);
+  }
+  .settings-panel:not(:has(.settings-nav)) .settings-pane {
+    grid-column: 1 / -1;
+  }
+  .settings-pane {
+    padding: 1.25rem 1.5rem;
+  }
+}
+
+/* Compact density: the same window, a tighter inside. */
+html[data-density="compact"] .settings-pane {
+  padding: 0.5rem 0.75rem;
+}
+html[data-density="compact"] .settings-row {
+  padding: 0.375rem 0.625rem;
+}
+html[data-density="compact"] .settings-confirm {
+  padding: 0.375rem 0.625rem;
+}
+html[data-density="compact"] .settings-group + .settings-group {
+  margin-top: 0.75rem;
+}
+html[data-density="compact"] .settings-head {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+/* The pill a setting shows when the page was opened without a secure connection, so the browser
+ * hides the feature. Amber like .state-warning: nothing is broken, the address is. #edc06a on
+ * this ground is above 9:1, and the detail text keeps 7:1. */
+.settings-warn {
+  margin-top: 0.375rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid rgba(237, 181, 88, 0.35);
+  border-radius: 0.625rem;
+  background: rgba(101, 78, 44, 0.3);
+  color: var(--k-f3dcae, #f3dcae);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.settings-warn-title {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 600;
+  color: var(--c-amber);
+}
+.settings-warn-icon {
+  flex: none;
+}
+.settings-warn-text {
+  margin: 0.125rem 0 0;
+}
+.settings-warn-more summary {
+  width: fit-content;
+  margin-top: 0.125rem;
+  color: var(--c-amber);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.settings-warn-more p {
+  margin: 0.25rem 0 0;
+}
+.settings-warn-more a {
+  color: var(--c-amber);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+html[data-density="compact"] .settings-warn {
+  margin-top: 0.25rem;
+  padding: 0.25rem 0.5rem;
+}
+/* The voice settings wait for the browser to allow the microphone: greyed out until then. */
+.settings-voice-lock {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.settings-voice-lock:disabled {
+  opacity: 0.55;
+}
+.settings-voice-lock:disabled :is(input, select, button) {
+  cursor: not-allowed;
+}
+.settings-mic-permission + .settings-voice-lock > :first-child {
+  border-top: 1px solid rgb(var(--ov-rgb) / 0.06);
+}
+/* A list of models starts folded: its summary line opens it, with a chevron that turns. */
+.settings-collapse-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+  font-size: 0.75rem;
+  color: var(--k-a0a0b0, #a0a0b0);
+}
+.settings-collapse-summary::-webkit-details-marker {
+  display: none;
+}
+.settings-collapse-summary::before {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--motion-fast, 120ms) var(--ease-out, ease-out);
+}
+.settings-collapse[open] > .settings-collapse-summary::before {
+  transform: rotate(45deg);
+}
+.settings-collapse-summary:hover {
+  color: var(--t1);
+}
+/* How far a model to listen with is downloaded, or loaded into memory. */
+.settings-progress {
+  appearance: none;
+  width: 5rem;
+  height: 0.375rem;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgb(var(--ov-rgb) / 0.08);
+}
+.settings-progress::-webkit-progress-bar {
+  background: rgb(var(--ov-rgb) / 0.08);
+}
+.settings-progress::-webkit-progress-value {
+  background: var(--color-accent);
+  transition: width var(--motion-fast, 120ms) linear;
+}
+.settings-progress::-moz-progress-bar {
+  background: var(--color-accent);
+}
+
+/* What each provider consumed, in the sidebar's bottom menu: a thin bar per provider, or a ring. */
+.provider-usage-bar {
+  display: block;
+  height: 0.25rem;
+  margin-top: 0.25rem;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgb(var(--ov-rgb) / 0.08);
+}
+.provider-usage-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width var(--motion-fast, 120ms) linear;
+}
+
+.provider-usage-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--t4);
+}
+.provider-usage-toggle:hover {
+  color: var(--t1);
+}
+.provider-usage-fill.warn {
+  background: var(--color-warn, #d9a441);
+}
+.provider-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.provider-block-name {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--t1);
+}
+.provider-quotas {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+}
+.provider-quota-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.6875rem;
+}
+.provider-quota-label {
+  flex: none;
+  width: 3.25rem;
+  color: var(--t3);
+}
+.provider-quota-line .provider-usage-bar {
+  flex: 1;
+  margin-top: 0;
+}
+.provider-quota-pct {
+  flex: none;
+  min-width: 2.25rem;
+  text-align: right;
+  color: var(--t1);
+}
+.provider-quota-reset {
+  display: block;
+  padding-left: 3.75rem;
+  font-size: 0.625rem;
+  color: var(--t4);
+}
+.provider-quota-status {
+  flex: 1;
+  color: var(--c-green);
+}
+.provider-usage-pct.ok {
+  color: var(--c-green);
+}
+.provider-quota-status.warning,
+.provider-summary-value .warn,
+.provider-usage-pct.warning {
+  color: var(--color-warn, #d9a441);
+}
+.provider-quota-none {
+  margin-top: 0.125rem;
+  font-size: 0.625rem;
+  color: var(--t4);
+}
+.provider-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--t1);
+}
+.provider-summary-value {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  color: var(--t1);
+}
+.provider-summary-window {
+  font-size: 0.625rem;
+  color: var(--t4);
+}
+.provider-usage-arc.warn {
+  stroke: var(--color-warn, #d9a441);
+}
+.provider-usage-gauges {
+  margin-top: 0.25rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr));
+  gap: 0.5rem;
+}
+.provider-usage-gauge {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+.provider-usage-gauge svg {
+  transform: rotate(-90deg);
+}
+.provider-usage-ring,
+.provider-usage-arc {
+  fill: none;
+  stroke-width: 3.5;
+}
+.provider-usage-ring {
+  stroke: rgb(var(--ov-rgb) / 0.08);
+}
+.provider-usage-arc {
+  stroke: var(--color-accent);
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--motion-fast, 120ms) linear;
+}
+.provider-usage-pct {
+  position: absolute;
+  top: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 0.6875rem;
+  color: #e8e8ea;
+}
+.provider-usage-name {
+  max-width: 100%;
+  font-size: 0.625rem;
+  color: #9a9aaa;
+}
+
+/* The project's index: a full-width bar that turns amber when the index is out of date. */
+.settings-progress-wide {
+  flex: 1;
+  width: auto;
+}
+.settings-progress-wide[data-state="stale"]::-webkit-progress-value {
+  background: var(--color-warn, #d9a441);
+}
+.settings-progress-wide[data-state="stale"]::-moz-progress-bar {
+  background: var(--color-warn, #d9a441);
+}
+.project-index-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.project-index-stat {
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.75rem;
+  background: rgb(var(--ov-rgb) / 0.05);
+}
+.project-index-badge {
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  color: var(--color-accent);
+  background: rgb(var(--ov-rgb) / 0.08);
+}
+.project-index-badge[data-state="stale"] {
+  color: var(--color-warn, #d9a441);
+}
+
+/* The input's ⋮ and the actions counter are quiet controls: no box and no cut corners, so they
+ * read as part of the card and the line under it rather than as two more buttons. On a touch
+ * screen they keep a finger-sized target but give the room back with negative margins, so the
+ * card's bar and the counter's line stay as short as on a desktop. */
+.turn-bar button.cp-btn,
+:is(.action-trail, .turn-bar) button.action-trail-toggle {
+  clip-path: none;
+}
+.turn-bar .cp-btn::before,
+.turn-bar .cp-btn::after {
+  display: none;
+}
+.turn-bar .cp-btn {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 8px;
+}
+.turn-bar .cp-btn[aria-expanded="true"] {
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+@media (hover: hover) {
+  .turn-bar .cp-btn:hover {
+    background: rgb(var(--accent-rgb) / 0.12);
+  }
+}
+:is(.action-trail, .turn-bar) button.action-trail-toggle {
+  padding: 1px 8px 1px 6px;
+  /* Opaque, so it reads over the bright parts of the background image. */
+  background: var(--s2);
+  border: 0;
+  border-radius: 999px;
+}
+@media (hover: hover) {
+  :is(.action-trail, .turn-bar) button.action-trail-toggle:hover {
+    background: var(--s3);
+  }
+}
+@media (pointer: coarse) {
+  /* 36px, the compact floor, so it fits inside the card's bar instead of spilling over its edge. */
+  .turn-bar button.cp-btn.cp-btn {
+    min-width: 36px;
+    min-height: 36px;
+    margin: -4px -4px -4px 0;
+  }
+  /* The pill stays slim; an invisible ring around it takes the finger. */
+  :is(.action-trail, .turn-bar) button.action-trail-toggle {
+    min-height: 0;
+    clip-path: none;
+    overflow: visible;
+  }
+  :is(.action-trail, .turn-bar) button.action-trail-toggle::after {
+    content: "";
+    position: absolute;
+    inset: -10px -6px;
+  }
+}
+@media (max-width: 640px) {
+  /* The card's text starts 11px in on a phone (3px bar + 8px padding): the counter lines up. */
+  .action-trail {
+    margin-left: 5px;
+  }
+}
+
+/* In the card's bar the counter is one more tag after the mode, on the card's own dark. The steps
+ * it opens hang under the card, lined up with its text. */
+.turn-bar button.action-trail-toggle {
+  font-size: 0.72em;
+  background: var(--s2);
+}
+.turn-steps {
+  margin-left: 15px;
+}
+@media (max-width: 640px) {
+  .turn-steps {
+    margin-left: 11px;
+  }
+  /* A phone has no free corner for the toast: under the header it sat over the input that opened
+   * the turn. It goes over the header instead, which only names the session, for its few seconds. */
+  .toast-layer.toast-layer {
+    top: calc(env(safe-area-inset-top) + 6px);
+  }
+  /* And it is held to about the header's height: tighter padding and text, and its link keeps a
+   * finger-sized target in an invisible ring rather than a 44px row of its own. */
+  .toast-layer .toast-card {
+    padding: 8px 10px 8px 12px;
+    gap: 8px;
+  }
+  .toast-layer .toast-card p {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  .toast-layer .toast-card button.text-accent {
+    min-height: 0;
+    margin-top: 4px;
+    clip-path: none;
+  }
+  .toast-layer .toast-card button.text-accent::after {
+    content: "";
+    position: absolute;
+    inset: -10px -8px;
+  }
+}
+
+/* The model picker: a select drawn by hand so each option can carry its chips. */
+.llm-listbox {
+  position: relative;
+}
+.llm-listbox-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+}
+.llm-listbox-caret {
+  flex: none;
+  opacity: 0.6;
+}
+.llm-listbox-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.llm-listbox-trigger .llm-chips {
+  margin-left: auto;
+}
+.llm-listbox-list {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  margin-top: 0.25rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: 0.25rem;
+  list-style: none;
+  border-radius: 0.625rem;
+  border: 1px solid rgb(var(--ov-rgb) / 0.14);
+  background: var(--color-surface-opaque);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+.llm-listbox-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.llm-listbox-list li.active,
+.llm-listbox-list li:hover {
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+.llm-listbox-list li[aria-selected="true"] .llm-listbox-name {
+  font-weight: 600;
+}
+.llm-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+/* A chip is tinted by its level: capability in the accent, cost from green (cheap) to red. */
+.llm-chip {
+  --chip: var(--color-accent);
+  padding: 0 0.4rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  line-height: 1.1rem;
+  white-space: nowrap;
+  color: var(--chip);
+  background: color-mix(in srgb, var(--chip) 16%, transparent);
+}
+.llm-chip-cost[data-level="0"],
+.llm-chip-cost[data-level="1"] {
+  --chip: #46c28a;
+}
+.llm-chip-cost[data-level="2"] {
+  --chip: var(--color-warning);
+}
+.llm-chip-cost[data-level="3"] {
+  --chip: var(--color-danger);
+}

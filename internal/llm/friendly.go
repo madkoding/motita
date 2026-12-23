@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 
 	"github.com/madkoding/motita/internal/i18n"
@@ -29,12 +30,16 @@ const (
 	msgUnreachable  = "Could not reach the provider: check your connection."
 	msgTimeout      = "The provider took too long to answer."
 	msgTemporaryTip = "Try again in a moment."
+	msgNoRoom       = "The model spent its whole output limit without answering."
+	msgRefused      = "The model refused the request."
+	msgCut          = "The provider closed the connection before the reply was complete."
 )
 
 // friendlyMessages lists every sentence above, for Localize.
 var friendlyMessages = []string{
 	msgBadKey, msgNoAccess, msgQuota, msgRateLimit, msgNoModel, msgOverloaded, msgServer,
 	msgTooLong, msgBadRequest, msgUnknown, msgUnreachable, msgTimeout, msgTemporaryTip,
+	msgNoRoom, msgRefused, msgCut,
 }
 
 // providerError is the part of a provider's error body that says what went wrong. Each provider
@@ -106,13 +111,25 @@ func (p providerError) has(subs ...string) bool {
 	return false
 }
 
+// tooLong reports whether the failure is a request longer than the model's context window.
+func (p providerError) tooLong() bool {
+	return p.has("context_length_exceeded", "prompt is too long", "maximum context length",
+		"exceeds the context window", "request_too_large", "input token count")
+}
+
+// TooLong reports whether err is the provider refusing a conversation longer than its model reads. The
+// same one can never be accepted, a shorter one can.
+func TooLong(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && parseProviderError(he.Body).tooLong()
+}
+
 // Friendly is the short sentence that says what an HTTP failure means, chosen from the status
 // code and the error fields the provider sends, with a readable fallback for anything unknown.
 func Friendly(code int, body string) string {
 	p := parseProviderError(body)
 	switch {
-	case p.has("context_length_exceeded", "prompt is too long", "maximum context length",
-		"exceeds the context window", "request_too_large", "input token count"):
+	case p.tooLong():
 		return msgTooLong
 	case p.has("insufficient_quota", "billing", "credit balance", "exceeded your current quota",
 		"payment_required"):
@@ -153,6 +170,29 @@ func Friendly(code int, body string) string {
 	default:
 		return msgUnknown
 	}
+}
+
+// errorTypes is the status Anthropic answers each of its error types with, for the ones it sends inside
+// a stream, by their name alone.
+var errorTypes = map[string]int{
+	"invalid_request_error": 400, "authentication_error": 401, "billing_error": 402, "permission_error": 403,
+	"not_found_error": 404, "request_too_large": 413, "rate_limit_error": 429, "api_error": 500,
+	"timeout_error": 504, "overloaded_error": 529,
+}
+
+// streamedError is a failure a provider sent as a line of a stream that had already begun. It carries
+// no status of its own unless its code is one; without one it is the provider's fault.
+func streamedError(raw json.RawMessage) error {
+	body := `{"error":` + string(raw) + `}`
+	said := parseProviderError(body)
+	code, err := strconv.Atoi(said.Code)
+	if err != nil {
+		code = errorTypes[said.Type]
+	}
+	if code < 400 || code > 599 {
+		code = 500
+	}
+	return &HTTPError{Code: code, Body: body}
 }
 
 // oneLine is s on a single line, cut to max runes.

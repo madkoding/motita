@@ -530,6 +530,49 @@ func TestSaveSkillBumpsPatchUsageWhenLedgerIsSet(t *testing.T) {
 	})
 }
 
+// F189: the consolidation runs with nobody watching, and its prompt was all that kept it off a
+// document the person pinned, turned off or wrote. The save itself refuses now.
+func TestTheConsolidationCannotSaveOverAPersonsDocument(t *testing.T) {
+	const old = "# Old\n\nthe person's steps\n"
+	docs := map[string]string{"pinned": old, "off": old, "written": old, "agents": old}
+	l, err := usage.Open(filepath.Join(t.TempDir(), "usage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"pinned", "off", "agents"} {
+		l.BumpPatch(name, usage.ByAgent)
+	}
+	l.SetPinned("pinned", true)
+	l.SetDisabled("off", true)
+	fork := (&Planner{IsReviewFork: true}).WithLibrary(libOf(t, docs)).WithUsage(l)
+	save := func(p *Planner, name string) string {
+		return p.toolSaveSkill(raw(`{"name":"` + name + `","body":"# New\n\nmerged\n"}`))
+	}
+	for name, why := range map[string]string{
+		"Pinned": "pinned it", "off": "turned it off", "written": "not written by a background pass",
+	} {
+		if got := save(fork, name); !strings.Contains(got, why) {
+			t.Errorf("%s: %q, want a refusal that says %q", name, got, why)
+		}
+		if s, err := fork.library.Get(name); err != nil || !strings.Contains(s.Body, "the person's steps") {
+			t.Errorf("%s was changed: %q, %v", name, s.Body, err)
+		}
+	}
+	for _, name := range []string{"agents", "a-new-umbrella"} {
+		if got := save(fork, name); !strings.HasPrefix(got, "Saved") {
+			t.Errorf("%s: %q, want it saved", name, got)
+		}
+	}
+	// The person's own turn, and the review fork's proposals (no ledger), are not held to it.
+	mine := (&Planner{}).WithLibrary(fork.library).WithUsage(l)
+	proposals := (&Planner{IsReviewFork: true}).WithLibrary(fork.library)
+	for _, p := range []*Planner{mine, proposals} {
+		if got := save(p, "pinned"); !strings.HasPrefix(got, "Saved") {
+			t.Errorf("%q, want it saved", got)
+		}
+	}
+}
+
 // checkSaveSkillUsage saves a skill through a planner with a usage ledger (a review fork or
 // not) and checks the ledger counted the patch and who made it.
 func checkSaveSkillUsage(t *testing.T, reviewFork bool, name, args string, want usage.CreatedBy) {

@@ -157,7 +157,9 @@ assets.
 
 | Job                                | What it does                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| **web**                            | Builds the web UI once, web tests with the 100% per-file coverage gate, type check               |
+| **web**                            | Builds the web UI once, for every job that embeds it                                             |
+| **web-test**                       | Web tests with the 100% per-file coverage gate, type check                                       |
+| **web-e2e**                        | A browser on a real gateway with a scripted model (`make e2e-web` runs it here)                  |
 | **hygiene**                        | `gofmt`, no `unsafe`, Go floor check, POSIX and Windows installers end to end (no build needed)  |
 | **vet**                            | `go vet` and a cross-platform `go build` (windows, darwin, android)                              |
 | **staticcheck** / **govulncheck**  | One job each                                                                                     |
@@ -166,7 +168,7 @@ assets.
 | **windows**                        | PowerShell, policy and procedures on a Windows runner                                            |
 | **gateway**                        | HTTP E2E test of the gateway + binary size ceiling                                               |
 | **verify** (`fmt · vet · test`)    | The required check: green only when every quality job above is green                             |
-| **sast**                           | Semgrep and CodeQL (`sast.yml`); on a PR only new findings count                                 |
+| **sast**                           | Semgrep and CodeQL (`sast.yml`); on a PR only findings on the lines it changes count             |
 | **build** (10 platforms)           | Only on tags (`v*`) or by hand: cross-compiles, checks the binary format, smoke and E2E tests    |
 | **release**                        | Only on tags (`v*`): publishes binaries + SHA256SUMS to GitHub Releases                          |
 

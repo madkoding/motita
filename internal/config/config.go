@@ -903,6 +903,7 @@ func load(path string, requireKey bool) (Config, error) {
 	if err := cfg.validate(requireKey); err != nil {
 		return cfg, err
 	}
+	cfg.warnIgnored()
 	return cfg, nil
 }
 

@@ -396,93 +396,17 @@ func TestDecideLineKeepsTheDecidingRule(t *testing.T) {
 	}
 }
 
-// TestSegmentationOfQuotesAndEscapes reaches the scanner's own branches: an escape, a quote
-// that ends, and a quote that never ends.
-func TestSegmentationOfQuotesAndEscapes(t *testing.T) {
-	cases := []struct {
-		line     string
-		commands int
-		redirect int
-	}{
-		{`echo "a \" inside"`, 1, 0},
-		{`echo 'a b'`, 1, 0},
-		{`echo "unclosed`, 1, 0},
-		{`echo a\ b`, 1, 0},
-		{"echo 'a\"b'", 1, 0},
-		{"> f", 0, 1},
-		{"a >", 1, 1},
-		{"1> f", 0, 1}, // a descriptor with no command before it is only a redirection
-		{"2>> f", 0, 1},
-		{"a >&2", 1, 1},
-	}
-	for _, tc := range cases {
-		segs := lineSegments(tc.line)
-		commands, redirects := 0, 0
-		for _, s := range segs {
-			if s.redirect {
-				redirects++
-			} else {
-				commands++
-			}
-		}
-		if commands != tc.commands || redirects != tc.redirect {
-			t.Errorf("lineSegments(%q) = %d commands, %d redirects, want %d and %d (%#v)",
-				tc.line, commands, redirects, tc.commands, tc.redirect, segs)
-		}
-	}
-}
-
-// TestARedirectWithNoTarget: `a >` alone has an operator and no destination. The segment
-// exists so that the line is not read as a command with a stray argument, and the redirect
-// rule answers it without a file to judge.
-func TestARedirectWithNoTarget(t *testing.T) {
-	segs := lineSegments("a >")
-	if _, redirects := countEmptyRedirects(t, segs); redirects != 1 {
-		t.Fatalf("one redirect expected, got %#v", segs)
-	}
-
-	dir := t.TempDir()
-	if d := testMode().DecideLine("ls >", dir); d.Verdict == Deny && d.Mandatory {
-		t.Errorf("a redirect with no destination must not be a floor refusal: %s", d.Reason)
-	}
-
-	// The same operator immediately followed by the next command (`>;`), with no space to
-	// close it. The redirection is still closed with an empty target, and the command after
-	// the separator is still read as a command.
-	segs = lineSegments("echo x >; ls")
-	if commands, empties := countEmptyRedirects(t, segs); commands != 2 || empties != 1 {
-		t.Errorf("lineSegments(\"echo x >; ls\") = %d commands, %d redirects, want 2 and 1 (%#v)",
-			commands, empties, segs)
-	}
-}
-
-// countEmptyRedirects counts the commands and the redirects of a split line, each redirect
-// being checked to have an empty target.
-func countEmptyRedirects(t *testing.T, segs []lineSegment) (commands, redirects int) {
-	for _, s := range segs {
-		if s.redirect {
-			redirects++
-			if len(s.words) != 1 || s.words[0] != "" {
-				t.Errorf("the target is empty, got %#v", s.words)
-			}
-			continue
-		}
-		commands++
-	}
-	return commands, redirects
-}
-
 // TestWritingFormWithNoTargetsIsUnclassified: the branch where the arguments do not locate
 // the change at all. It must not be allowed by default, and it must not be refused either —
 // it is exactly what the unclassified verdict is for.
 func TestWritingFormWithNoTargetsIsUnclassified(t *testing.T) {
-	if _, hit := writingForm("chmod", []string{"644"}, t.TempDir()); hit {
+	if _, hit := (Mode{}).writingForm("chmod", []string{"644"}, t.TempDir()); hit {
 		t.Error("a target-less writer must fall through to the unclassified rule")
 	}
-	if _, hit := writingForm("totalmente-otro", nil, t.TempDir()); hit {
+	if _, hit := (Mode{}).writingForm("totalmente-otro", nil, t.TempDir()); hit {
 		t.Error("only the listed writers have their targets extracted")
 	}
-	if _, hit := writingForm("mv", nil, t.TempDir()); hit {
+	if _, hit := (Mode{}).writingForm("mv", nil, t.TempDir()); hit {
 		t.Error("mv with no operands has no destination to judge")
 	}
 }
@@ -564,7 +488,8 @@ func TestGitLocalVerbs(t *testing.T) {
 		"rev-parse", "blame", "shortlog", "ls-files", "cat-file", "config", "grep",
 		"whatchanged", "reflog", "show-ref", "for-each-ref", "count-objects",
 		"add", "commit", "checkout", "switch", "restore", "stash", "merge", "rebase",
-		"clone", "worktree", "rm", "mv", "ls-tree", "merge-base", "rev-list", "name-rev", "diff-tree",
+		"clone", "worktree", "rm", "mv", "reset", "cherry-pick", "revert", "apply", "ls-tree", "merge-base", "rev-list",
+		"name-rev", "diff-tree",
 		"diff-index", "diff-files", "show-branch", "cherry", "range-diff", "check-ignore", "check-attr",
 		"var", "verify-commit", "verify-tag",
 	}
@@ -574,7 +499,7 @@ func TestGitLocalVerbs(t *testing.T) {
 		}
 	}
 	// init creates a repository whose config an agent then controls, so it is asked about.
-	for _, sub := range []string{"push", "reset", "clean", "filter-branch", "gc", "submodule", "init"} {
+	for _, sub := range []string{"push", "clean", "filter-branch", "gc", "submodule", "init"} {
 		if !reachesOutside("git", []string{sub}) {
 			t.Errorf("git %s reaches outside what the user can see from here", sub)
 		}

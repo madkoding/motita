@@ -167,7 +167,8 @@ func SecretFiles(loaded string) []string {
 		files = append(files,
 			filepath.Join(dir, "gateway.token"),
 			filepath.Join(dir, "push"),
-			filepath.Join(dir, "sessions"))
+			filepath.Join(dir, "sessions"),
+			filepath.Join(dir, "approvals.json"))
 	}
 	return files
 }

@@ -136,14 +136,14 @@ func TestEvidenceStaysBounded(t *testing.T) {
 }
 
 func TestTheRunEvidenceReadsTheDiffFromTheBaseline(t *testing.T) {
-	r := &taskRun{ctx: context.Background(), mem: &workMemory{}}
+	r := &taskRun{ctx: context.Background(), mem: &workMemory{}, from: &startPoint{}}
 	r.workLog.writes = []string{"w"}
 	defer func(f func(context.Context, string, string) (string, error)) { gitDiffStat = f }(gitDiffStat)
 	gitDiffStat = func(_ context.Context, dir, commit string) (string, error) { return dir + "@" + commit, nil }
 	if got := r.evidence(""); strings.Contains(got, "git diff") {
 		t.Errorf("no baseline, no diff:\n%s", got)
 	}
-	r.before = &runBaseline{dir: "/w", snap: "abc"}
+	r.from.before = &runBaseline{dir: "/w", snap: "abc"}
 	if got := r.evidence(""); !strings.Contains(got, "/w@abc") {
 		t.Errorf("the diff must come from the baseline:\n%s", got)
 	}

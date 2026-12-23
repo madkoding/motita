@@ -46,7 +46,8 @@ func Classify(command string, args []string) (Kind, string) {
 		return KindUnknown, why
 	}
 	trimmed := strings.TrimSpace(command)
-	if trimmed == "" || trimmed == "." || trimmed == "/" {
+	// `. file` is `source file`; a `.` with nothing after it runs nothing.
+	if trimmed == "" || trimmed == "." && len(args) == 0 || trimmed == "/" {
 		return KindMissing, "there is no command to run"
 	}
 	name := strings.ToLower(filepath.Base(trimmed))

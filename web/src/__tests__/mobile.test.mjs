@@ -8,10 +8,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { JSDOM } from "jsdom";
+import { indexCss } from "./styles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (f) => readFileSync(join(here, "..", f), "utf8");
-const css = src("index.css");
+const css = indexCss;
 
 const SIDEBAR = "Sidebar.tsx";
 const HOVER = "(hover: hover)";
@@ -301,10 +302,8 @@ test("an open dialog moves the toast off its title", () => {
     /body:has\(\[data-modal\]\) \.toast-layer\s*\{[^}]*bottom:/,
   );
   assert.match(src("ToastCard.tsx"), /class="toast-layer /);
-  assert.match(src("ModalBackdrop.tsx"), /data-modal=/);
-  for (const f of ["AuthModal.tsx", "GitConnect.tsx"]) {
-    assert.match(src(f), /\bdata-modal\b/, f);
-  }
+  assert.match(src("ModalBackdrop.tsx"), /"data-modal": true/);
+  assert.match(src("AuthModal.tsx"), /\bdata-modal\b/);
 });
 
 test("the sidebar's row menus are drawn in a portal, out of the sidebar's backdrop-filter", () => {

@@ -82,12 +82,12 @@ func eventsUntilApproval(t *testing.T, br *bufio.Reader) ([]event, approvalEvent
 func TestAlwaysAllowingAShapeAnswersItInLaterRuns(t *testing.T) {
 	dir := t.TempDir()
 	var answers []bool
-	svc := approvalAskingService([]string{"npm install", "npm install --save x", "npm test"}, &answers)
+	svc := approvalAskingService([]string{"npm install left-pad", "npm install --save x", "npm test"}, &answers)
 	srv := newTestServer(t, svc, func(o *Options) { o.SessionDir = dir })
 
 	br := startTask(t, srv)
 	ask := waitForApproval(t, br)
-	if ask.Command != "npm install" {
+	if ask.Command != "npm install left-pad" {
 		t.Fatalf("asked about %q first", ask.Command)
 	}
 	w := post(t, srv, sessionPath(srv, DefaultSession, "/runs/approval"),
@@ -144,7 +144,7 @@ func TestAlwaysAllowCoversChainedLinesThatShareTheirPrograms(t *testing.T) {
 	svc := approvalAskingService([]string{
 		`git add -A && git commit -m "feat: x" && git push origin main`,
 		"git commit --amend --no-edit && git push --force-with-lease origin main",
-		"cd /work/tree && git push origin HEAD",
+		"cd . && git push origin HEAD",
 		"git push origin main && ssh host ls",
 	}, &answers)
 	srv := newTestServer(t, svc, func(o *Options) { o.SessionDir = t.TempDir() })
@@ -248,8 +248,11 @@ func TestABadApprovalFileStartsEmpty(t *testing.T) {
 	if got := srv.rememberApproval(c, "shell", "git push"); got != "kept" {
 		t.Errorf("always allow on a store that cannot write = %q, want kept", got)
 	}
-	if !srv.alwaysAllowed(c, "shell", "git push --force") {
+	if !srv.alwaysAllowed(c, "shell", "git push --tags") {
 		t.Fatal("remembered in memory even when the file could not be written")
+	}
+	if srv.alwaysAllowed(c, "shell", "git push --force") || srv.alwaysAllowed(c, "shell", "git push && ./x.sh") {
+		t.Error("an always for a push covers neither a forced one nor what stands beside it")
 	}
 }
 

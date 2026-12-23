@@ -4,13 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { t } from "./i18n";
 import { choose } from "./choose";
 import { errorMessage } from "./errors";
-import { useDialog } from "./useDialog";
-import { useBackdropClose } from "./useBackdropClose";
-import { useLeave } from "./motion";
+import { ModalBackdrop } from "./ModalBackdrop";
 import { listDirs, makeDir, type DirListing } from "./fsApi";
 import { IconClose, IconFolder, IconSpinner } from "./icons";
 import type { Api } from "./gitApi";
-import "./dialog.css";
 
 interface Props {
   api: Api;
@@ -152,11 +149,6 @@ function Navigation({
 }
 
 export function FolderBrowser({ api, start = "", onPick, onClose }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const backdrop = useRef<HTMLDivElement>(null);
-  useLeave(backdrop, "fade", "pop");
-  useDialog(ref, onClose);
-  useBackdropClose(backdrop, onClose);
   const [listing, setListing] = useState<DirListing | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -216,20 +208,13 @@ export function FolderBrowser({ api, start = "", onPick, onClose }: Props) {
     }
   };
   return (
-    <div
-      ref={backdrop}
+    <ModalBackdrop
+      onClose={onClose}
+      label={t("Choose a folder")}
       class="fixed inset-0 z-110 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
       data-testid="folder-browser"
-      data-modal
     >
-      <dialog
-        open
-        ref={ref}
-        data-dialog-root
-        class="modal-dialog frosted rounded-2xl border border-white/10 w-full max-w-md max-h-[85vh] flex flex-col p-5 shadow-2xl"
-        aria-modal="true"
-        aria-label={t("Choose a folder")}
-      >
+      <div class="frosted rounded-2xl border border-white/10 w-full max-w-md max-h-[85vh] flex flex-col p-5 shadow-2xl">
         <div class="flex items-center gap-2 mb-3">
           <IconFolder size={20} class="text-accent" />
           <h2 class="flex-1 text-base font-semibold text-[#e8e8ea]">
@@ -280,7 +265,7 @@ export function FolderBrowser({ api, start = "", onPick, onClose }: Props) {
             {t("Cancel")}
           </button>
         </div>
-      </dialog>
-    </div>
+      </div>
+    </ModalBackdrop>
   );
 }

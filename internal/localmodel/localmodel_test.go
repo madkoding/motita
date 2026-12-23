@@ -66,7 +66,7 @@ func TestDetectNvidiaPicksTheLargestCard(t *testing.T) {
 
 func TestDetectAMDOnLinuxReadsSysfs(t *testing.T) {
 	p := fakeProbe("linux", "amd64", nil, map[string]string{
-		"/sys/class/drm/card0/device/mem_info_vram_total": strconv.Itoa(8 << 30),
+		"/sys/class/drm/card0/device/mem_info_vram_total": strconv.FormatInt(8<<30, 10),
 		"/sys/class/drm/card0/device/mem_info_vram_used":  strconv.Itoa(1 << 30),
 		"/sys/class/drm/card0/device/product_name":        "Radeon RX 6600\n",
 	})
@@ -87,7 +87,7 @@ func TestDetectWindowsFallsBackToTheRegistry(t *testing.T) {
 }
 
 func TestDetectAppleSiliconReportsMetalsShare(t *testing.T) {
-	p := fakeProbe("darwin", "arm64", map[string]string{"sysctl": strconv.Itoa(16<<30) + "\n"}, nil)
+	p := fakeProbe("darwin", "arm64", map[string]string{"sysctl": strconv.FormatInt(16<<30, 10) + "\n"}, nil)
 	g := p.detect(context.Background())
 	if g == nil || !g.Unified || g.TotalMB != 16384*2/3 {
 		t.Fatalf("gpu = %+v", g)

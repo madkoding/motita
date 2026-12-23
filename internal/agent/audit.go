@@ -80,13 +80,20 @@ var gitDiffStat = gitx.DiffStat
 // workLog.evidence. What changed since the task began is read from the baseline snapshot when the
 // run took one; without it the writes the run made are the record.
 func (r *taskRun) evidence(extra string) string {
-	diff := ""
-	if r.before != nil {
-		if out, err := gitDiffStat(r.ctx, r.before.dir, r.before.snap); err == nil {
-			diff = out
-		}
+	return r.workLog.evidence(r.mem.checkRecords(), r.from.diffStat(r.ctx), extra)
+}
+
+// diffStat is what changed since the run began, in the words of git diff --stat; nothing when that is
+// not known.
+func (p *startPoint) diffStat(ctx context.Context) string {
+	if p.before == nil {
+		return ""
 	}
-	return r.workLog.evidence(r.mem.checkRecords(), diff, extra)
+	out, err := gitDiffStat(ctx, p.before.dir, p.before.snap)
+	if err != nil {
+		return ""
+	}
+	return out
 }
 
 // auditClaim reads a claim of "done" against the success criteria and reports whether it was sent
@@ -174,7 +181,7 @@ func (g *pendingGate) discard() {
 // for. Only the gate's checks run in parallel; everything the user sees (the audit's lines, then
 // "validating with anchor...", then the baseline and the gate guard) keeps the order it had.
 func (r *taskRun) gateBesideAudit(action Action) bool {
-	if r.a.research || !r.auditDue() || r.untouched() {
+	if r.a.research || !r.auditDue() || r.a.untouched(r.ctx, r.from) {
 		return r.auditClaim(action)
 	}
 	gate := r.startGate()
@@ -184,50 +191,4 @@ func (r *taskRun) gateBesideAudit(action Action) bool {
 	}
 	r.gateRun = gate
 	return false
-}
-
-// untouchedReason is the verdict on a claim over a tree the run did not change, with the project's
-// own gate as the judge.
-const untouchedReason = "no file changed, so the project's checks were not run: they judge a change, and there is none"
-
-// untouched reports a claim over a tree whose sources are still the ones the run found, judged by
-// the project's own gate (anchor kind auto).
-//
-// Reported from real use: "it takes long and does nothing". A request that only needed an answer
-// (an investigation, a question about the code) ran the project's whole gate before it answered -
-// measured at ~45 s on a real project - for a tree nobody touched, where the gate can only repeat
-// what it was before the turn. Direct mode already answers such a claim without the gate (see
-// directRun.answer); the phased loop now does the same. A check written into the configuration
-// (kind command, or checks) is still run: it states what the task must achieve, and it may fail
-// on the untouched tree BY DESIGN (see startBaseline).
-//
-// The sources must never have differed from the baseline during the run: a run that broke a check
-// and then put the file back is judged by the gate, which says whether the check is green again.
-// The gate itself must be the one the task began with too: it lives partly in files the
-// fingerprint leaves out (.motita/anchor), and a gate the run rewrote is put to the user
-// (see guardGate), never skipped. A read-only background agent has its own verdict (validateClaim).
-func (r *taskRun) untouched() bool {
-	if r.a.research || r.touched || !r.baselineOK || !strings.EqualFold(r.a.cfg.Anchor.Kind, "auto") {
-		return false
-	}
-	if cur, ok := r.mem.sources(r.a.cfg.Agent.WorkspaceDir); !ok || cur != r.baseline {
-		r.touched = ok
-		return false
-	}
-	return r.a.gate == "" || r.a.gateFingerprint() == r.a.gate
-}
-
-// validate is the anchor's verdict on a claim: none over an untouched tree (see untouched), the
-// gate started beside the audit when there is one, or a gate run now.
-func (r *taskRun) validate() anchor.Result {
-	// gateBesideAudit starts no gate over an untouched tree, so there is none to stop here.
-	if r.untouched() {
-		return anchor.Result{Pass: true, Checks: []anchor.CheckLog{}, Reason: untouchedReason}
-	}
-	g := r.gateRun
-	if g == nil {
-		return r.a.validateClaim(r.ctx, r.before)
-	}
-	r.gateRun = nil
-	return r.a.judgeClaim(r.ctx, r.before, g.wait())
 }

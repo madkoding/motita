@@ -49,7 +49,10 @@ type Message struct {
 	// DeepSeek wants it back on every later request of a conversation with tools (a 400
 	// otherwise); the other providers are not sent it.
 	Thinking string
-	Images   []Image // pictures a user turn shows the model (see image.go)
+	// Signed is an assistant turn exactly as its provider wrote it (see Reply.Signed). It only counts
+	// while everything before it is unchanged: whoever edits a conversation clears it.
+	Signed []json.RawMessage
+	Images []Image // pictures a user turn shows the model (see image.go)
 	// Stable is how many leading bytes of Content are the same on every call of the run - the
 	// instructions before the task and its history. A provider with an explicit prompt cache
 	// (Anthropic) is told it may keep them; the others cache a repeated prefix on their own.
@@ -184,10 +187,12 @@ func (c *Client) openStreamOr() func(context.Context, []Message, []Tool) (<-chan
 		return c.callClaudeCodeStream
 	case "codex":
 		return c.callResponsesStream
-	case "anthropic", "gemini":
-		// Neither speaks /chat/completions. Both used to be sent there anyway - a plan-mode
-		// turn with either provider was a request to the wrong API - and they are answered
-		// by their own non-streaming call instead, delivered through the same channel.
+	case "anthropic":
+		return c.callAnthropicStream
+	case "gemini":
+		// It does not speak /chat/completions. It used to be sent there anyway - a plan-mode
+		// turn was a request to the wrong API - and is answered by its own non-streaming call
+		// instead, delivered through the same channel.
 		return c.callAsStream
 	default:
 		// openai, ollama, qwen and copilot all speak /chat/completions.
@@ -261,6 +266,9 @@ func (c *Client) CompleteStream(
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
+	if errors.As(streamErr, new(fatalError)) {
+		return "", streamErr
+	}
 	// The reason is named. A stream that ends with no error and no text used to be logged as
 	// `error=<nil>`, which reads as a bug in the logger and hides what happened: the endpoint
 	// closed the stream without an answer.
@@ -281,6 +289,10 @@ func (c *Client) Complete(ctx context.Context, messages []Message) (string, erro
 		text, err := c.call(ctx, messages)
 		if err == nil {
 			return text, nil
+		}
+		if larger, ok := c.roomier(ctx, err); ok {
+			ctx = larger
+			continue
 		}
 		pause, v := retry.after(err)
 		switch v {
@@ -339,6 +351,10 @@ func (c *Client) CompleteToolsStream(ctx context.Context, messages []Message, to
 			if err == nil {
 				return
 			}
+			if larger, ok := c.roomier(ctx, err); ok {
+				ctx = larger
+				continue
+			}
 			pause, v := retry.after(err)
 			switch v {
 			case verdictFatal:
@@ -367,13 +383,20 @@ func (c *Client) CompleteToolsStream(ctx context.Context, messages []Message, to
 
 // forwardStream forwards one opened stream to out. A failure before anything reached the caller
 // is a failed attempt like one that could not open, and is returned so it goes through the same
-// retry policy; once something was forwarded, the stream is the caller's to its end.
+// retry policy; once something was forwarded, the stream is the caller's to its end (see BrokeOff).
 func forwardStream(chunkCh <-chan StreamChunk, out chan<- StreamChunk, stop context.CancelFunc) error {
 	forwarded := false
 	var watch repeatWatch
 	for chunk := range chunkCh {
 		if !forwarded && chunk.Event == StreamError {
 			return chunk.Error
+		}
+		if err := chunk.Reply.Failure(); chunk.Event == StreamDone && err != nil {
+			// The thinking that was forwarded is not an answer the caller has begun to use.
+			return err
+		}
+		if chunk.Event == StreamError {
+			chunk.Error = brokenOff{chunk.Error}
 		}
 		forwarded = true
 		out <- chunk
@@ -402,7 +425,14 @@ func (c *Client) completeWithTool(ctx context.Context, messages []Message, tools
 	for {
 		reply, err := c.callTools(ctx, messages, tools)
 		if err == nil {
+			err = reply.Failure()
+		}
+		if err == nil {
 			return reply, nil
+		}
+		if larger, ok := c.roomier(ctx, err); ok {
+			ctx = larger
+			continue
 		}
 		pause, v := retry.after(err)
 		switch v {
@@ -426,6 +456,16 @@ func (c *Client) completeWithTool(ctx context.Context, messages []Message, tools
 		}
 	}
 }
+
+// brokenOff is the failure of a stream after part of its reply had reached the caller.
+type brokenOff struct{ error }
+
+func (e brokenOff) Unwrap() error { return e.error }
+
+// BrokeOff says that a stream failed half way for a reason that asking again may fix: the connection
+// dropped, the provider failed. The client cannot ask again by itself, since the caller already holds
+// part of the reply; a caller that can throw that part away, because it did nothing with it yet, can.
+func BrokeOff(err error) bool { return errors.As(err, new(brokenOff)) && retryable(err) }
 
 // HTTPError describes a failure with a status code so that retryability can be
 // decided.
@@ -487,7 +527,7 @@ func (c *Client) callCodexText(ctx context.Context, messages []Message) (string,
 func (c *Client) callTools(ctx context.Context, messages []Message, tools []Tool) (Reply, error) {
 	switch strings.ToLower(c.cfg.Provider) {
 	case "anthropic":
-		return c.callAnthropicTools(ctx, messages, tools)
+		return c.anthropicReply(ctx, messages, tools)
 	case "gemini":
 		return c.callGeminiTools(ctx, messages, tools)
 	case providerClaudeCode:

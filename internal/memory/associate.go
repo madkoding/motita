@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // Saving works like a brain: what is new is tied to what is already known. A fact that an entry
@@ -98,10 +99,22 @@ func LinkName(all []Entry, p string) string {
 	return title
 }
 
+// adding is held while an entry is read, added to and written back. Every session of the process opens
+// its own Store on the same folder, so two that add to one entry at once would each write back what
+// it read, and the second would drop what the first added.
+var adding sync.Mutex
+
 // Keep is how the agent remembers: text is added to the end of the entry ref names (created when
 // there is none), as kind of memory when kind names one. A new entry is associated with the entries
 // closest to it. The answer says where it went and what it was tied to.
 func (v *Store) Keep(ref, text, kind string) string {
+	adding.Lock()
+	defer adding.Unlock()
+	return v.keep(ref, text, kind)
+}
+
+// keep is Keep for a caller that already holds adding.
+func (v *Store) keep(ref, text, kind string) string {
 	if strings.TrimSpace(ref) == "" || strings.TrimSpace(text) == "" {
 		return errPrefix + "give the entry's path or title and the text to add."
 	}
@@ -138,6 +151,8 @@ func (v *Store) Keep(ref, text, kind string) string {
 // bullets the oldest go, so the entry never grows into ErrTooBig. An entry already too big to read
 // is cut back the same way. Nothing is written when there is nothing new.
 func (v *Store) KeepBullets(ref string, bullets []string, kind string, limit int) error {
+	adding.Lock()
+	defer adding.Unlock()
 	path := v.appendTarget(ref)
 	body, _, err := v.Read(path)
 	if errors.Is(err, ErrTooBig) {
@@ -167,7 +182,7 @@ func (v *Store) KeepBullets(ref string, bullets []string, kind string, limit int
 			return err
 		}
 	}
-	if reply := v.Keep(ref, strings.Join(fresh, "\n"), kind); strings.HasPrefix(reply, errPrefix) {
+	if reply := v.keep(ref, strings.Join(fresh, "\n"), kind); strings.HasPrefix(reply, errPrefix) {
 		return errors.New(strings.TrimPrefix(reply, errPrefix))
 	}
 	return nil

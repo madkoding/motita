@@ -70,6 +70,7 @@ func (f *fakeRunner) RunPlan(ctx context.Context, prompt string, progress func(s
 	if f.planBlock != nil {
 		if f.planStarted != nil {
 			close(f.planStarted)
+			f.planStarted = nil // a second call has nobody left to tell
 		}
 		select {
 		case <-f.planBlock:
@@ -100,6 +101,7 @@ func (f *fakeRunner) RunTask(ctx context.Context, task string, progress func(str
 	if f.taskBlock != nil {
 		if f.taskStarted != nil {
 			close(f.taskStarted)
+			f.taskStarted = nil // a second call has nobody left to tell
 		}
 		select {
 		case <-f.taskBlock:
@@ -142,6 +144,7 @@ func (f *fakeRunner) RunModels(ctx context.Context) (string, error) {
 	if f.modelsBlock != nil {
 		if f.modelsStarted != nil {
 			close(f.modelsStarted)
+			f.modelsStarted = nil // a second call has nobody left to tell
 		}
 		select {
 		case <-f.modelsBlock:

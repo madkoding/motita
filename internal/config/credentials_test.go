@@ -41,9 +41,9 @@ func TestSecretFilesNameTheLoginsTheConfigurationAndItsKeys(t *testing.T) {
 	home := File()
 	dir := Dir()
 	// Beside the logins and the configuration, the gateway's own state under the motita home: its
-	// token, the web-push key directory, and the sessions store.
+	// token, the web-push key directory, the sessions store, and what was allowed for good.
 	gatewayState := strings.Join([]string{filepath.Join(dir, "gateway.token"),
-		filepath.Join(dir, "push"), filepath.Join(dir, "sessions")}, " ")
+		filepath.Join(dir, "push"), filepath.Join(dir, "sessions"), filepath.Join(dir, "approvals.json")}, " ")
 	want := "/auth " + home + " " + CredentialsPath(home) + " " + SecretsPath(home) + " " + gatewayState
 	if got := strings.Join(SecretFiles(""), " "); got != want {
 		t.Errorf("without a loaded file: %s", got)
@@ -51,7 +51,7 @@ func TestSecretFilesNameTheLoginsTheConfigurationAndItsKeys(t *testing.T) {
 	wd, _ := os.Getwd()
 	got := SecretFiles("conf/x.yaml")
 	loaded := []string{"conf/x.yaml", "conf/x.env", "conf/x.secrets.env"}
-	if len(got) != 10 || got[4:7][0] != filepath.Join(wd, loaded[0]) ||
+	if len(got) != 11 || got[4:7][0] != filepath.Join(wd, loaded[0]) ||
 		got[4:7][1] != filepath.Join(wd, loaded[1]) || got[4:7][2] != filepath.Join(wd, loaded[2]) {
 		t.Errorf("a loaded file is made absolute and its key file named: %v", got)
 	}

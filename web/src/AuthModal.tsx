@@ -4,6 +4,7 @@ import { useRef } from "preact/hooks";
 import { t } from "./i18n";
 import { useApp } from "./appStore";
 import { useStopClicks } from "./domHooks";
+import { useDialog } from "./useDialog";
 import { IconAlert, IconSpinner } from "./icons";
 
 // AuthForm is where the token is typed.
@@ -104,17 +105,26 @@ function OfflineBody() {
   );
 }
 
+// stay is what Escape does here: nothing, there is no page to go back to.
+function stay() {
+  return undefined;
+}
+
 export function AuthModal() {
   const { authState } = useApp().auth;
   const ref = useRef<HTMLDivElement>(null);
   useStopClicks(ref);
+  useDialog(ref, stay);
   if (authState === "offline") {
     return (
       <div
         ref={ref}
         class="fixed inset-0 z-100 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
         data-modal
+        data-dialog-root
         role="alertdialog"
+        aria-modal="true"
+        aria-label={t("No connection to the server")}
       >
         <div class="frosted rounded-2xl border border-danger/30 w-full max-w-sm p-6 shadow-2xl">
           <OfflineBody />
@@ -127,6 +137,10 @@ export function AuthModal() {
       ref={ref}
       class="fixed inset-0 z-100 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
       data-modal
+      data-dialog-root
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("Authentication required")}
     >
       <div class="frosted rounded-2xl border border-accent/20 w-full max-w-sm p-6 shadow-2xl">
         <div class="flex items-center gap-3 mb-4">

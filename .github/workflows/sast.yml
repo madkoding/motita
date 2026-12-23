@@ -2,8 +2,8 @@
 #
 # Called by ci.yml (workflow_call), so its jobs belong to the same run; the SARIF they upload is
 # kept as a diagnostic artifact. On a pull request they analyse only new code:
-# Semgrep against the base commit and CodeQL with its queries limited to the diff, and any finding
-# fails the job.
+# Semgrep against the base commit and CodeQL on the changed lines (scripts/new-codeql-findings.py), and
+# any finding there fails the job.
 name: sast
 
 on:
@@ -48,6 +48,8 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit and its parents: the first is the base
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: go
@@ -56,12 +58,12 @@ jobs:
         with:
           output: codeql-sarif
       - run: cp codeql-sarif/*.sarif codeql.sarif
-      # On a PR CodeQL already limits results to the changed lines: any result is new.
+      # CodeQL limits its results to the changed lines only while the PR has at most 300 files.
       - name: No new CodeQL findings
         if: github.event_name == 'pull_request'
         run: |
-          jq -r '.runs[].results[] | "::error file=\(.locations[0].physicalLocation.artifactLocation.uri),line=\(.locations[0].physicalLocation.region.startLine)::\(.ruleId): \(.message.text)"' codeql.sarif
-          test "$(jq '[.runs[].results[]] | length' codeql.sarif)" -eq 0
+          python3 scripts/test_new_codeql_findings.py
+          python3 scripts/new-codeql-findings.py codeql.sarif HEAD^1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sarif-codeql

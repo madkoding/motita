@@ -22,6 +22,7 @@ type fakeMCP struct {
 	calls    []string
 	args     []string
 	closed   int
+	dead     bool
 	tasks    bool
 	task     mcp.Task
 	taskErr  error
@@ -39,6 +40,7 @@ type fakeMCP struct {
 
 func (f *fakeMCP) Tools(context.Context) ([]mcp.Tool, error) { return f.tools, f.toolsErr }
 func (f *fakeMCP) SupportsTasks() bool                       { return f.tasks }
+func (f *fakeMCP) Alive() bool                               { return !f.dead }
 
 func (f *fakeMCP) CallTask(ctx context.Context, name string, _ json.RawMessage, ttl time.Duration) (mcp.Task, error) {
 	f.calls = append(f.calls, "task:"+name)
@@ -80,6 +82,7 @@ func (f *fakeMCP) Call(ctx context.Context, name string, args json.RawMessage) (
 func mcpAgent(t *testing.T, answer bool) (*fixture, map[string]*fakeMCP, *[]ApprovalRequest) {
 	t.Helper()
 	e := fileAgent(t)
+	t.Setenv("HOME", t.TempDir())
 	fakes := map[string]*fakeMCP{"shop": {}, "db": {}}
 	old := startMCP
 	t.Cleanup(func() { startMCP = old })

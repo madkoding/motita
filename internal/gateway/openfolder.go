@@ -89,13 +89,19 @@ func refuseSession(w http.ResponseWriter, err error) {
 // The refusals are a project's (see folderProblem), plus motita's own folder. They are the places
 // where confining the commands to the folder would confine nothing: a home folder or a disk's root
 // holds the keys the sandbox hides from every other session.
+//
+// The path is taken as a place below the top of its disk, with no ".." left in it, before the disk is
+// asked anything: what is looked at is what the refusals are then decided on.
 func WorkFolder(workspaceRoot, raw string) (dir, problem string) {
 	raw = strings.TrimSpace(raw)
 	if !filepath.IsAbs(raw) {
 		return "", "the folder must be an absolute path"
 	}
-	dir = realPath(raw)
-	if !isDir(dir) {
+	root := volumeRoot(raw)
+	if rel, err := filepath.Rel(root, raw); err == nil && filepath.IsLocal(rel) {
+		dir = realPath(filepath.Join(root, rel))
+	}
+	if dir == "" || !isDir(dir) {
 		return "", errNoFolder
 	}
 	if problem = folderProblem(workspaceRoot, dir); problem != "" {

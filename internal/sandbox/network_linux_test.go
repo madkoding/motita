@@ -50,8 +50,8 @@ func TestACommandWithoutNetworkHasOnlyAWorkingLoopback(t *testing.T) {
 	if err != nil || code != 3 {
 		t.Fatalf("code %d, err %v: %s", code, err, out)
 	}
-	lines := strings.Fields(out)
-	if len(lines) != 2 || lines[0] != "1" || lines[1] == "0" {
+	lines := strings.Fields(out) // under -cover the relay adds a line about GOCOVERDIR
+	if len(lines) < 2 || lines[0] != "1" || lines[1] == "0" {
 		t.Fatalf("want one interface with 127.0.0.1 routed, got %q", out)
 	}
 	out, _, _, _ = s.Run(context.Background(), execx.Request{Approved: true, Command: "sh",

@@ -29,10 +29,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/session"
+	"github.com/madkoding/motita/internal/steer"
 )
 
 // Literals used more than once in this file.
@@ -84,11 +86,10 @@ type Client struct {
 	// answered remembers the approval questions this client already sent a verdict for.
 	//
 	// It exists because ONE question can arrive TWICE, and the gateway refuses the second answer
-	// with a 409 that kills the stream. A client that has just attached gets the pending question
+	// with a 409. A client that has just attached gets the pending question
 	// in its PREAMBLE, while the same run's log - written a moment later - also carries the
-	// approval event; whichever of the two arrives second is a duplicate. Answering it again is
-	// not merely wasteful: the 409 is a VERDICT on the stream, so the `done` behind it is never
-	// read and the client concludes the connection dropped.
+	// approval event; whichever of the two arrives second is a duplicate, and the person must not
+	// be asked it again.
 	//
 	// It records only what has been DELIVERED, not what has been seen. A reattaching client may
 	// legitimately need to send the same id again, because its previous answer can have been lost
@@ -742,6 +743,8 @@ type runStreamReader struct {
 	// between "the gateway said how it ended" and "the socket died" survives the callback's error
 	// return. Only the second is worth resuming.
 	answered bool
+	// answer is the answer being written, as far as this connection has been told it.
+	answer string
 }
 
 // event reads one event of the stream.
@@ -757,6 +760,8 @@ func (rs *runStreamReader) event(seq uint64, event string, data []byte) error {
 		err = rs.agents(data)
 	case EventProgress:
 		err = rs.progressLine(data)
+	case EventAnswer:
+		err = rs.answerPiece(data)
 	case EventApproval:
 		err = rs.approval(data)
 	case EventDone:
@@ -824,6 +829,27 @@ func (rs *runStreamReader) progressLine(data []byte) error {
 	}
 	if rs.progress != nil {
 		rs.progress("%s", p.Text)
+	}
+	return nil
+}
+
+// answerPiece reads a piece of the answer being written, and hands over the answer so far as the
+// line the agent writes in local mode. A piece that does not start where the text held here ends (a
+// length in UTF-16 units, see answerEvent) is left out: the answer arrives whole at the end.
+func (rs *runStreamReader) answerPiece(data []byte) error {
+	var p answerEvent
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	if p.At != nil {
+		if *p.At != len(utf16.Encode([]rune(rs.answer))) {
+			return nil
+		}
+		p.Text = rs.answer + p.Text
+	}
+	rs.answer = p.Text
+	if rs.progress != nil {
+		rs.progress("%s%s", agent.AnswerPrefix, rs.answer)
 	}
 	return nil
 }
@@ -960,20 +986,30 @@ func (c *Client) CancelRun(ctx context.Context) error {
 	return c.do(ctx, http.MethodPost, c.scoped("/cancel"), nil, nil)
 }
 
-// Steer hands a message to the task in flight in this session, without stopping it, and reports
-// whether the task took it. When nothing took it the gateway queued or started the message, and
-// the caller shows it as a message of its own; a gateway that cannot be reached reports false
-// too, since the message was not delivered either way.
-func (c *Client) Steer(text string) bool {
+// Steer hands a message to the task in flight in this session, without stopping it, and reports what
+// the gateway did with it. A message that nothing took is not the caller's to send again: the
+// gateway has already queued it, or started it.
+func (c *Client) Steer(text string) steer.Outcome {
 	var out struct {
 		Steered bool `json:"steered"`
+		Queued  bool `json:"queued"`
+		Started bool `json:"started"`
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := c.postJSON(ctx, c.scoped("/steer"), map[string]any{"task": text}, &out); err != nil {
-		return false
+	err := c.postJSON(ctx, c.scoped("/steer"), map[string]any{"task": text}, &out)
+	switch {
+	case err != nil:
+		return steer.Failed
+	case out.Steered:
+		return steer.Taken
+	case out.Started:
+		return steer.Started
+	case out.Queued:
+		return steer.Queued
+	default:
+		return steer.Failed
 	}
-	return out.Steered
 }
 
 // StopRun asks the gateway to stop the run in this session, and reports whether there was one.
@@ -1057,9 +1093,7 @@ func (c *Client) streamFollowing(ctx context.Context, sid, path string, progress
 // With NO approver installed the answer is no. It is the same rule the agent already follows: a
 // consequential command with nobody to ask is refused, and silence is not consent.
 func (c *Client) answerApproval(ctx context.Context, sid string, ask approvalEvent) error {
-	// A question that arrives twice is answered once. See the `answered` field for why this is not
-	// an optimisation: the gateway's 409 on a duplicate answer ends the STREAM, taking the run's
-	// last event - the `done` behind it - with it.
+	// A question that arrives twice is asked and answered once. See the `answered` field.
 	c.approverMu.Lock()
 	if c.answered != nil && c.answered[ask.ID] {
 		c.approverMu.Unlock()
@@ -1078,7 +1112,10 @@ func (c *Client) answerApproval(ctx context.Context, sid string, ask approvalEve
 	}
 
 	answer := map[string]any{"id": ask.ID, "approve": approve}
-	if err := c.do(ctx, http.MethodPost, scopedTo(sid, "/runs/approval"), answer, nil); err != nil {
+	err := c.do(ctx, http.MethodPost, scopedTo(sid, "/runs/approval"), answer, nil)
+	// A conflict is a question that is over: withdrawn, timed out or answered on another screen while
+	// this person read it. The run goes on without this answer, so its stream must too.
+	if err != nil && !statusIs(err, http.StatusConflict) {
 		return fmt.Errorf("the approval could not be sent back: %w", err)
 	}
 	// Recorded only AFTER it was delivered, so a verdict that never reached the gateway can be

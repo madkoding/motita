@@ -32,6 +32,9 @@ func anthropicCapture(t *testing.T, refusals int, refuse string) (*httptest.Serv
 	return srv, &bodies
 }
 
+// oneTool makes a call one with tools.
+var oneTool = []Tool{NewTool("look", "looks", ObjectSchema(nil))}
+
 func reasoningClient(t *testing.T, url, model, level string) *Client {
 	t.Helper()
 	c, err := New(config.LLM{Provider: "anthropic", Model: model, APIKey: "k", BaseURL: url,
@@ -43,8 +46,8 @@ func reasoningClient(t *testing.T, url, model, level string) *Client {
 }
 
 // TestAnthropicSendsTheReasoningLevel: the level picked reaches the Messages API as the effort,
-// a Claude 4.6-4.8 text turn is told to think, a tool turn and a Claude 5 model are not, and
-// reasoning off or an older model sends nothing.
+// a Claude 4.6-4.8 model is told to think, with tools too, a Claude 5 model is not, and reasoning
+// off or an older model sends nothing.
 func TestAnthropicSendsTheReasoningLevel(t *testing.T) {
 	msgs := []Message{{Role: "user", Content: "hi"}}
 	for _, tc := range []struct {
@@ -66,7 +69,7 @@ func TestAnthropicSendsTheReasoningLevel(t *testing.T) {
 		if err != nil || text != "ok" {
 			t.Fatalf("%s: %q, %v", tc.model, text, err)
 		}
-		if _, err := c.CompleteTools(context.Background(), msgs, nil); err != nil {
+		if _, err := c.CompleteTools(context.Background(), msgs, oneTool); err != nil {
 			t.Fatal(err)
 		}
 		for i, body := range *bodies {
@@ -78,8 +81,8 @@ func TestAnthropicSendsTheReasoningLevel(t *testing.T) {
 				t.Errorf("%s %s request %d: effort %q, want %q", tc.model, tc.level, i, got, tc.effort)
 			}
 			_, thinks := body["thinking"]
-			if want := tc.thinks && i == 0; thinks != want {
-				t.Errorf("%s request %d: thinking sent = %v, want %v", tc.model, i, thinks, want)
+			if thinks != tc.thinks {
+				t.Errorf("%s request %d: thinking sent = %v, want %v", tc.model, i, thinks, tc.thinks)
 			}
 		}
 	}

@@ -53,6 +53,11 @@ function useLoadingModal() {
   };
 
   const requestModal = useCallback((open: boolean) => {
+    // Before the timer is touched: a second close during the exit would cancel the timer that ends
+    // it, and the conversation would stay hidden behind a modal that is no longer there.
+    if (!open && !modalOpen.current) {
+      return;
+    }
     if (modalTimerRef.current) {
       clearTimeout(modalTimerRef.current);
       modalTimerRef.current = null;
@@ -63,9 +68,6 @@ function useLoadingModal() {
       modalExitFrame.current = null;
       setModalLeaving(false);
       setChatLoading(true);
-      return;
-    }
-    if (!modalOpen.current) {
       return;
     }
     modalOpen.current = false;

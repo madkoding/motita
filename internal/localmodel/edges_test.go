@@ -55,7 +55,7 @@ func TestParsersSkipWhatTheyCannotRead(t *testing.T) {
 
 func TestAMDSysfsWithoutUsageOrName(t *testing.T) {
 	p := fakeProbe("linux", "amd64", nil, map[string]string{
-		"/sys/class/drm/card1/device/mem_info_vram_total": strconv.Itoa(4 << 30),
+		"/sys/class/drm/card1/device/mem_info_vram_total": strconv.FormatInt(4<<30, 10),
 		"/sys/class/drm/card2/device/mem_info_vram_total": "junk",
 	})
 	g := p.detect(context.Background())

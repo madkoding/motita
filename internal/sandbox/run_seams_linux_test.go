@@ -90,10 +90,12 @@ func TestRunWarnsWhenTheTemporaryDirectoryCannotBeDeleted(t *testing.T) {
 	s.log = logger
 
 	// The command makes its own TMPDIR undeletable: it takes the write permission away from the
-	// directory that holds it, which no retry of the clean-up gives back.
+	// directory that holds it, which no retry of the clean-up gives back. It is an approved one:
+	// after any other, the guard of git's files opens the workspace again (see protect.Watch).
 	output, _, exit, err := s.Run(context.Background(), execx.Request{
-		Command: "/bin/sh",
-		Args:    []string{"-c", `touch "$TMPDIR/leftover"; chmod 500 "$TMPDIR/.."; echo done`},
+		Approved: true,
+		Command:  "/bin/sh",
+		Args:     []string{"-c", `touch "$TMPDIR/leftover"; chmod 500 "$TMPDIR/.."; echo done`},
 	})
 	if err != nil {
 		t.Fatalf("the command ran: %v (output %q)", err, output)

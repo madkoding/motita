@@ -123,9 +123,12 @@ func TestSpeakDashScopeLaterChunkFailures(t *testing.T) {
 }
 
 func TestPutSizeClampsWhatDoesNotFit(t *testing.T) {
-	for n, want := range map[int]uint32{7: 7, -1: math.MaxUint32, math.MaxUint32 + 1: math.MaxUint32} {
+	for n, want := range map[int64]uint32{7: 7, -1: math.MaxUint32, math.MaxUint32 + 1: math.MaxUint32} {
+		if int64(int(n)) != n {
+			continue // an int of 32 bits cannot hold it
+		}
 		b := make([]byte, 4)
-		putSize(b, n)
+		putSize(b, int(n))
 		if got := binary.LittleEndian.Uint32(b); got != want {
 			t.Errorf("%d: %d, want %d", n, got, want)
 		}

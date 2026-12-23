@@ -33,18 +33,26 @@ func EstimateTokens(messages []llm.Message) int {
 	return total
 }
 
+// imageTokens is about what a provider charges for one screen-sized picture.
+const imageTokens = 1600
+
 // estimateMessage measures one message, including the tool calls it may carry.
 func estimateMessage(m llm.Message) int {
 	// The framing the API adds around a message: role, separators, overhead.
 	const framing = 4
 
-	n := framing + estimateText(m.Content)
+	n := framing + estimateText(m.Content) + len(m.Images)*imageTokens
 	for _, call := range m.ToolCalls {
 		// A tool call is a name plus a JSON argument object plus an id.
 		n += framing + estimateText(call.Function.Name) +
 			estimateText(string(call.Function.Arguments)) + estimateText(call.ID)
 	}
-	return n
+	// A signed turn is sent as it was written, its thinking included.
+	signed := 0
+	for _, block := range m.Signed {
+		signed += len(block)
+	}
+	return max(n, framing+signed/3)
 }
 
 // denseRunes are the punctuation and whitespace that mark machine-written text: JSON

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -95,7 +97,7 @@ func (s *Server) inferenceSnapshot() (inferenceList, error) {
 	// Settings → Providers, so it is shown and never stored here.
 	if base := config.StoredBaseURL(config.ProviderLocal); base != "" {
 		out.Servers = append(out.Servers, inferenceView{
-			Server:   inference.Server{ID: managedLocalID, Name: "Motita local model", Kind: "llamacpp", BaseURL: base},
+			Server:   inference.Server{ID: inference.ManagedID, Name: "Motita local model", Kind: "llamacpp", BaseURL: base},
 			Provider: config.ProviderLocal,
 			InUse:    strings.EqualFold(cfg.Provider, config.ProviderLocal),
 			Managed:  true,
@@ -103,14 +105,11 @@ func (s *Server) inferenceSnapshot() (inferenceList, error) {
 	}
 	for _, v := range list {
 		view := inferenceViewOf(v, creds[inference.KeyVariable(v.ID)])
-		view.InUse = effectiveBase(cfg, view.Provider) == v.BaseURL
+		view.InUse = s.inUse(cfg, v)
 		out.Servers = append(out.Servers, view)
 	}
 	return out, nil
 }
-
-// managedLocalID is the id the managed local model has in the list; it is never a stored id.
-const managedLocalID = "motita-local"
 
 func inferenceViewOf(v inference.Server, key string) inferenceView {
 	k, _ := inference.KindOf(v.Kind)
@@ -173,12 +172,12 @@ func (b inferenceBody) merged(base inference.Server) (inference.Server, string) 
 func checkInferenceKey(key, base string) (string, string) {
 	key = strings.TrimSpace(key)
 	switch {
-	case key == "":
+	case key == "" || key == noKey:
 		return "", ""
 	case len(key) > 4096 || strings.IndexFunc(key, unicode.IsControl) >= 0 || strings.ContainsRune(key, ' '):
 		return "", "that does not look like a key: paste it again without spaces or line breaks"
 	case config.IsClearTextToRemote(base):
-		return "", "plain http to a host outside your network would send the key in the clear: use https"
+		return "", errClearText.msg
 	default:
 		return key, ""
 	}
@@ -254,21 +253,26 @@ func (s *Server) handleInferenceEdit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, why)
 		return
 	}
-	creds := config.StoredCredentials(s.opts.ConfigPath)
-	key, set := creds[inference.KeyVariable(id)], false
-	if body.APIKey != nil {
-		set = true
+	key, set := config.StoredCredentials(s.opts.ConfigPath)[inference.KeyVariable(id)], body.APIKey != nil
+	if set {
 		if key, why = checkInferenceKey(*body.APIKey, v.BaseURL); why != "" {
 			writeError(w, http.StatusBadRequest, why)
 			return
 		}
-	}
-	// The key kept is only sent where it was kept for: moving a server to a plain-http host
-	// outside the network would send it in the clear.
-	if key != "" && config.IsClearTextToRemote(v.BaseURL) {
-		writeError(w, http.StatusBadRequest, "plain http to a host outside your network would send the key in the "+
-			"clear: use https, or remove the key")
+	} else if keyMoves(key, cur.BaseURL, v.BaseURL) {
+		errKeyForNewAddress.write(w)
 		return
+	}
+	// In use, its provider holds a copy of the address, the key and the model, which has to follow. What
+	// refuses that refuses the edit, before anything is written.
+	cfg := s.configuredLLM()
+	used := s.inUse(cfg, cur) && speakerOf(v).ID == speakerOf(cur).ID
+	follow := used && (set || v.BaseURL != cur.BaseURL)
+	if follow {
+		if d := s.denyChange(cfg, speakerOf(v), changeTo(v, key)); d != nil {
+			d.write(w)
+			return
+		}
 	}
 	if _, err := updateInference(st, id, v); err != nil {
 		writeInferenceError(w, err)
@@ -280,7 +284,39 @@ func (s *Server) handleInferenceEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if follow && !s.changeProvider(w, cfg, speakerOf(v), changeTo(v, key)) {
+		return
+	}
+	if used && v.Model != cur.Model && s.configuredCustom().Model == cur.Model && !s.takeModel(w, v) {
+		return
+	}
 	s.writeInferenceSnapshot(w, http.StatusOK)
+}
+
+// speakerOf is the provider that speaks to a server.
+func speakerOf(v inference.Server) onboard.Provider {
+	k, _ := inference.KindOf(v.Kind)
+	p, _ := onboard.Lookup(k.Provider)
+	return p
+}
+
+// inUse says a server's address is the one its provider runs with.
+func (s *Server) inUse(cfg config.LLM, v inference.Server) bool {
+	return effectiveBase(cfg, speakerOf(v).ID) == v.BaseURL
+}
+
+// changeTo is what makes a server the endpoint of its provider. The custom provider always sends a
+// token, so a server with no key gets noKey instead of the one the provider had; Ollama's sends none
+// to a server of one's own, so its key is left as it is.
+func changeTo(v inference.Server, key string) providerChange {
+	ch := providerChange{base: &v.BaseURL}
+	if key == "" && speakerOf(v).ID == config.ProviderCustom {
+		key = noKey
+	}
+	if key != "" {
+		ch.key = &key
+	}
+	return ch
 }
 
 func (s *Server) handleInferenceRemove(w http.ResponseWriter, r *http.Request) {
@@ -324,7 +360,7 @@ func (s *Server) handleInferenceProbe(w http.ResponseWriter, r *http.Request) {
 	l.APIKey = config.StoredCredentials(s.opts.ConfigPath)[inference.KeyVariable(id)]
 	if l.APIKey == "" {
 		// Most servers on a private network take no key, the client wants one to send.
-		l.APIKey = "none"
+		l.APIKey = noKey
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), testTimeout)
 	defer cancel()
@@ -341,8 +377,8 @@ func (s *Server) handleInferenceProbe(w http.ResponseWriter, r *http.Request) {
 
 // handleInferenceUse makes a server the endpoint of the provider that speaks its kind: its address
 // and key are saved where that provider keeps them, and the open conversations get them at once.
-// Nothing else moves: the default model and the other providers stay as they were, so using a
-// server is as undoable as saving a provider.
+// Nothing else moves: the default model and the other providers stay as they were. A key the provider
+// had of its own is kept as a server of the list (see keepReplaced), so going back is using that one.
 func (s *Server) handleInferenceUse(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !inference.ValidID(id) {
@@ -352,36 +388,84 @@ func (s *Server) handleInferenceUse(w http.ResponseWriter, r *http.Request) {
 	if !s.needFile(w) {
 		return
 	}
-	v, err := s.inferenceStore().Get(id)
+	st := s.inferenceStore()
+	inferenceMu.Lock()
+	defer inferenceMu.Unlock()
+	v, err := st.Get(id)
 	if err != nil {
 		writeInferenceError(w, err)
 		return
 	}
-	k, _ := inference.KindOf(v.Kind)
-	p, _ := onboard.Lookup(k.Provider)
-	key := config.StoredCredentials(s.opts.ConfigPath)[inference.KeyVariable(id)]
-	if key == "" && k.Provider == config.ProviderCustom {
-		// The custom provider always sends a token, and a server that takes none ignores it.
-		key = "none"
-	}
-	cfg := s.configuredLLM()
-	if err := s.saveProvider(cfg, p, true, key, true, v.BaseURL); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+	p, cfg := speakerOf(v), s.configuredLLM()
+	ch := changeTo(v, config.StoredCredentials(s.opts.ConfigPath)[inference.KeyVariable(id)])
+	if d := s.denyChange(cfg, p, ch); d != nil {
+		d.write(w)
 		return
 	}
-	if v.Model != "" && k.Provider == config.ProviderCustom {
-		custom := s.configuredCustom()
-		custom.Model = v.Model
-		if err := setCustom(s.opts.ConfigPath, custom); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		for _, c := range s.snapshot() {
-			if cs, ok := c.svc.(customModelSetter); ok {
-				cs.SetCustomModel(custom)
-			}
+	if err := s.keepReplaced(st, cfg, p, ch); err != nil {
+		writeInferenceError(w, err)
+		return
+	}
+	if !s.changeProvider(w, cfg, p, ch) {
+		return
+	}
+	if !s.takeModel(w, v) {
+		return
+	}
+	s.writeInferenceSnapshot(w, http.StatusOK)
+}
+
+// takeModel gives the custom provider the model of the server it now runs on, for the open
+// conversations too. It answers the request itself, and returns false, when it could not.
+func (s *Server) takeModel(w http.ResponseWriter, v inference.Server) bool {
+	if v.Model == "" || speakerOf(v).ID != config.ProviderCustom {
+		return true
+	}
+	custom := s.configuredCustom()
+	custom.Model = v.Model
+	if err := setCustom(s.opts.ConfigPath, custom); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return false
+	}
+	for _, c := range s.snapshot() {
+		if cs, ok := c.svc.(customModelSetter); ok {
+			cs.SetCustomModel(custom)
 		}
 	}
-	s.refreshSessions(p.ID)
-	s.writeInferenceSnapshot(w, http.StatusOK)
+	return true
+}
+
+// keepReplaced adds the endpoint a change takes a key from to the list, named after its host, unless
+// it is there already: a key typed once in Settings → Providers exists nowhere else.
+func (s *Server) keepReplaced(st *inference.Store, cfg config.LLM, p onboard.Provider, ch providerChange) error {
+	key, base := ownKey(cfg, p.ID), effectiveBase(cfg, p.ID)
+	u, err := url.Parse(base)
+	if ch.key == nil || key == "" || key == noKey || key == *ch.key || err != nil || u.Host == "" {
+		return nil
+	}
+	list, _ := st.List() // a list that stopped reading refuses the Add below
+	creds := config.StoredCredentials(s.opts.ConfigPath)
+	taken := map[string]bool{}
+	for _, o := range list {
+		if o.BaseURL == base && creds[inference.KeyVariable(o.ID)] == key {
+			return nil
+		}
+		taken[o.ID] = true
+	}
+	old := inference.Server{Name: u.Hostname(), Kind: "openai", BaseURL: base, Model: s.configuredCustom().Model}
+	if p.ID != config.ProviderCustom {
+		old.Kind, old.Model = p.ID, ""
+	}
+	for n := 2; taken[inference.SlugOf(old.Name)]; n++ {
+		old.Name = u.Hostname() + " " + strconv.Itoa(n)
+	}
+	added, err := st.Add(old)
+	if err != nil {
+		return err
+	}
+	if err := setCredential(s.opts.ConfigPath, inference.KeyVariable(added.ID), key); err != nil {
+		_ = st.Remove(added.ID)
+		return err
+	}
+	return nil
 }

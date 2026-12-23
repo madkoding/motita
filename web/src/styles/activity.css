@@ -1,0 +1,211 @@
+/* ─── Activity spinners — one per action type ───────────────────── */
+.msg.activity span[class^="spin-"] {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  flex-shrink: 0;
+}
+
+/* command: cian spinner — classic rotating ring */
+.spin-command,
+.spin-doing {
+  border: 2px solid rgb(var(--accent-rgb) / 0.15);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+/* reasoning: violet pulsing dot */
+.spin-reasoning {
+  background: var(--c-violet);
+  border-radius: 50%;
+  animation: pulse 1s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.3;
+    transform: scale(0.6);
+  }
+}
+
+/* check: green bouncing dots (3-bar) */
+.spin-check {
+  width: 14px !important;
+  height: 10px !important;
+  border: none;
+  background:
+    radial-gradient(circle, var(--c-green) 30%, transparent 32%) 0% 50% / 5px 5px
+      no-repeat,
+    radial-gradient(circle, var(--c-green) 30%, transparent 32%) 50% 50% / 5px 5px
+      no-repeat,
+    radial-gradient(circle, var(--c-green) 30%, transparent 32%) 100% 50% / 5px 5px
+      no-repeat;
+  animation: bounce-dots 1.2s ease-in-out infinite;
+}
+@keyframes bounce-dots {
+  0%,
+  100% {
+    background-position:
+      0% 30%,
+      50% 50%,
+      100% 70%;
+  }
+  50% {
+    background-position:
+      0% 70%,
+      50% 30%,
+      100% 30%;
+  }
+}
+
+/* plan: amber rotating square */
+.spin-plan {
+  width: 8px !important;
+  height: 8px !important;
+  background: var(--c-amber);
+  border-radius: 1px;
+  animation: spin-square 1s linear infinite;
+}
+@keyframes spin-square {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* analysis: red expanding ring */
+.spin-analysis {
+  border: 2px solid var(--c-red);
+  border-radius: 50%;
+  animation: expand 1.2s ease-out infinite;
+}
+@keyframes expand {
+  0% {
+    transform: scale(0.4);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.2);
+    opacity: 0;
+  }
+}
+
+/* synthesis: cian-violet alternating bar */
+.spin-synthesis {
+  width: 3px !important;
+  height: 12px !important;
+  background: var(--color-accent);
+  border-radius: 1px;
+  animation: bar-flip 0.8s ease-in-out infinite alternate;
+}
+@keyframes bar-flip {
+  0% {
+    background: var(--color-accent);
+    height: 4px;
+  }
+  100% {
+    background: var(--c-violet);
+    height: 12px;
+  }
+}
+
+/* thought and output: the kinds a phase's reasoning and a command's result
+   arrive as, drawn with the spinners of their nearest relatives. */
+.spin-thought {
+  background: var(--c-violet);
+  border-radius: 50%;
+  animation: pulse 1s ease-in-out infinite;
+}
+.spin-output {
+  border: 2px solid rgb(var(--accent-rgb) / 0.15);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+/* default: gray spinner */
+.spin-default {
+  border: 2px solid rgba(154, 154, 170, 0.15);
+  border-top-color: var(--t3);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+/* ─── State badge spinner ────────────────────────────────────────── */
+.state-working::after {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  border: 2px solid rgb(var(--accent-rgb) / 0.15);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  vertical-align: -1px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ─── The utilities the markup names, declared here ──────────────────
+ * This build disables Tailwind's `animation` plugin (see tailwind.config.js),
+ * so `animate-spin` and `animate-pulse` emit NO rule: every loading icon that
+ * carried them - deleting a session, creating a project, cloning, saving,
+ * upgrading - was drawn as a frozen arc. They are plain CSS now, on the same
+ * keyframes every other spinner here already uses. */
+.animate-spin {
+  animation: spin 0.8s linear infinite;
+  transform-origin: 50% 50%;
+}
+.animate-pulse {
+  animation: soft-pulse 1.6s ease-in-out infinite;
+}
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* ─── State badge: warning and error ─────────────────────────────────
+ * The pill in the header answers "what is this session doing", and these are
+ * two of its answers.
+ *
+ * Neither class existed before: the code set a `bad` class on failure and the
+ * stylesheet had no rule for it, so a broken request was drawn exactly as calm
+ * as "ready" while the pill's TEXT carried the whole sentence. Both halves are
+ * fixed - the pill says the severity, these rules colour it - and the message
+ * moved to the toast, which is the surface that can hold one.
+ *
+ * The colours are the ones the toast already uses for the same two meanings
+ * (rgba(239,68,68) for an error), so a failure reads the same wherever it is
+ * reported.
+ */
+.bad {
+  color: var(--k-ef8a8a, #ef8a8a);
+  background: rgba(108, 35, 38, 0.28);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+/* A warning is the recoverable one: the tab is reconnecting on its own, which is
+ * not the same as a request that failed. It is drawn in amber so the two are
+ * told apart at a glance rather than by reading. */
+.state-warning {
+  color: var(--c-amber);
+  background: rgba(101, 78, 44, 0.3);
+  border-color: rgba(237, 181, 88, 0.35);
+}

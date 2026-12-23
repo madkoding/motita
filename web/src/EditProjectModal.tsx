@@ -267,12 +267,8 @@ export function EditProjectModal({ p }: { p: EditProjectDraft }) {
     saveEditProject,
   } = useApp().projects;
   return (
-    <ModalBackdrop onClose={closeEditProject}>
-      <dialog
-        open
-        class="app-dialog frosted rounded-2xl border border-white/10 w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto"
-        aria-label={t(EDIT_PROJECT)}
-      >
+    <ModalBackdrop onClose={closeEditProject} label={t(EDIT_PROJECT)}>
+      <div class="frosted rounded-2xl border border-white/10 w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div class="flex items-center gap-2 mb-4">
           <h2 class="text-base font-semibold">{t(EDIT_PROJECT)}</h2>
           <button
@@ -325,7 +321,7 @@ export function EditProjectModal({ p }: { p: EditProjectDraft }) {
             {t("Cancel")}
           </button>
         </div>
-      </dialog>
+      </div>
     </ModalBackdrop>
   );
 }

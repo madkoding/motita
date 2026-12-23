@@ -113,10 +113,14 @@ export function useSchedules(api: Api, setToast: SetToast) {
       return;
     }
     if (res.ok) {
+      // It may run in a conversation of its own, opened just now.
+      const { schedule } = await res.json().catch(() => ({}));
       setToast({
         message: t("Task started"),
         type: "success",
-        detail: tf("It is running in {session}.", { session: task.session_id }),
+        detail: tf("It is running in {session}.", {
+          session: schedule?.run_session_id || task.session_id,
+        }),
       });
     }
   };

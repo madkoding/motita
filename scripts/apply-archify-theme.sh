@@ -23,7 +23,7 @@
 # than half-translated.
 #
 # The colours below are the tokens from site/index.html, which are in turn the
-# tokens the running web interface uses (web/src/index.css). Keep them in sync
+# tokens the running web interface uses (web/src/styles/base.css). Keep them in sync
 # with that file, not with a memory of it.
 #
 # Usage: scripts/apply-archify-theme.sh <diagram.html>

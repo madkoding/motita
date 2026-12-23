@@ -8,6 +8,7 @@ import "strings"
 // trace lines to it, even to a file the sandbox keeps read-only on a platform with none).
 func RunnerAssignment(assignment string) (string, bool) {
 	name, value, _ := strings.Cut(assignment, "=")
+	name, _, _ = strings.Cut(strings.TrimSuffix(name, "+"), "[") // `NAME+=value` and `NAME[0]=value`
 	if reason, ok := RunnerVariable(name); ok {
 		return reason, true
 	}
@@ -55,6 +56,7 @@ func RunnerVariable(name string) (string, bool) {
 const (
 	findsPython       = "changes where python finds modules"
 	loadsJava         = "loads code into java"
+	addsToUnzip       = "adds options to unzip"
 	namesCargoProgram = "names a program cargo runs"
 )
 
@@ -85,6 +87,8 @@ var runnerVariables = map[string]string{
 	"RUSTC": "names the compiler cargo runs", "RUSTC_WRAPPER": namesCargoProgram,
 	"RUSTC_WORKSPACE_WRAPPER": namesCargoProgram, "CARGO_BUILD_RUSTC": "names the compiler cargo runs",
 	"CARGO_BUILD_RUSTC_WRAPPER": namesCargoProgram,
+	// Archivers that take more options from the environment.
+	"TAR_OPTIONS": "adds options to tar", "UNZIP": addsToUnzip, "UNZIPOPT": addsToUnzip,
 	// The C library.
 	"GCONV_PATH": "loads code into every program", "LOCPATH": "loads data into every program",
 	"NLSPATH": "loads data into every program",

@@ -108,12 +108,15 @@ type Validator interface {
 // failed without copying a whole build log into it.
 const failedOutputLogged = 400
 
+// None reports an anchor kind that checks nothing.
+func None(kind string) bool { return kind == "" || strings.EqualFold(kind, "none") }
+
 // Validate runs every check. It returns PASS only when all of them pass.
 func (a *Anchor) Validate(ctx context.Context) Result {
 	start := time.Now()
 	res := Result{Pass: true, Checks: []CheckLog{}}
 
-	if strings.EqualFold(a.cfg.Kind, "none") || a.cfg.Kind == "" {
+	if None(a.cfg.Kind) {
 		// Without validation there is no possible verification, so PASS cannot
 		// be declared. A PASS with no real check would be exactly the failure
 		// this architecture exists to prevent.

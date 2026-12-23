@@ -31,6 +31,9 @@ type Kind struct {
 	Provider string `json:"provider"`
 }
 
+// ManagedID is the id the list shows Motita's own local model under: no server of the registry has it.
+const ManagedID = "motita-local"
+
 // Kinds are the programs the registry knows, in the order they are offered.
 var Kinds = []Kind{
 	{ID: "llamacpp", Name: "llama.cpp (llama-server)", DefaultBaseURL: "http://127.0.0.1:8080/v1", Provider: "custom"},
@@ -109,6 +112,8 @@ func Check(s Server) string {
 		return fmt.Sprintf("the name is at most %d characters", MaxName)
 	case SlugOf(s.Name) == "":
 		return "the name needs a letter or a digit"
+	case SlugOf(s.Name) == ManagedID:
+		return "that name is Motita's own local model's: choose another"
 	case len(s.Model) > MaxModel:
 		return fmt.Sprintf("the model id is at most %d characters", MaxModel)
 	case strings.ContainsAny(s.Model, "\r\n\x00"):

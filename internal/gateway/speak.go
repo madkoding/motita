@@ -192,6 +192,10 @@ func (s *Server) handlePutTTS(w http.ResponseWriter, r *http.Request) {
 			"service: it needs confirm: true, sent after the person has been told where it goes")
 		return
 	}
+	if d := s.denyTTSChange(body.API, body.BaseURL, body.APIKey != nil); d != nil {
+		d.write(w)
+		return
+	}
 	cfg, err := setTTS(s.opts.ConfigPath, config.TTSChange{
 		Enabled: body.Enabled, API: body.API, BaseURL: body.BaseURL, Model: body.Model, Voice: body.Voice,
 		APIKey: body.APIKey,
@@ -228,6 +232,24 @@ func (s *Server) ttsNeedsConfirm(api, baseURL *string) bool {
 		return next != nil && strings.TrimSpace(*next) != strings.TrimSpace(now)
 	}
 	return changed(api, cfg.Voice.TTS.API) || changed(baseURL, cfg.Voice.TTS.BaseURL)
+}
+
+// denyTTSChange is why the voice cannot be pointed at this protocol and address, or nil: denyVoiceChange
+// for speech output.
+func (s *Server) denyTTSChange(api, baseURL *string, typed bool) *denial {
+	cfg, err := loadConfig(s.opts.ConfigPath)
+	if err != nil {
+		return nil
+	}
+	next := cfg
+	if api != nil {
+		next.Voice.TTS.API = *api
+	}
+	if baseURL != nil {
+		next.Voice.TTS.BaseURL = *baseURL
+	}
+	saved := config.StoredCredentials(s.opts.ConfigPath)[config.TTSKeyVariable]
+	return denyVoice(cfg.Voice.TTS.APIKey, saved, cfg.TTSBaseURL(), next.TTSBaseURL(), typed)
 }
 
 // detectSpeech is voice.DetectSpeech, as a variable so a test need not listen on the common ports.

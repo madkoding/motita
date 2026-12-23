@@ -1,6 +1,9 @@
 package policy
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Literals used more than once in this file.
 const (
@@ -86,9 +89,31 @@ func gitOneVerbRunsCode(sub, a, name string) bool {
 	case "clone":
 		return strings.Contains(a, "::") || shortBundleHas(a, "uc") || hasAnyPrefix(name, gitCloneRunsCode) ||
 			abbreviates(name, "--template", len("--tem"))
+	case "apply":
+		// Each lets a patch name a file outside the tree, or writes an index where it is told.
+		return abbreviates(name, "--unsafe-paths", len("--u")) || abbreviates(name, "--directory", len("--d")) ||
+			abbreviates(name, "--build-fake-ancestor", len("--b"))
 	default:
 		return false
 	}
+}
+
+// gitResetsIndex reports a `git reset` that only takes changes out of the index, as `git restore
+// --staged` does: of everything, or of the files after HEAD or `--`. A word in the place of HEAD may be
+// a commit, and then the branch moves.
+func gitResetsIndex(rest []string) bool {
+	for i, a := range rest {
+		switch {
+		case a == "-q" || a == "--quiet":
+		case a == "--":
+			return true
+		default:
+			return a == "HEAD" && !slices.ContainsFunc(rest[i+1:], func(b string) bool {
+				return len(b) > 2 && b[0] == '-' && b != "--quiet"
+			})
+		}
+	}
+	return true
 }
 
 // shortBundleHas reports whether a is a bundle of short options (`-ix`, `-nO'cmd'`, `-qu`) that

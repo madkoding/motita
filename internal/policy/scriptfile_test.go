@@ -80,7 +80,8 @@ func TestGhReadsRunAndItsWritesAreAsked(t *testing.T) {
 		}
 	}
 	for _, line := range []string{"gh pr create", "gh pr merge 3", "gh issue comment 1 -b x", "gh api /user",
-		"gh pr view 12 --web", "gh pr view -w", "gh", "gh pr", "gh repo clone x"} {
+		"gh pr view 12 --web", "gh pr view -w", "gh", "gh pr", "gh repo clone x",
+		"gh auth status --show-token", "gh auth status --show-token=true", "gh auth status -at"} {
 		if d := m.DecideLine(line, dir); d.Verdict == Allow {
 			t.Errorf("%q = %s (%s), want a question", line, d.Verdict, d.Reason)
 		}

@@ -69,6 +69,14 @@ func (s *Server) handleDeletionPreview(w http.ResponseWriter, r *http.Request) {
 		out["changes"] = release.Changes
 		out["count"] = len(release.Changes)
 	}
+	// The commits only the session's branch holds are not lost: that branch stays.
+	kept := []branchWork{}
+	for _, b := range release.Branches {
+		if len(b.Commits) > 0 {
+			kept = append(kept, b)
+		}
+	}
+	out["kept_branches"] = kept
 	if release.InspectErr != nil {
 		// The list could not be read. Saying so is the only honest answer: 0 would be a
 		// statement that there is nothing to lose, and it was not measured.
@@ -226,8 +234,8 @@ func (s *Server) handleProjectDeletionPreview(w http.ResponseWriter, r *http.Req
 		}
 		out.Sessions = append(out.Sessions, entry)
 	}
-	// The project's folders of its other repositories go with it too, and so does what they hold.
-	repoChanges := s.discardedRepoChanges(r.Context(), s.projectOf(id), wipesFolder(r))
+	// The project's folders of its repositories go with it too, and so does what they hold.
+	repoChanges := s.lostWithProject(r.Context(), project, wipesFolder(r))
 	for _, dir := range slices.Sorted(maps.Keys(repoChanges)) {
 		out.Sessions = append(out.Sessions, sessionPreview{ID: "repo:" + dir, Title: dir, Changes: repoChanges[dir]})
 		out.Count += len(repoChanges[dir])
@@ -302,11 +310,11 @@ type worktreeRelease struct {
 	// Nested marks a session of a plain project folder: Workspace is a folder, not a worktree,
 	// and Repos are the worktrees in it.
 	Nested bool
-	// Changes names what the checkout holds and has not committed.
+	// Changes names what the checkout holds and would be lost with it (see worklost.go).
 	Changes []gitx.Change
-	// Inspected is false when the count could not be read, which is NOT the same as a
-	// clean checkout and must not be confirmed past.
-	Inspected bool
+	// Branches is the session's branch in each repository. One that holds commits nothing else has
+	// is never deleted: it outlives the checkout.
+	Branches []branchWork
 	// InspectErr is why the inspection failed, when it did.
 	InspectErr error
 }
@@ -342,31 +350,34 @@ func (s *Server) inspectWorktree(c *conversation) worktreeRelease {
 	}
 	release.Workspace = workspace
 	release.ProjectDir = projectDir
-	var changes []gitx.Change
-	if !release.Nested {
-		var err error
-		if changes, err = worktreeInspectList(context.Background(), workspace); err != nil {
-			release.InspectErr = err
-			return release
-		}
-	}
-	// The worktrees of the project's other repositories are part of the session's checkout, and
-	// their work is lost with it just the same: their changes are listed, under their folder.
-	for _, wt := range release.Repos {
-		more, err := worktreeInspectList(context.Background(), wt[1])
-		if err != nil {
-			release.InspectErr = err
-			return release
-		}
-		for _, ch := range more {
-			rel, _ := filepath.Rel(workspace, wt[1])
-			ch.Path = filepath.Join(rel, ch.Path)
-			changes = append(changes, ch)
-		}
-	}
-	release.Changes = changes
-	release.Inspected = true
+	release.Changes, release.InspectErr = lostWithCheckout(context.Background(), release)
+	release.Branches = branchesOf(context.Background(), release, sessionBranch(c.id), c.isMerged())
 	return release
+}
+
+// lostWithCheckout is what removing the session's checkout takes with it. The worktrees of the
+// project's other repositories are part of it, and their work is lost with it just the same: it is
+// listed under their folder.
+func lostWithCheckout(ctx context.Context, release worktreeRelease) ([]gitx.Change, error) {
+	var lost []gitx.Change
+	var err error
+	if release.Nested {
+		lost, err = looseWork(release.ProjectDir, release.Workspace, release.Repos)
+	} else {
+		lost, err = lostIn(ctx, release.Workspace, release.Workspace, false)
+	}
+	for _, wt := range release.Repos {
+		if err != nil {
+			break
+		}
+		var more []gitx.Change
+		more, err = lostIn(ctx, release.Workspace, wt[1], false)
+		lost = append(lost, more...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return lost, nil
 }
 
 // releaseWorktree gives back the checkout a session was working in.
@@ -441,7 +452,7 @@ func (s *Server) releaseWorktree(c *conversation, discard bool) error {
 		return fmt.Errorf("the session's checkout at %s could not be removed (%v): "+
 			"remove it with `git worktree remove %s` and delete the session again", workspace, err, workspace)
 	}
-	dropSessionBranches(context.Background(), c.id, release, c.isMerged())
+	s.dropSessionBranches(context.Background(), c.id, release.Branches)
 	if s.opts.Log != nil {
 		s.opts.Log.Info("the session's worktree was released with it",
 			"id", c.id, "worktree", workspace, "branch", sessionBranch(c.id))
@@ -451,24 +462,18 @@ func (s *Server) releaseWorktree(c *conversation, discard bool) error {
 
 // dropSessionBranches deletes the session's branch from the repositories it had a worktree of, once
 // that worktree is gone: a branch per opened session would otherwise pile up in the project's
-// repository, and in every shared or user's repository, for ever. Only a branch with nothing
-// unmerged goes (`git branch -d`): commits that exist nowhere else are work, and the branch that
-// holds them stays - unless the session was INTEGRATED: its pull request was merged, or its work
-// merged into the project, and a squash or a rebase on the way leaves a branch `-d` refuses for
-// ever although every line of it is on the base. That one goes with -D.
-func dropSessionBranches(ctx context.Context, sessionID string, release worktreeRelease, merged bool) {
-	branch := sessionBranch(sessionID)
-	dirs := []string{release.ProjectDir}
-	for _, wt := range release.Repos {
-		dirs = append(dirs, wt[0])
-	}
-	for _, dir := range distinctDirs(dirs) {
-		// Advisory: unmerged work, or a branch the repository never had, keeps it.
-		if merged {
-			_ = gitx.ForceDeleteBranch(ctx, dir, branch)
+// repository, and in every shared or user's repository, for ever. The branch that holds commits
+// nothing else has, in any one of them, is work and stays, whether or not the session was
+// integrated: another repository's pull request, or an earlier push, says nothing about them.
+func (s *Server) dropSessionBranches(ctx context.Context, sessionID string, branches []branchWork) {
+	for _, b := range branches {
+		if b.loose() {
+			// Advisory: a branch checked out somewhere, or one the repository never had, stays.
+			_ = gitx.ForceDeleteBranch(ctx, b.dir, b.Branch)
 			continue
 		}
-		_ = gitx.DeleteBranch(ctx, dir, branch)
+		s.warn("the session's branch stays: it holds commits that are nowhere else",
+			"session", sessionID, "repository", b.dir, "branch", b.Branch, "commits", len(b.Commits))
 	}
 }
 

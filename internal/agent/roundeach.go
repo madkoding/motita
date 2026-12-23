@@ -25,8 +25,8 @@ func (rr *roundRun) end(i int, before error) {
 
 // runEach runs actions as ONE round - reads side by side, the questions asked together - and
 // returns what each one printed, with the error it gave, in the order given.
-func (a *Agent) runEach(ctx context.Context, actions []Command, prefix string) []string {
-	rr := &roundRun{a: a, ctx: ctx, prefix: prefix,
+func (a *Agent) runEach(ctx context.Context, actions []Command, mem *workMemory, round int) []string {
+	rr := &roundRun{a: a, ctx: ctx, mem: mem, round: round,
 		parts: &roundParts{start: make([]int, len(actions)), errs: make([]error, len(actions))}}
 	rr.runAll(actions)
 	all := rr.sb.String()

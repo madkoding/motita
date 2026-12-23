@@ -51,30 +51,6 @@ func TestAHeredocIsStillJudgedByWhatItIsGivenTo(t *testing.T) {
 	}
 }
 
-func TestSplitHeredocsSeparatesTheBodyFromTheLine(t *testing.T) {
-	main, docs := splitHeredocs("cat > f << 'EOF'\nline one\nline two\nEOF\nls")
-	if len(docs) != 1 || docs[0].delim != "EOF" || !docs[0].quoted || docs[0].body != "line one\nline two\n" {
-		t.Fatalf("docs = %+v", docs)
-	}
-	if main != "cat > f << 'EOF'\nls" {
-		t.Errorf("main = %q", main)
-	}
-	// Two heredocs on one line, read in order.
-	_, docs = splitHeredocs("cat << A << B\none\nA\ntwo\nB")
-	if len(docs) != 2 || docs[0].body != "one\n" || docs[1].body != "two\n" {
-		t.Errorf("two heredocs: %+v", docs)
-	}
-	// A body that never closes runs to the end, as in the shell.
-	_, docs = splitHeredocs("cat << EOF\nno end")
-	if len(docs) != 1 || docs[0].body != "no end\n" {
-		t.Errorf("unterminated: %+v", docs)
-	}
-	// No heredoc: the line is returned untouched.
-	if main, docs := splitHeredocs("echo hi"); main != "echo hi" || docs != nil {
-		t.Errorf("plain line: %q %v", main, docs)
-	}
-}
-
 func TestInstallingWhatTheProjectDeclaresIsNotAQuestion(t *testing.T) {
 	m := Mode{Enforce: true}
 	for _, line := range []string{
@@ -100,29 +76,6 @@ func TestInstallingSomethingElseIsStillAsked(t *testing.T) {
 	} {
 		if d := m.DecideLine(line, "/tmp/w"); d.Verdict == Allow {
 			t.Errorf("%q was allowed (%s: %s); it reaches beyond the project", line, d.Rule, d.Reason)
-		}
-	}
-}
-
-// `2>&1` is a redirection of a descriptor. Its `1` used to stay in the stream as an argument of
-// the command, so `npm ci 2>&1` reached the classifier as `npm ci 1`.
-func TestADescriptorReferenceIsNotAnArgument(t *testing.T) {
-	for line, want := range map[string][]string{
-		"npm ci 2>&1":        {"npm", "ci"},
-		"ls -la >&2":         {"ls", "-la"},
-		"cmd 2>&1 | tail -5": {"cmd"},
-		"cmd 2>&- arg":       {"cmd", "arg"},
-		"echo 1 2>&1 done":   {"echo", "1", "done"},
-	} {
-		got := lineSegments(line)[0].words
-		if len(got) != len(want) {
-			t.Errorf("%q words = %q, want %q", line, got, want)
-			continue
-		}
-		for i := range want {
-			if got[i] != want[i] {
-				t.Errorf("%q words = %q, want %q", line, got, want)
-			}
 		}
 	}
 }

@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/mcp"
@@ -52,6 +55,7 @@ type mcpClient interface {
 	CancelTask(ctx context.Context, id string) (mcp.Task, error)
 	Resources(ctx context.Context) ([]mcp.Resource, error)
 	ReadResource(ctx context.Context, uri string) (string, error)
+	Alive() bool
 	Close() error
 }
 
@@ -64,6 +68,9 @@ var startMCP = func(ctx context.Context, cfg mcp.Config, h mcp.Handler) (mcpClie
 type mcpState struct {
 	mu      sync.Mutex
 	clients map[string]mcpClient
+	// starting holds one lock per server, taken while it starts: starting takes as long as the
+	// server wants, so it never happens under mu, which every MCP action needs.
+	starting map[string]chan struct{}
 	// unanswered is what servers asked for that could not be answered, shown with the result of
 	// the call that was running.
 	unanswered []string
@@ -84,6 +91,10 @@ const mcpTaskPrefix = "[task "
 
 // mcpTaskTTL is how long a server is asked to keep the result of a background task.
 const mcpTaskTTL = time.Hour
+
+// mcpStartTimeout is how long a server has to start and answer the handshake: enough for a
+// launcher like npx to download it the first time.
+var mcpStartTimeout = time.Minute
 
 // mcpStep carries out an mcp_* action. It answers what to show the model and an error only for a
 // REFUSAL; a server that fails is a fact about the server, shown like a failing command.
@@ -129,27 +140,86 @@ func (a *Agent) mcpServer(name string) (config.MCPServer, bool) {
 	return config.MCPServer{}, false
 }
 
-// mcpConnect returns the server's client, starting it the first time.
-func (a *Agent) mcpConnect(ctx context.Context, s config.MCPServer) (mcpClient, error) {
+// mcpLock is the lock taken while the named server starts.
+func (a *Agent) mcpLock(name string) chan struct{} {
 	a.mcp.mu.Lock()
 	defer a.mcp.mu.Unlock()
-	if c, ok := a.mcp.clients[s.Name]; ok {
+	if a.mcp.clients == nil {
+		a.mcp.clients, a.mcp.starting = map[string]mcpClient{}, map[string]chan struct{}{}
+	}
+	if a.mcp.starting[name] == nil {
+		a.mcp.starting[name] = make(chan struct{}, 1)
+	}
+	return a.mcp.starting[name]
+}
+
+// mcpLive is the connected client of the named server, or nil: one that stopped is let go of.
+func (a *Agent) mcpLive(name string) mcpClient {
+	a.mcp.mu.Lock()
+	defer a.mcp.mu.Unlock()
+	c := a.mcp.clients[name]
+	if c != nil && !c.Alive() {
+		_ = c.Close()
+		delete(a.mcp.clients, name)
+		return nil
+	}
+	return c
+}
+
+// mcpConnect returns the server's client, starting it the first time and again when it stopped since.
+// ctx and mcpStartTimeout bound the start; a server that started is the run's, not the call's.
+func (a *Agent) mcpConnect(ctx context.Context, s config.MCPServer) (mcpClient, error) {
+	start, done := context.WithTimeout(ctx, mcpStartTimeout)
+	defer done()
+	lock := a.mcpLock(s.Name)
+	select {
+	case lock <- struct{}{}:
+		defer func() { <-lock }()
+	case <-start.Done():
+		return nil, lateStart(ctx, s.Name, start.Err())
+	}
+	if c := a.mcpLive(s.Name); c != nil {
 		return c, nil
 	}
-	dir := s.Dir
-	if dir == "" {
-		dir = a.cfg.Agent.WorkspaceDir
-	}
-	cfg := mcp.Config{Name: s.Name, Command: s.Command, Args: s.Args, Env: s.Env, Dir: dir}
-	c, err := startMCP(context.WithoutCancel(ctx), cfg, mcp.Handler{Elicit: a.elicit})
+	dir, err := a.mcpDir(s.Dir)
 	if err != nil {
 		return nil, err
 	}
-	if a.mcp.clients == nil {
-		a.mcp.clients = map[string]mcpClient{}
+	cfg := mcp.Config{Name: s.Name, Command: s.Command, Args: s.Args, Env: s.Env, Dir: dir}
+	c, err := startMCP(start, cfg, mcp.Handler{Elicit: a.elicit})
+	if err != nil {
+		return nil, lateStart(ctx, s.Name, err)
 	}
+	a.mcp.mu.Lock()
+	defer a.mcp.mu.Unlock()
 	a.mcp.clients[s.Name] = c
 	return c, nil
+}
+
+// mcpDir is the directory a server configured with dir starts in (see config.MCPServer.Dir).
+func (a *Agent) mcpDir(dir string) (string, error) {
+	switch dir {
+	case config.MCPWorkspaceDir:
+		return a.cfg.Agent.WorkspaceDir, nil
+	case "":
+		own := config.Dir()
+		if own == "" {
+			return "", errors.New("there is no home directory to start the server in: set its dir in agent.mcp")
+		}
+		own = filepath.Join(own, "mcp")
+		return own, os.MkdirAll(own, 0o700)
+	default:
+		return dir, nil
+	}
+}
+
+// lateStart is why a server did not start: err, or the time it was given when that is what ended and
+// ctx, the caller's own, goes on.
+func lateStart(ctx context.Context, name string, err error) error {
+	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("the server %s did not start within %s", name, mcpStartTimeout)
+	}
+	return err
 }
 
 // mcpTools lists the tools of one server or of all.
@@ -226,7 +296,7 @@ func (a *Agent) mcpCall(ctx context.Context, kind, command string) (string, erro
 	}
 	line := kind + " " + s.Name + " " + fields[1]
 	if len(args) > 0 {
-		line += " " + oneLine(string(args), 2000)
+		line += " " + shownArgs(string(args))
 	}
 	reason := "it runs the tool " + fields[1] + " of the MCP server " + s.Name + " (" + s.Command +
 		"), a program you connected: it can act outside this computer"
@@ -255,6 +325,21 @@ func (a *Agent) mcpCall(ctx context.Context, kind, command string) (string, erro
 		out = "[the tool reported an error]\n" + out
 	}
 	return mcpData(out) + notes, nil
+}
+
+// mcpArgsShown is how much of a call's arguments the question shows.
+const mcpArgsShown = 2000
+
+// shownArgs is a call's arguments as the person reads them before saying yes: on one line and, when
+// they are too long to show, with how much is missing.
+func shownArgs(args string) string {
+	args = strings.Join(strings.Fields(args), " ")
+	shown := mcp.Cut(args, mcpArgsShown)
+	if shown == args {
+		return args
+	}
+	return fmt.Sprintf("%s... [the last %d characters of the arguments are not shown]",
+		shown, utf8.RuneCountInString(args[len(shown):]))
 }
 
 // mcpSkillIntro is what the model reads before a skill of a server.
@@ -326,7 +411,7 @@ func (a *Agent) mcpSkill(ctx context.Context, command string) (string, error) {
 		return boxFailed(err.Error())
 	}
 	if len(text) > mcpAnswerLimit {
-		text = text[:mcpAnswerLimit] + "\n[cut: the skill is longer than " + strconv.Itoa(mcpAnswerLimit) + " bytes]"
+		text = mcp.Cut(text, mcpAnswerLimit) + "\n[cut: the skill is longer than " + strconv.Itoa(mcpAnswerLimit) + " bytes]"
 	}
 	return fmt.Sprintf(mcpSkillIntro, servers[0].Name) + text, nil
 }
@@ -475,11 +560,7 @@ func (a *Agent) elicitForm(req mcp.ElicitRequest, message string) elicitQuestion
 
 // oneLine collapses white space and cuts the text to limit bytes.
 func oneLine(s string, limit int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > limit {
-		return s[:limit] + "..."
-	}
-	return s
+	return truncate(strings.Join(strings.Fields(s), " "), limit)
 }
 
 // mcpDocs is the section of the execute prompt that teaches the MCP actions, or "" while no

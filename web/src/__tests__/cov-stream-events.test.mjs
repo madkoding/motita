@@ -13,16 +13,22 @@ const {
   DRAFT_MIN_MS,
   DRAFT_MAX_MS,
 } = await source("streamEvents.ts");
+const { newDraft } = await source("runLink.ts");
 const watch = await source("sessionWatch.ts");
 
 // run mounts the run state and returns a way to send it events.
 async function run() {
   const hook = await renderHook(() => useRunState());
   let finished = 0;
+  const draft = newDraft();
   const rs = () => hook.result.current;
   const send = (name, payload) =>
     hook.act(() =>
-      handleStreamEvent({ rs: rs(), finish: () => finished++ }, name, payload),
+      handleStreamEvent(
+        { rs: rs(), draft, finish: () => finished++ },
+        name,
+        payload,
+      ),
     );
   return { hook, rs, send, finished: () => finished };
 }
@@ -532,6 +538,15 @@ test("an approval refused with nobody to ask is a warning in the conversation; t
     ],
   );
   assert.equal(finished(), 0, "the run is not over");
+  await hook.unmount();
+});
+
+test("a question that is over leaves the screen", async () => {
+  const { hook, rs, send } = await run();
+  await send("approval", { id: "q1", command: "make deploy" });
+  assert.equal(rs().approval?.id, "q1");
+  await send("approval_denied", { command: "make deploy", error: "withdrawn" });
+  assert.equal(rs().approval, null);
   await hook.unmount();
 });
 

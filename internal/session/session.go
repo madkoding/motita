@@ -2,9 +2,11 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -140,9 +142,13 @@ func (s *Session) Append(m llm.Message) {
 
 // BeginTurn appends the message a turn opens with: the person's request. A compaction in the
 // middle of the turn keeps it verbatim (see Compact).
+//
+// What is said before the conversation (the recall, the pinned plan) is another one from here on, so
+// the model's signed thinking of earlier turns no longer matches it and is not sent again.
 func (s *Session) BeginTurn(m llm.Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.forgetThoughtsLocked()
 	s.messages = append(s.messages, m)
 	s.turnAt = len(s.messages)
 }
@@ -294,6 +300,32 @@ func (s *Session) Compact(ctx context.Context) error {
 	if !s.NeedsCompaction() {
 		return nil
 	}
+	return s.fold(ctx)
+}
+
+// Overflowed compacts a conversation the provider refused as too long, whatever the figures say: the
+// window of a model nobody has heard of is a guess, and what was refused is a better one.
+func (s *Session) Overflowed(ctx context.Context) error {
+	s.mu.Lock()
+	s.Window = min(s.Window, EstimateTokens(s.messagesLocked()))
+	s.mu.Unlock()
+	return s.Fold(ctx)
+}
+
+// Fold compacts now, for a caller that has another way to make room when this one makes none
+// (CutLongParts): it fails when only the request could be folded, because that one stays.
+func (s *Session) Fold(ctx context.Context) error {
+	s.mu.Lock()
+	onlyRequest := s.turnAt == 1 && s.cutLocked() == 1
+	s.mu.Unlock()
+	if onlyRequest {
+		return errors.New("only the request and the messages kept verbatim are left")
+	}
+	return s.fold(ctx)
+}
+
+// fold is the compaction itself (see Compact).
+func (s *Session) fold(ctx context.Context) error {
 	removed, carried, gen, sum, err := s.compactionInput()
 	if err != nil {
 		return err
@@ -316,9 +348,18 @@ func (s *Session) Compact(ctx context.Context) error {
 	// that were summarised. The rest is copied out so the removed prefix is not kept alive.
 	s.summary = summary
 	s.messages = append(s.keptRequest(len(removed)), s.messages[len(removed):]...)
+	s.forgetThoughtsLocked()
 	s.compactions++
 	s.lastErr = nil
 	return nil
+}
+
+// forgetThoughtsLocked clears the signed thinking of the history, for when what comes before it is
+// about to change (see llm.Message.Signed). The caller holds the lock.
+func (s *Session) forgetThoughtsLocked() {
+	for i := range s.messages {
+		s.messages[i].Signed = nil
+	}
 }
 
 // keptRequest is what a compaction that folds the first n messages keeps in front of the rest:
@@ -369,29 +410,88 @@ func isNil(sum Summariser) bool {
 func (s *Session) compactionInput() ([]llm.Message, string, int, Summariser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	keep := s.KeepRecent
-	if keep < 1 {
-		keep = DefaultKeepRecent
-	}
-	if len(s.messages) <= keep {
+	cut := s.cutLocked()
+	if cut < 1 {
 		// Nothing to summarise yet: the window is smaller than the tail that must stay
 		// verbatim, which no amount of summarising can fix. Reporting it is better than
 		// looping.
 		return nil, "", 0, nil, fmt.Errorf(
 			"the context is full but only %d messages are held, fewer than the %d kept verbatim",
-			len(s.messages), keep)
-	}
-	cut := len(s.messages) - keep
-	// A tool result whose assistant call is being removed must go too, or the remaining
-	// history starts with an orphan the provider rejects.
-	for cut < len(s.messages) && s.messages[cut].Role == "tool" {
-		cut++
+			len(s.messages), s.keepLocked())
 	}
 	if s.Summariser == nil {
 		s.lastErr = ErrNoSummariser
 		return nil, "", 0, nil, s.lastErr
 	}
 	return append([]llm.Message(nil), s.messages[:cut]...), s.summary, s.compactions, s.Summariser, nil
+}
+
+// keepLocked is how many of the newest messages stay verbatim.
+func (s *Session) keepLocked() int {
+	if s.KeepRecent < 1 {
+		return DefaultKeepRecent
+	}
+	return s.KeepRecent
+}
+
+// cutLocked is how many of the first messages a compaction folds, zero or less when there are none.
+// A tool result whose assistant call is being removed goes too, or the remaining history would start
+// with an orphan the provider rejects. When that would take every message, a round of more calls than
+// the tail is long, that round is kept whole instead: its results are the ones the model has not read
+// yet. The caller holds the lock.
+func (s *Session) cutLocked() int {
+	cut := len(s.messages) - s.keepLocked()
+	if cut < 1 {
+		return cut
+	}
+	isResult := func(m llm.Message) bool { return m.Role == "tool" }
+	if on := slices.IndexFunc(s.messages[cut:], func(m llm.Message) bool { return !isResult(m) }); on >= 0 {
+		return cut + on
+	}
+	for cut > 0 && isResult(s.messages[cut]) {
+		cut--
+	}
+	if len(s.messages[cut].ToolCalls) == 0 {
+		return len(s.messages) // results that answer no call
+	}
+	return cut
+}
+
+// CutLongParts is what is left when a compaction cannot make room: it cuts the middle out of every tool
+// result, and every argument of a call, longer than limit bytes. It reports whether it cut any.
+func (s *Session) CutLongParts(limit int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := EstimateTokens(s.messages)
+	for i := range s.messages {
+		m := &s.messages[i]
+		if m.Role == "tool" {
+			m.Content = cutMiddle(m.Content, limit)
+		}
+		// The calls are copied: the slice is the one the caller appended.
+		m.ToolCalls = slices.Clone(m.ToolCalls)
+		for j := range m.ToolCalls {
+			m.ToolCalls[j].Function.Arguments = cutArguments(m.ToolCalls[j].Function, limit)
+		}
+	}
+	s.forgetThoughtsLocked()
+	return EstimateTokens(s.messages) < before
+}
+
+// cutArguments are the arguments of a call with every text in them cut to limit bytes. Short ones, and
+// any that are not an object, stay as they are.
+func cutArguments(call llm.FunctionCall, limit int) json.RawMessage {
+	args := map[string]any{}
+	if len(call.Arguments) <= limit || call.DecodeArguments(&args) != nil {
+		return call.Arguments
+	}
+	for name, value := range args {
+		if text, ok := value.(string); ok {
+			args[name] = cutMiddle(text, limit)
+		}
+	}
+	data, _ := json.Marshal(args)
+	return data
 }
 
 // compactPrompt is what the summariser is asked. It is written as an instruction to a

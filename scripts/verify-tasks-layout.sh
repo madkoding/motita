@@ -32,7 +32,7 @@ if [ -z "$CSS_NAME" ]; then
 else
   ok "stylesheet named by the page: $CSS_NAME"
   css="$(curl -fsS "$BASE/$CSS_NAME")"
-  # The classes are plain CSS in index.css precisely because the Tailwind
+  # The classes are plain CSS in web/src/styles precisely because the Tailwind
   # utilities this project disables emit nothing - so their PRESENCE in the
   # served file is the first thing to check, not an assumption.
   for c in tasks-panel tasks-body tasks-form tasks-list-column tasks-list task-tag task-countdown; do

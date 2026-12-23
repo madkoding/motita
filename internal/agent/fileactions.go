@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -37,9 +38,11 @@ const (
 
 // runFileAction carries out a write_file or edit_file action. It reports whether the kind was
 // one of them, what to show the model, and an error only for a REFUSAL (read-only mode, a path
-// outside the workspace): those are the run's rules, like a policy refusal. A search that does not
-// match is a fact about the file, shown to the model like a command's failing output.
-func (a *Agent) runFileAction(kind string, action Command) (handled bool, out string, refusal error) {
+// outside the workspace, one that is kept from the agent or that the user did not approve):
+// those are the run's rules, like a policy refusal. A search that does not match is a fact about the file, shown to the model like a command's failing output.
+func (a *Agent) runFileAction(ctx context.Context, kind string, action Command) (
+	handled bool, out string, refusal error,
+) {
 	if kind != "write_file" && kind != "edit_file" {
 		return false, "", nil
 	}
@@ -52,9 +55,17 @@ func (a *Agent) runFileAction(kind string, action Command) (handled bool, out st
 	if err != nil {
 		return true, refusedText(err.Error()), err
 	}
-	if why := fakeCheckFile(kind, rel, fileActionText(kind, body)); why != "" {
+	edit, badBlock := action.replacement(kind, body)
+	text := body
+	if kind == "edit_file" {
+		text = edit.replace
+	}
+	if why := fakeCheckFile(kind, rel, text); why != "" {
 		err := errors.New(why)
 		return true, refusedText(why), err
+	}
+	if err := a.mayWriteFile(ctx, kind, strings.TrimSpace(rel), path); err != nil {
+		return true, refusedText(err.Error()), err
 	}
 	if kind == "write_file" {
 		// #nosec G301 -- a folder of the project, checked to be inside its root by resolve.
@@ -67,44 +78,58 @@ func (a *Agent) runFileAction(kind string, action Command) (handled bool, out st
 		}
 		return true, fmt.Sprintf("[wrote %s: %d bytes]", rel, len(body)), nil
 	}
-	return true, editFile(path, rel, body), nil
+	if badBlock != "" {
+		return true, badBlock, nil
+	}
+	return true, edit.apply(path, rel), nil
 }
 
 // refusedText is how a refusal reads to the model.
 func refusedText(why string) string { return "[refused: " + why + "]" }
 
-// fileActionText is the text a file action puts into the file: the whole content of a write_file
-// and the replacement of an edit_file.
-func fileActionText(kind, body string) string {
-	if kind == "write_file" {
-		return body
+// fileEdit is one replacement in a file.
+type fileEdit struct{ search, replace string }
+
+// replacement is what an edit_file changes: the text given as arguments of their own (direct mode),
+// used exactly as it is, or the one the block of markers in body holds. problem says what is wrong
+// with the block; the replacement read from it is kept, for the check that runs before it is told.
+func (c Command) replacement(kind, body string) (edit fileEdit, problem string) {
+	if kind != "edit_file" {
+		return fileEdit{}, ""
 	}
-	block := strings.TrimSuffix(strings.TrimSuffix(body, "\n"), editReplace)
-	_, replace, _ := strings.Cut(block, editDivider)
-	return replace
+	if c.edit != nil {
+		return *c.edit, ""
+	}
+	return parseEdit(body)
 }
 
-// editFile applies one search/replace block and says what happened. The search text must occur
-// EXACTLY ONCE: zero means the model's picture of the file is wrong, more than one means the
-// edit is ambiguous, and guessing either way would write the wrong place.
-func editFile(path, rel, block string) string {
+// parseEdit reads one search/replace block.
+func parseEdit(block string) (edit fileEdit, problem string) {
 	block = strings.TrimSuffix(block, "\n")
-	if !strings.HasPrefix(block, editSearch) || !strings.HasSuffix(block, editReplace) {
-		return "[failed: an edit_file block is the path on the first line, then " +
-			strings.TrimSpace(editSearch) + ", the exact current text, =======, the new text, " +
-			strings.TrimPrefix(editReplace, "\n") + "]"
-	}
 	inner := strings.TrimSuffix(strings.TrimPrefix(block, editSearch), editReplace)
 	search, replace, ok := strings.Cut(inner, editDivider)
 	if !ok {
 		// An empty replacement leaves the divider without its trailing newline.
-		if s, found := strings.CutSuffix(inner, "\n======="); found {
-			search, replace, ok = s, "", true
-		}
+		search, ok = strings.CutSuffix(inner, "\n=======")
 	}
-	if !ok || search == "" {
-		return "[failed: the block needs the current text, a ======= line, and the new text]"
+	edit = fileEdit{search: search, replace: replace}
+	switch {
+	case !strings.HasPrefix(block, editSearch) || !strings.HasSuffix(block, editReplace):
+		return edit, "[failed: an edit_file block is the path on the first line, then " +
+			strings.TrimSpace(editSearch) + ", the exact current text, =======, the new text, " +
+			strings.TrimPrefix(editReplace, "\n") + "]"
+	case !ok || search == "":
+		return edit, "[failed: the block needs the current text, a ======= line, and the new text]"
+	default:
+		return edit, ""
 	}
+}
+
+// apply makes the replacement and says what happened. The search text must occur EXACTLY ONCE: zero
+// means the model's picture of the file is wrong, more than one means the edit is ambiguous, and
+// guessing either way would write the wrong place.
+func (e fileEdit) apply(path, rel string) string {
+	search, replace := e.search, e.replace
 	data, err := os.ReadFile(path) // #nosec G304 -- a project file, inside the root resolve checked.
 	if err != nil {
 		return fmt.Sprintf("[failed: %v]", err)

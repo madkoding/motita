@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -307,13 +308,17 @@ func TestResponsesStreamEvents(t *testing.T) {
 		`data: {"type":"response.reasoning_text.delta","delta":""}` + "\n" +
 		`data: {"type":"response.output_item.done","item":{"type":"message"}}` + "\n" +
 		`data: {"type":"response.output_text.delta","delta":"ok"}` + "\n" +
+		`data: {"type":"response.completed","response":{}}` + "\n" +
 		"data: [DONE]\n"
 	text, thinking, reply, err := drain(t, codexStream(t, body, nil))
 	if err != nil || text != "ok" || thinking != "thinking" || reply.Content != "ok" {
-		t.Errorf("text=%q thinking=%q reply=%+v err=%v (EOF after text is a finished reply)", text, thinking, reply, err)
+		t.Errorf("text=%q thinking=%q reply=%+v err=%v", text, thinking, reply, err)
 	}
-	if _, _, _, err := drain(t, codexStream(t, "data: [DONE]\n", nil)); err == nil {
-		t.Error("a stream with nothing in it must be an error")
+	// The final event says the response is over: without it the stream was cut, text or not.
+	for _, cut := range []string{"", `data: {"type":"response.output_text.delta","delta":"half"}` + "\n"} {
+		if _, _, _, err := drain(t, codexStream(t, cut+"data: [DONE]\n", nil)); !errors.Is(err, ErrCut) {
+			t.Errorf("a stream with no final event: %v", err)
+		}
 	}
 }
 
@@ -333,10 +338,10 @@ func TestResponsesStreamEndings(t *testing.T) {
 		{
 			"incomplete empty",
 			`data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}` + "\n",
-			"max_output_tokens",
+			"",
 			"",
 		},
-		{"incomplete no reason", `data: {"type":"response.incomplete","response":{}}` + "\n", "unknown", ""},
+		{"incomplete no reason", `data: {"type":"response.incomplete","response":{}}` + "\n", "", ""},
 		{"failed", `data: {"type":"response.failed","response":{"error":{"message":"overloaded"}}}` + "\n", "overloaded", ""},
 		{"failed bare", `data: {"type":"response.failed","response":{}}` + "\n", "the response failed", ""},
 		{"error", `data: {"type":"error","code":"rate_limit","message":"slow"}` + "\n", "rate_limit slow", ""},

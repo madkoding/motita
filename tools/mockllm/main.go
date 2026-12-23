@@ -7,6 +7,9 @@
 //	Execution -> attempt 1: writes INVALID content (the anchor must fail)
 //	             attempt 2: writes valid-content (the anchor must pass)
 //
+// In direct mode (agent.direct) it makes the same two attempts through tool calls, whose arguments
+// arrive in pieces (-argument-piece), as real providers send them.
+//
 // It is pure Go and cross-compiled for linux/386, so it runs inside the same
 // 32-bit container as the agent: the test needs no external network and no keys.
 // It implements the three dialects (openai, anthropic, gemini) so any of them can
@@ -261,6 +264,9 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		content = msg
 	}
 	if dialect == "openai" && wantsStream(body) {
+		if streamDirect(w, body) {
+			return
+		}
 		if planWantsCommand(text) {
 			streamCommand(w)
 			return
@@ -353,8 +359,19 @@ func planWantsCommand(text string) bool {
 }
 
 // streamCommand answers plan mode's first round as a provider that thinks, says what it is about to
-// do and calls execute_command does: reasoning tokens, a sentence, then the tool call.
+// do and calls execute_command does.
 func streamCommand(w http.ResponseWriter) {
+	streamCall(w, "Let me look at the workspace first.", "execute_command", map[string]string{"command": planCommand})
+}
+
+// argumentPiece is how many bytes of a call's arguments go in one fragment of the stream, which is how
+// every provider sends them; zero sends them whole. A client that only ever met whole arguments in its
+// tests is one that breaks on the first real call.
+var argumentPiece = 9
+
+// streamCall streams a reply that thinks, says a sentence and calls one tool: reasoning tokens, the
+// text, the call with its name and no arguments, then the arguments in pieces.
+func streamCall(w http.ResponseWriter, say, name string, args map[string]string) {
 	w.Header().Set(headerContentType, "text/event-stream")
 	flusher, _ := w.(http.Flusher)
 	frame := func(delta map[string]any, finish string) {
@@ -369,15 +386,61 @@ func streamCommand(w http.ResponseWriter) {
 		}
 		time.Sleep(streamChunk())
 	}
-	frame(map[string]any{"reasoning_content": "The question is about the workspace. "}, "")
-	frame(map[string]any{"reasoning_content": "Listing it is the quickest way to answer."}, "")
-	frame(map[string]any{"content": "Let me look at the workspace first."}, "")
-	args, _ := json.Marshal(map[string]string{"command": planCommand})
-	frame(map[string]any{"tool_calls": []any{map[string]any{
-		"index": 0, "id": "call_1", "type": "function",
-		"function": map[string]string{"name": "execute_command", "arguments": string(args)},
-	}}}, "tool_calls")
+	frame(map[string]any{"reasoning_content": "The request is about the workspace. "}, "")
+	frame(map[string]any{"reasoning_content": "One call is enough for now."}, "")
+	frame(map[string]any{"content": say}, "")
+	data, _ := json.Marshal(args)
+	rest := string(data)
+	first := map[string]any{"index": 0, "id": "call_1", "type": "function",
+		"function": map[string]string{"name": name, "arguments": ""}}
+	if argumentPiece == 0 {
+		first["function"] = map[string]string{"name": name, "arguments": rest}
+		rest = ""
+	}
+	frame(map[string]any{"tool_calls": []any{first}}, "")
+	for len(rest) > 0 {
+		n := min(argumentPiece, len(rest))
+		frame(map[string]any{"tool_calls": []any{map[string]any{
+			"index": 0, "function": map[string]string{"arguments": rest[:n]},
+		}}}, "")
+		rest = rest[n:]
+	}
+	frame(map[string]any{}, "tool_calls")
 	fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+// directAnswer is direct mode's answer once the file is written.
+const directAnswer = "I wrote report.txt with the requested content."
+
+// streamDirect answers a round of direct mode, which offers write_file, and reports whether the request
+// is one. It gets it wrong first, like the phased script: it writes invalid content, answers that it is
+// done, and writes the right one when the gate sends it back.
+func streamDirect(w http.ResponseWriter, body []byte) bool {
+	var req struct {
+		Messages []struct {
+			Role string `json:"role"`
+		} `json:"messages"`
+	}
+	if !strings.Contains(string(body), `"name":"write_file"`) || json.Unmarshal(body, &req) != nil {
+		return false
+	}
+	wrote := 0
+	for _, m := range req.Messages {
+		if m.Role == "tool" {
+			wrote++
+		}
+	}
+	switch {
+	case wrote > 0 && req.Messages[len(req.Messages)-1].Role == "tool":
+		stream(w, "direct", directAnswer)
+	case wrote > 0:
+		streamCall(w, "The content was wrong; writing it again.", "write_file",
+			map[string]string{"path": "report.txt", "content": "content-valid"})
+	default:
+		streamCall(w, "Writing the report.", "write_file",
+			map[string]string{"path": "report.txt", "content": "content-invalid"})
+	}
+	return true
 }
 
 // scriptedReply allows fixed replies through the prompt, used by other tests in
@@ -407,6 +470,8 @@ func main() {
 	// scripts start this process inside a container and passing a flag is clearer than relying on
 	// the environment surviving that boundary.
 	delay := flag.Int64("delay-ms", envDelayMS(), "delay every reply by this many milliseconds")
+	flag.IntVar(&argumentPiece, "argument-piece", argumentPiece,
+		"bytes of a tool call's arguments in each streamed fragment; 0 sends them whole")
 	flag.Parse()
 	atomic.StoreInt64(&replyDelayMS, *delay)
 

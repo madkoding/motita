@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,6 +100,31 @@ func TestAScheduledFiringStartsInItsThreadNotInTheSession(t *testing.T) {
 	if !th.isRunning() || main.isRunning() {
 		t.Errorf("thread running %v, session running %v: want the run in the thread only",
 			th.isRunning(), main.isRunning())
+	}
+}
+
+// TestRunNowUsesTheTasksOwnThread: a task started by hand runs where the clock would run it, so its
+// reports stay together, and the answer says where that is.
+func TestRunNowUsesTheTasksOwnThread(t *testing.T) {
+	g := newRouteRig(t)
+	st := withScheduleStore(t, g.srv)
+	rec := scheduleOn(t, st, g.main.ID)
+	t.Cleanup(func() {
+		for _, c := range g.srv.snapshot() {
+			c.cancelRun()
+		}
+	})
+	w := postJSON(t, g.srv, "/v1/schedules/"+rec.ID+"/run", testToken, "")
+	th := reload(t, st, rec.ID).RunSessionID
+	if w.Code != http.StatusAccepted || th == "" || !strings.Contains(w.Body.String(), `"run_session_id":"`+th+`"`) {
+		t.Fatalf("%d %s, the task's thread is %q", w.Code, w.Body, th)
+	}
+	if convNamed(t, g.srv, g.main.ID).isRunning() {
+		t.Error("the run is in the person's session")
+	}
+	// The copy of the record a firing holds may be older than the thread.
+	if c := g.srv.firingConversation(rec); c.id != th {
+		t.Errorf("the next firing runs in %s, want %s", c.id, th)
 	}
 }
 

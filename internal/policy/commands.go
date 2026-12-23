@@ -1,24 +1,23 @@
 package policy
 
-// Commands reads a line the way the policy does and returns the words of each command in it, in
-// order: the pieces a pipe, a chain or a `;` separates, with heredoc bodies, redirections and the
-// control words of a loop or a branch left out. `git add . && git commit -m "a && b"` is two
-// commands, and the quoted `&&` is not a third. It never fails: a line it cannot split further
-// comes back as one command.
-func Commands(line string) [][]string {
-	main, _ := splitHeredocs(line)
-	var out [][]string
-	for _, seg := range lineSegments(main) {
-		if seg.redirect {
-			continue
+import "github.com/madkoding/motita/internal/shellread"
+
+// commandsOf are the words of every command of a script, those of its substitutions included, with
+// the bodies of its heredocs.
+func commandsOf(s *shellread.Script) (commands [][]string, bodies []string) {
+	for _, c := range s.Commands {
+		if words := texts(c.Words); c.Kind == shellread.Simple && len(words) > 0 {
+			commands = append(commands, words)
 		}
-		words, syntax := stripShellKeyword(seg.words)
-		if syntax || len(words) == 0 {
-			continue
+		for _, h := range c.Heredocs {
+			bodies = append(bodies, h.Body)
 		}
-		out = append(out, words)
+		for _, sub := range c.Subs {
+			inner, docs := commandsOf(sub)
+			commands, bodies = append(commands, inner...), append(bodies, docs...)
+		}
 	}
-	return out
+	return commands, bodies
 }
 
 // IsBuiltin says a word is run by the shell itself (cd, echo, export...) rather than being a

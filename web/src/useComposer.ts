@@ -32,6 +32,12 @@ function composedText(input: string, tags: ActiveTag[]): string {
   return choose(argText, tagText + " " + argText, tagText);
 }
 
+// putBack is the field with a message that could not be sent back in it: ahead of what was typed
+// since, never in its place.
+export function putBack(message: string, typedSince: string): string {
+  return [message, typedSince].filter((part) => part.trim()).join("\n");
+}
+
 // namedBy says whether a command is the one a word names, by its name or by an alias.
 function namedBy(c: SlashCommand, word: string): boolean {
   return (
@@ -164,23 +170,40 @@ export function useComposer({
     setSlashPopup(null);
   };
 
-  // clear empties the composer once what it held has been dealt with.
-  const clear = () => {
+  // giveBack puts a message that did not reach the gateway back in the field.
+  const giveBack = (message: string) =>
+    setInput((since) => putBack(message, since));
+
+  // take empties the composer once what it held is on its way, and answers how to give it back
+  // (the text with its commands, and the files) when it does not get there: nothing typed is lost.
+  const take = () => {
+    const message = composedText(input, activeTags);
+    const returnFiles = files.takeAttachments();
     setInput("");
     setActiveTags([]);
-    files.clearAttachments();
+    return () => {
+      giveBack(message);
+      returnFiles();
+    };
+  };
+
+  // deliver empties the composer, sends what it held, and gives it back when the gateway did not
+  // take it.
+  const deliver = async (sending: () => Promise<boolean>) => {
+    const undo = take();
+    if (!(await sending())) {
+      undo();
+    }
   };
 
   // sendInNewSession opens a conversation for a message typed with none on screen, then sends
   // it there: the first message IS the start of the conversation, with nothing to click first.
-  // When no conversation could be opened the message goes back to the field, not lost.
+  // It answers false when no conversation could be opened.
   const sendInNewSession = async (text: string) => {
-    const id = await startSession();
-    if (!id) {
-      setInput(text);
-      return;
+    if (!(await startSession())) {
+      return false;
     }
-    stream.submit(text);
+    return stream.submit(text);
   };
 
   // send does what the composer holds: /agents opens the agents drawer, a shell line runs in the
@@ -191,7 +214,7 @@ export function useComposer({
     const typed = composedText(input, activeTags);
     if (typed === "/agents") {
       drawers.showAgents();
-      clear();
+      take();
       return;
     }
     if (!typed && files.attachments.length === 0) {
@@ -199,25 +222,18 @@ export function useComposer({
     }
     const shellLine = shellCommandOf(typed);
     if (shellLine && files.attachments.length === 0) {
-      clear();
+      take();
       void runShellLine(shellLine);
       return;
     }
     const text = withAttachments(typed, files.attachments);
     if (runningRef.current) {
-      clear();
-      stream.sendWhileRunning(text);
-      return;
+      void deliver(() => stream.sendWhileRunning(text));
+    } else if (sessionRef.current) {
+      void deliver(() => stream.submit(text));
+    } else {
+      void deliver(() => sendInNewSession(text));
     }
-    if (!sessionRef.current) {
-      clear();
-      void sendInNewSession(text);
-      return;
-    }
-    // Remove placeholder messages (.kind) before the first real turn.
-    rs.setMessages((prev) => prev.filter((m) => m.kind !== "kind"));
-    clear();
-    stream.submit(text);
   };
 
   // handleSubmit is called when the form is submitted.
@@ -319,6 +335,7 @@ export function useComposer({
   return {
     input,
     setInput,
+    giveBack,
     slashCommands,
     setSlashCommands,
     slashPopup,

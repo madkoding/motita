@@ -6,14 +6,12 @@
 // instead of needing a cast each. It is types only: nothing reaches the bundle.
 declare const self: ServiceWorkerGlobalScope;
 
-// Minimal service worker: the shell always from the network, everything else cache-first.
+// Minimal service worker: the document always from the network, what the build names by its content
+// (/assets/) from the cache, and the rest from the cache while a fresh copy is fetched behind it.
 // This is ~2 KB minified vs. ~50 KB for Workbox's generated SW.
 
-// Bumping this name is what retires the previous generation of the cache: `activate` deletes every
-// shell cache that is not this one, so a worker that was broken (or served a shell from a stale
-// build) does not leave its entries behind for the next one to match.
-const SHELL_PREFIX = "motita-shell-";
-const SHELL_CACHE = SHELL_PREFIX + "v21";
+const HASH_FACTOR = 31;
+const HASH_RADIX = 36;
 
 // Shell assets to pre-cache on install. The PWA plugin injects the actual
 // build manifest entries here via self.__WB_MANIFEST.
@@ -28,12 +26,28 @@ const SHELL_CACHE = SHELL_PREFIX + "v21";
 //     it made `cache.addAll` reject the WHOLE install on a 404, leaving the previous worker in
 //     place forever. Measured: of 84 precache entries the served worker listed, `index.html` was
 //     the only one that 404'd, and the cache stayed empty.
-const precacheAssets: string[] = (
+const manifest: { url: string; revision?: string | null }[] =
   (self as ServiceWorkerGlobalScope & { __WB_MANIFEST?: { url: string }[] })
-    .__WB_MANIFEST ?? []
-)
+    .__WB_MANIFEST ?? [];
+const precacheAssets: string[] = manifest
   .map((e) => e.url)
   .filter((url: string) => !isDocument(url));
+
+// The cache is named after the build: a hash of the manifest, which holds the bundle's name (it
+// changes with any script of the page) and the revision of every file whose name does not. Each new
+// build thus starts a cache of its own and `activate` deletes every other shell cache, so the files
+// of past builds do not pile up and a broken worker leaves nothing for the next one to match.
+const SHELL_PREFIX = "motita-shell-";
+const SHELL_CACHE = SHELL_PREFIX + hashOf(JSON.stringify(manifest));
+
+/** A short hash of a text: it only has to differ from one build to the next. */
+function hashOf(text: string): string {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) {
+    h = (Math.imul(h, HASH_FACTOR) + text.charCodeAt(i)) >>> 0;
+  }
+  return h.toString(HASH_RADIX);
+}
 
 /** The shell document, under any of the names the build might give it. */
 function isDocument(url: string): boolean {
@@ -80,8 +94,13 @@ self.addEventListener("activate", (event: ExtendableEvent) => {
 self.addEventListener("fetch", (event: FetchEvent) => {
   const url = new URL(event.request.url);
 
-  // Never cache API calls — the gateway is the source of truth.
-  if (url.pathname.startsWith("/v1/")) {
+  // Never cache API calls — the gateway is the source of truth — nor answer a request that asks for
+  // the network itself: the page reads "/" that way to learn that the gateway was updated.
+  if (
+    url.pathname.startsWith("/v1/") ||
+    event.request.method !== "GET" ||
+    event.request.cache === "no-store"
+  ) {
     return;
   }
 
@@ -98,10 +117,7 @@ self.addEventListener("fetch", (event: FetchEvent) => {
         .then((response) => {
           // A successful navigation refreshes the offline copy. `response.ok` matters: caching a
           // 404 or a 500 would make the next offline visit show that error as if it were the app.
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put("/", clone));
-          }
+          event.waitUntil(keep("/", response));
           return response;
         })
         .catch(() =>
@@ -111,26 +127,39 @@ self.addEventListener("fetch", (event: FetchEvent) => {
     return;
   }
 
-  // Everything else: cache-first. Safe because the build names these by content hash
-  // (`index-DDsmlomn.js`), so a cache hit is by construction the file that was asked for — the
-  // name changes whenever the bytes do.
   event.respondWith(
     caches.match(event.request).then((cached) => {
-      if (cached) {
+      // The build names these by content hash (`index-DDsmlomn.js`), so a cache hit is by
+      // construction the file that was asked for: the name changes whenever the bytes do.
+      if (cached && url.pathname.startsWith("/assets/")) {
         return cached;
       }
-      return fetch(event.request).then((response) => {
-        if (response.ok) {
-          const clone = response.clone();
-          caches
-            .open(SHELL_CACHE)
-            .then((cache) => cache.put(event.request, clone));
-        }
+      // Every other file keeps its name when its content changes (theme-init.js, the icons, the
+      // fonts), so the copy answers at once and the next visit gets what the server has now.
+      const fresh = fetch(event.request).then((response) => {
+        event.waitUntil(keep(event.request, response));
         return response;
       });
+      if (cached) {
+        event.waitUntil(fresh.catch(() => undefined));
+      }
+      return cached ?? fresh;
     }),
   );
 });
+
+// keep stores a copy of an answer. An error is not kept: the next offline visit would show it as if
+// it were the file. A copy that cannot be stored (no space left) costs the cache, not the answer.
+function keep(request: Request | string, response: Response): Promise<void> {
+  if (!response.ok) {
+    return Promise.resolve();
+  }
+  const copy = response.clone();
+  return caches
+    .open(SHELL_CACHE)
+    .then((cache) => cache.put(request, copy))
+    .catch(() => undefined);
+}
 
 // A push from the gateway (a CI that ended, sent while the page may be closed): the notification
 // it describes. The page tells the same news with its own toast, so a window on screen is left to

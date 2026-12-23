@@ -171,7 +171,7 @@ function TaskForm() {
 export function ScheduledTasksModal() {
   const { closeScheduledTasks } = useApp().schedules;
   return (
-    <ModalBackdrop onClose={closeScheduledTasks}>
+    <ModalBackdrop onClose={closeScheduledTasks} label={t("Scheduled tasks")}>
       <div class="tasks-panel frosted rounded-2xl border border-white/10 w-full max-w-md p-5 shadow-2xl">
         <div class="tasks-head flex items-center gap-2 mb-4">
           <IconClock size={20} class="text-accent" />

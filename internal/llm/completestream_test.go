@@ -150,7 +150,7 @@ func TestCompleteStreamFallsBackToAPlainCompletion(t *testing.T) {
 		r.Body.Read(b)
 		if strings.Contains(string(b), `"stream":true`) {
 			// Not SSE at all: the parser finds no data line and the stream ends empty.
-			fmt.Fprint(w, `{"choices":[{"message":{"content":"ignored"}}]}`)
+			fmt.Fprint(w, "<html>streaming is not available here</html>")
 			return
 		}
 		fmt.Fprint(w, `{"choices":[{"message":{"content":"plain answer"}}]}`)

@@ -25,26 +25,7 @@ type Resource struct {
 
 // Resources lists everything the server offers, following its pages.
 func (c *Client) Resources(ctx context.Context) ([]Resource, error) {
-	var all []Resource
-	cursor := ""
-	for {
-		params := map[string]any{}
-		if cursor != "" {
-			params["cursor"] = cursor
-		}
-		var page struct {
-			Resources  []Resource `json:"resources"`
-			NextCursor string     `json:"nextCursor"`
-		}
-		if err := c.Request(ctx, "resources/list", params, &page); err != nil {
-			return nil, err
-		}
-		all = append(all, page.Resources...)
-		if page.NextCursor == "" {
-			return all, nil
-		}
-		cursor = page.NextCursor
-	}
+	return pages[Resource](ctx, c, "resources/list")
 }
 
 // ReadResource returns the text of a resource. A binary one is not carried: it has no use as

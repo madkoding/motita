@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+	"unicode/utf8"
 )
 
 func TestLessonsAreKeptOncePerLineAndBounded(t *testing.T) {
@@ -152,5 +155,88 @@ func TestTheLessonsFileDoesNotFollowASymlinkOutOfTheWorkspace(t *testing.T) {
 	}
 	if got := Lessons(filepath.Join(dir, "missing")); got != nil {
 		t.Errorf("no workspace, no lessons: %v", got)
+	}
+}
+
+// F174: the file was read, added to and written back with nothing held, so of twenty sessions that
+// finished at once three kept their lesson.
+func TestLessonsWrittenAtOnceAreAllKept(t *testing.T) {
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	errs := make(chan error, 20)
+	for i := range 20 {
+		wg.Go(func() { errs <- RecordLessons(dir, []string{fmt.Sprintf("lesson %d", i)}) })
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	if got := Lessons(dir); len(got) != 20 {
+		t.Errorf("%d of 20 lessons were kept: %q", len(got), got)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, lessonsLock)); err == nil {
+		t.Error("the lock was left in the project")
+	}
+}
+
+// A lock another process holds is waited for, up to a limit; one left by a process that died is
+// taken over.
+func TestTheLessonsLockIsWaitedForAndTakenOverWhenStale(t *testing.T) {
+	stale, wait := lockStale, lockWait
+	t.Cleanup(func() { lockStale, lockWait = stale, wait })
+	lockStale, lockWait = time.Hour, 20*time.Millisecond
+	dir := t.TempDir()
+	lock := filepath.Join(dir, lessonsLock)
+	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordLessons(dir, []string{"x"}); err == nil || !strings.Contains(err.Error(), "another process") {
+		t.Errorf("err = %v, want the reason nothing was written", err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(lock, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordLessons(dir, []string{"x"}); err != nil || len(Lessons(dir)) != 1 {
+		t.Errorf("a lock left behind must be taken over: %v, %q", err, Lessons(dir))
+	}
+	// A lock that cannot be created at all is reported at once.
+	empty := t.TempDir()
+	root, err := os.OpenRoot(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, err := lockLessons(root); err == nil {
+		t.Error("no folder for the lock is an error")
+	}
+}
+
+// F174: lessons were cut by bytes, in the middle of a character.
+func TestLessonsAreCutBetweenCharacters(t *testing.T) {
+	got := oneLine("x" + strings.Repeat("ñ", 200))
+	if !utf8.ValidString(got) || utf8.RuneCountInString(got) != maxLessonRunes+1 {
+		t.Errorf("oneLine = %q", got)
+	}
+	dir := t.TempDir()
+	var many []string
+	for i := range 40 {
+		many = append(many, fmt.Sprintf("%02d %s", i, strings.Repeat("ñ", 80)))
+	}
+	if err := RecordLessons(dir, many); err != nil {
+		t.Fatal(err)
+	}
+	ctx := strings.TrimPrefix(LessonsContext(dir), lessonsHeader)
+	if !utf8.ValidString(ctx) || !strings.HasPrefix(ctx, "- ") || !strings.Contains(ctx, "- 39 ") {
+		t.Errorf("the oldest lessons must go whole: %q", ctx)
+	}
+	if one := newest("x"+strings.Repeat("ñ", 50), 11); one != strings.Repeat("ñ", 5) {
+		t.Errorf("a line longer than the limit: %q", one)
 	}
 }

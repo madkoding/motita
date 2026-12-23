@@ -1,0 +1,642 @@
+/* ─── The session modal ───────────────────────────────────────────
+ * A small centred card while the conversation is being put on screen: the transcript arriving,
+ * and its formulas, diagrams and emoji being built. Deliberately NOT a full-bleed overlay — the
+ * reader keeps sight of the page taking shape underneath, and a card that covers everything
+ * would read as a blocked interface rather than a busy one.
+ *
+ * The scrim is a SIBLING of the scroll container: anything inside a scrolling box moves with the
+ * content, and this has to stay where it is while the page underneath changes height.
+ */
+.chat-modal-scrim {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 10, 15, 0.35);
+  z-index: 5;
+  pointer-events: none;
+  /* `transition: none` by default, so the modal can APPEAR in the same frame it is mounted: the
+   * reader is waiting, and an entrance animation only delays the information. The fade belongs to
+   * the exit and is opt-in through `.chat-modal-leaving`, which is applied one frame after the
+   * scrim appears — so the browser has a starting value to interpolate from. */
+  opacity: 1;
+  transition: none;
+}
+
+.chat-modal-leaving {
+  opacity: 0;
+  transition: opacity 220ms ease-out;
+}
+
+.chat-modal-leaving .chat-modal {
+  transform: translateY(-3px);
+}
+
+.chat-modal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.25);
+  background: rgb(var(--bg-rgb) / 0.92);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+.chat-spinner {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: block;
+}
+
+.chat-spinner svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  /* The mark takes its colour from here, so the theme can move it in one place; the path
+   * inherits it below rather than carrying the literal the caller passed in. */
+  color: hsl(228, 97%, 42%);
+}
+
+.chat-spinner svg path {
+  fill: currentColor;
+}
+
+.chat-modal-label {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: var(--t1);
+}
+
+/* The conversation is held INVISIBLE while the session is being read and parsed, and only then
+ * revealed. A loading mark over half-built answers shows the reader a page that is still changing
+ * shape — formulas arriving, diagrams growing, the text reflowing under their eyes — and the scroll
+ * is chasing a height that is not final. It is `opacity` and not `visibility`/`display` because the
+ * work has to KEEP HAPPENING underneath: the observer still has to see and measure what is in view,
+ * and the layout has to be real for the bottom to be computable.
+ *
+ * The TRANSITION lives on the container itself, not inside `.chat-loading`, and that is the whole
+ * difference between a fade and a jump: a transition declared only in the loading rule disappears
+ * in the same frame the class is removed, so the chat arrived at full opacity in ONE frame —
+ * reported by the reader as "it appears very suddenly". Declared here, both directions animate.
+ *
+ * The reveal is also staggered: `.chat-loading > *` holds the messages back for 120ms so the
+ * container's fade and the content's own arrival are not the same motion. */
+div[role="log"] {
+  transition: none;
+}
+
+/* Reveal: the transition lives on the state the element is ENTERING, and on BOTH levels. A
+ * transition declared only on the hidden state is dropped in the same frame the class is removed -
+ * that is what made the chat arrive at once, and what made the MESSAGES snap while the container
+ * faded (they kept their own `transition` only under `.chat-loading`, so their opacity and their
+ * 6px offset jumped). Reported as "it appears, but the height readjusts and it ends up wrong". */
+div[role="log"]:not(.chat-loading) {
+  opacity: 1;
+  transition: opacity var(--motion-slower) var(--ease-out);
+}
+
+.chat-loading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chat-loading > * {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+div[role="log"]:not(.chat-loading) > * {
+  opacity: 1;
+  transform: none;
+  /* The delay staggers the messages behind the container's own fade, so the reveal is one motion
+   * rather than everything at once. */
+  transition:
+    opacity var(--motion-slow) var(--ease-out) 120ms,
+    transform var(--motion-slow) var(--ease-out) 120ms;
+}
+
+/* The rotation is `animateTransform` INSIDE the SVG, so `prefers-reduced-motion` cannot stop
+ * it with a CSS `animation: none` — an SMIL timeline is not a CSS animation. Hiding the mark
+ * would remove the only sign that something is happening, so the label stays and it is the
+ * MARK that goes: the text says the same thing without moving. */
+@media (prefers-reduced-motion: reduce) {
+  .chat-spinner {
+    display: none;
+  }
+  /* The reveal still happens, it just stops being a motion: the reader keeps the information
+   * (the chat was not there, now it is) without the movement. */
+  div[role="log"],
+  div[role="log"] > *,
+  .chat-modal-scrim {
+    transition: none;
+  }
+}
+/* While the diagram module is being fetched there is nothing to show yet, and a
+ * spinner for something that usually resolves in milliseconds is noise. */
+.markdown-body .mermaid-block[data-done="pending"] {
+  min-height: 0;
+}
+
+/* ─── What could not be rendered ───────────────────────────────────
+ * A formula, a diagram or a highlighter that failed says so, and shows the source
+ * it was given. Silently rendering nothing would leave the reader unable to tell a
+ * wrong answer from a broken page. */
+.markdown-body .render-error {
+  border-left: 2px solid var(--c-red);
+  padding: 4px 8px;
+  margin: 4px 0;
+  background: rgba(255, 107, 107, 0.05);
+  font-size: 0.85em;
+}
+.markdown-body .render-error p {
+  margin: 0 0 2px;
+}
+.markdown-body .render-error pre {
+  margin: 2px 0;
+  font-size: 0.95em;
+}
+.markdown-body .render-error-reason {
+  color: var(--k-ff9b9b, #ff9b9b);
+}
+
+/* ─── Copy buttons ──────────────────────────────────────────────── */
+.markdown-body .copy-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 8px;
+  font-size: 0.72em;
+  font-family: var(--font-sans);
+  color: var(--color-accent);
+  background: rgb(var(--bg-rgb) / 0.7);
+  border: 1px solid rgb(var(--accent-rgb) / 0.25);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+/* Hidden until the block is hovered, but only where something CAN hover: a touch screen never
+ * does, and there the button stays visible or copying would be out of reach. Focus shows it
+ * too, so a keyboard reader finds it. */
+@media (hover: hover) {
+  .markdown-body .copy-btn,
+  .markdown-body .copy-msg-btn {
+    opacity: 0;
+  }
+}
+.markdown-body .copy-btn:focus-visible,
+.markdown-body .copy-msg-btn:focus-visible {
+  opacity: 1;
+}
+.markdown-body pre:hover .copy-btn {
+  opacity: 1;
+}
+.markdown-body .copy-btn:hover {
+  background: rgb(var(--accent-rgb) / 0.15);
+  border-color: var(--color-accent);
+}
+.markdown-body .copy-btn:active {
+  transform: scale(0.95);
+}
+
+.markdown-body .copy-msg-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 8px;
+  font-size: 0.72em;
+  font-family: var(--font-sans);
+  color: var(--color-accent);
+  background: rgb(var(--bg-rgb) / 0.7);
+  border: 1px solid rgb(var(--accent-rgb) / 0.2);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.markdown-body .markdown-body-wrap:hover .copy-msg-btn,
+.msg.agent:hover .copy-msg-btn {
+  opacity: 1;
+}
+.markdown-body .copy-msg-btn:hover {
+  background: rgb(var(--accent-rgb) / 0.15);
+  border-color: var(--color-accent);
+}
+.markdown-body .copy-msg-btn:active {
+  transform: scale(0.95);
+}
+
+/* Read aloud: the speaker of an answer, in its bottom right corner. Revealed like the copy
+ * button where something can hover, always shown on a touch screen, and kept in sight while its
+ * answer is being read so the reader can stop it. */
+.msg.agent .speak-msg-btn {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 22px;
+  padding: 2px 6px;
+  color: var(--color-accent);
+  background: rgb(var(--bg-rgb) / 0.7);
+  border: 1px solid rgb(var(--accent-rgb) / 0.2);
+  border-radius: 3px;
+  cursor: pointer;
+  transition:
+    opacity 0.2s ease-out,
+    background-color 0.2s ease-out,
+    border-color 0.2s ease-out;
+}
+@media (hover: hover) {
+  .msg.agent .speak-msg-btn:not(.is-reading) {
+    opacity: 0;
+  }
+  .msg.agent:hover .speak-msg-btn,
+  .msg.agent .speak-msg-btn:focus-visible {
+    opacity: 1;
+  }
+  .msg.agent .speak-msg-btn:hover {
+    background: rgb(var(--accent-rgb) / 0.15);
+    border-color: var(--color-accent);
+  }
+}
+.msg.agent .speak-msg-btn.is-reading {
+  background: rgb(var(--accent-rgb) / 0.15);
+  border-color: var(--color-accent);
+}
+/* "This was not right" (FlagButton in App.tsx): the speak button's neighbour, with the same
+ * hover and touch rules, and the small form it opens under the answer. */
+.msg.agent .flag-msg-btn {
+  position: absolute;
+  right: 36px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 22px;
+  padding: 2px 6px;
+  color: var(--color-accent);
+  background: rgb(var(--bg-rgb) / 0.7);
+  border: 1px solid rgb(var(--accent-rgb) / 0.2);
+  border-radius: 3px;
+  cursor: pointer;
+  transition:
+    opacity 0.2s ease-out,
+    background-color 0.2s ease-out,
+    border-color 0.2s ease-out;
+}
+@media (hover: hover) {
+  .msg.agent .flag-msg-btn:not(.is-open) {
+    opacity: 0;
+  }
+  .msg.agent:hover .flag-msg-btn,
+  .msg.agent .flag-msg-btn:focus-visible {
+    opacity: 1;
+  }
+  .msg.agent .flag-msg-btn:hover {
+    background: rgb(var(--accent-rgb) / 0.15);
+    border-color: var(--color-accent);
+  }
+}
+.msg.agent .flag-msg-btn.is-open {
+  background: rgb(var(--accent-rgb) / 0.15);
+  border-color: var(--color-accent);
+}
+.msg.agent .flag-msg-done {
+  position: absolute;
+  right: 36px;
+  bottom: 6px;
+  font-size: 0.6875rem;
+  color: var(--t2);
+}
+.msg.agent .flag-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.625rem;
+  padding-bottom: 1.75rem;
+}
+.msg.agent .flag-form-note {
+  width: 100%;
+  resize: vertical;
+  padding: 0.375rem 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--t1);
+  background: rgb(var(--bg-rgb) / 0.6);
+  border: 1px solid rgb(var(--accent-rgb) / 0.25);
+  border-radius: 0.5rem;
+}
+.msg.agent .flag-form-note:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+.msg.agent .flag-form-hint {
+  margin: 0;
+  font-size: 0.6875rem;
+  color: var(--t2);
+}
+.msg.agent .flag-form-send {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0 0.875rem;
+  font-size: 0.75rem;
+  color: var(--on-accent);
+  background: var(--color-accent);
+  border-radius: 0.5rem;
+}
+.msg.agent .flag-form-send:disabled {
+  opacity: 0.6;
+}
+/* The summary of the friction journal, as the gateway wrote it. */
+.friction-summary {
+  margin: 0;
+  padding: 0.5rem 0.875rem 0.875rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--t2);
+}
+/* The sentence being read aloud (CSS Custom Highlight API: no element is added to the answer). */
+::highlight(motita-reading) {
+  background-color: rgb(var(--accent-rgb) / 0.28);
+  color: inherit;
+}
+
+/* Subtitles (Subtitles.tsx): the sentence being said, like a film's subtitle. The anchor is a
+ * line of no height just above the approval panel and the composer, so the subtitle grows upward
+ * over the end of the conversation and never covers what the person types or answers. White on
+ * a dark translucent box with a shadow reads on any background; it takes no click. */
+.subtitles-anchor {
+  position: relative;
+  height: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.subtitles {
+  position: absolute;
+  left: 50%;
+  bottom: 0.75rem;
+  width: max-content;
+  max-width: min(42rem, calc(100% - 2rem));
+  margin: 0;
+  padding: 0.35em 0.8em;
+  border-radius: 0.5rem;
+  background: rgba(8, 8, 12, 0.78);
+  color: #fff;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, var(--motion-shift, 0.4rem));
+  /* The shared motion tokens (motion.css) when the page has them, the same values otherwise.
+   * Hidden: visibility waits for the fade, so the box leaves the screen reader's tree after it. */
+  transition:
+    opacity var(--motion-base, 180ms) var(--ease-out, ease-out),
+    transform var(--motion-base, 180ms) var(--ease-out, ease-out),
+    visibility 0s linear var(--motion-base, 180ms);
+}
+.subtitles[data-shown] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition-delay: 0s;
+}
+.subtitles-small {
+  font-size: 0.875rem;
+}
+.subtitles-medium {
+  font-size: 1.0625rem;
+}
+.subtitles-large {
+  font-size: 1.375rem;
+}
+@media (max-width: 767px) {
+  .subtitles {
+    max-width: calc(100% - 1.5rem);
+  }
+  .subtitles-medium {
+    font-size: 1rem;
+  }
+  .subtitles-large {
+    font-size: 1.25rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No slide and no fade: the subtitle appears and leaves at once. */
+  .subtitles,
+  .subtitles[data-shown] {
+    transform: translate(-50%, 0);
+    transition: none;
+  }
+}
+
+/* Blockquotes: enclosed in a bordered box. */
+.markdown-body blockquote {
+  margin: 2px 0;
+  padding: 6px 10px;
+  border: 1px solid rgba(176, 120, 255, 0.3);
+  border-left: 4px solid var(--c-violet);
+  background: rgba(176, 120, 255, 0.05);
+  border-radius: 0;
+  animation: motion-fade-in var(--motion-slow) var(--ease-out);
+}
+.markdown-body blockquote p {
+  margin: 1px 0;
+}
+.markdown-body blockquote p:first-child {
+  margin-top: 0;
+}
+.markdown-body blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+/* Tables: grid lines, neon header. */
+.markdown-body table {
+  margin: 2px 0;
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.82em;
+  animation: motion-fade-in var(--motion-slow) var(--ease-out);
+}
+.markdown-body th,
+.markdown-body td {
+  padding: 8px 10px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.15);
+  text-align: left;
+}
+.markdown-body th {
+  font-weight: 600;
+  color: var(--color-accent);
+  background: rgba(34, 77, 102, 0.22);
+  border-bottom: 2px solid rgb(var(--accent-rgb) / 0.3);
+}
+.markdown-body tr:nth-child(even) td {
+  background: rgb(var(--ov-rgb) / 0.02);
+}
+
+/* HR: neon divider line. */
+.markdown-body hr {
+  border: none;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--color-accent), transparent);
+  margin: 3px 0;
+}
+
+/* Inline elements. */
+.markdown-body a {
+  color: var(--color-accent);
+  text-decoration: none;
+  border-bottom: 1px solid rgb(var(--accent-rgb) / 0.3);
+  /* Links: the underline firms up on hover. */
+  transition:
+    border-bottom-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+.markdown-body a:hover {
+  border-bottom-color: var(--color-accent);
+}
+.markdown-body strong {
+  font-weight: 700;
+  color: var(--k-f0f0f4, #f0f0f4);
+}
+.markdown-body em {
+  font-style: italic;
+  color: inherit;
+}
+.markdown-body del {
+  text-decoration: line-through;
+  opacity: 0.45;
+  color: var(--c-red);
+}
+.markdown-body img {
+  max-width: 100%;
+  border: 1px solid rgb(var(--accent-rgb) / 0.2);
+  border-radius: 4px;
+  margin: 2px 0;
+}
+
+/* Task lists: GFM checkbox syntax. */
+.markdown-body ul.task-list {
+  list-style: none;
+  padding-left: 2px;
+}
+.markdown-body ul.task-list li {
+  padding-left: 2px;
+  margin: 1px 0;
+}
+.markdown-body ul.task-list li.task-done {
+  color: var(--t4);
+  text-decoration: line-through;
+}
+.markdown-body .checkbox {
+  font-size: 1em;
+  margin-right: 4px;
+  user-select: none;
+}
+.markdown-body .checkbox.checked {
+  color: var(--c-green);
+}
+
+/* Footnotes: superscript links + definitions section. */
+.markdown-body sup {
+  font-size: 0.72em;
+  vertical-align: super;
+  line-height: 0;
+}
+.markdown-body sup a {
+  color: var(--color-accent);
+  text-decoration: none;
+  border-bottom: none;
+}
+.markdown-body sup a:hover {
+  border-bottom: 1px solid var(--color-accent);
+}
+.markdown-body .footnotes {
+  margin: 6px 0 0;
+  padding: 4px 10px;
+  border-top: 1px solid rgb(var(--accent-rgb) / 0.15);
+  font-size: 0.8em;
+  color: var(--t3);
+}
+.markdown-body .footnotes ol {
+  list-style: decimal;
+  padding-left: 16px;
+}
+.markdown-body .footnotes li {
+  margin: 1px 0;
+}
+.markdown-body .footnotes li::marker {
+  color: var(--c-violet);
+  font-family: var(--font-mono);
+}
+.markdown-body .footnote-ref a {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+/* GFM alerts: each type in a bordered box with distinct neon accent. */
+.markdown-body blockquote.alert {
+  margin: 2px 0;
+  padding: 6px 10px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.3);
+  border-left: 4px solid var(--color-accent);
+  background: rgb(0 0 0 / calc(var(--well-k) * 0.3));
+  border-radius: 0;
+}
+.markdown-body blockquote.alert strong {
+  display: block;
+  margin-bottom: 1px;
+  font-size: 0.78em;
+  letter-spacing: 0.08em;
+  font-family: var(--font-mono);
+}
+.markdown-body blockquote.alert-note {
+  border-color: rgb(var(--accent-rgb) / 0.3);
+  border-left-color: var(--color-accent);
+}
+.markdown-body blockquote.alert-note strong {
+  color: var(--color-accent);
+}
+.markdown-body blockquote.alert-tip {
+  border-color: rgba(80, 216, 120, 0.3);
+  border-left-color: var(--c-green);
+}
+.markdown-body blockquote.alert-tip strong {
+  color: var(--c-green);
+}
+.markdown-body blockquote.alert-important {
+  border-color: rgba(176, 120, 255, 0.3);
+  border-left-color: var(--c-violet);
+}
+.markdown-body blockquote.alert-important strong {
+  color: var(--c-violet);
+}
+.markdown-body blockquote.alert-warning {
+  border-color: rgba(255, 176, 32, 0.3);
+  border-left-color: var(--c-amber);
+}
+.markdown-body blockquote.alert-warning strong {
+  color: var(--c-amber);
+}
+.markdown-body blockquote.alert-caution {
+  border-color: rgba(255, 107, 107, 0.3);
+  border-left-color: var(--c-red);
+}
+.markdown-body blockquote.alert-caution strong {
+  color: var(--c-red);
+}

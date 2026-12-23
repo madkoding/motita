@@ -3,8 +3,11 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Tool is one thing a server can do.
@@ -30,26 +33,40 @@ func (t Tool) MustBackground() bool { return t.Execution.TaskSupport == "require
 
 // Tools lists every tool of the server, following its pages.
 func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
-	var all []Tool
-	cursor := ""
-	for {
-		params := map[string]any{}
-		if cursor != "" {
-			params["cursor"] = cursor
-		}
+	return pages[Tool](ctx, c, "tools/list")
+}
+
+// maxPages is how many pages of a list are followed: far more than a real server has, and an end to
+// one that always announces another.
+const maxPages = 100
+
+// pages reads a list of the server page by page. A server that never stops, or that sends the reader
+// back to a page it already gave, is an error: what it said so far is not its list.
+func pages[T any](ctx context.Context, c *Client, method string) ([]T, error) {
+	var all []T
+	seen := map[string]bool{}
+	params := map[string]any{}
+	for range maxPages {
+		// Each list names its items after what they are, and only one of the two comes.
 		var page struct {
-			Tools      []Tool `json:"tools"`
+			Tools      []T    `json:"tools"`
+			Resources  []T    `json:"resources"`
 			NextCursor string `json:"nextCursor"`
 		}
-		if err := c.Request(ctx, "tools/list", params, &page); err != nil {
+		if err := c.Request(ctx, method, params, &page); err != nil {
 			return nil, err
 		}
-		all = append(all, page.Tools...)
+		all = append(append(all, page.Tools...), page.Resources...)
 		if page.NextCursor == "" {
 			return all, nil
 		}
-		cursor = page.NextCursor
+		if seen[page.NextCursor] {
+			return nil, errors.New("the server repeats a page of its " + method + " answer")
+		}
+		seen[page.NextCursor] = true
+		params["cursor"] = page.NextCursor
 	}
+	return nil, fmt.Errorf("the server's %s answer does not end: %d pages were read", method, maxPages)
 }
 
 // Content is one piece of a tool's answer.
@@ -102,7 +119,18 @@ func (r CallResult) Text(limit int) string {
 	}
 	out := strings.Join(parts, "\n")
 	if len(out) > limit {
-		out = out[:limit] + "\n[cut: " + "the answer is longer than " + strconv.Itoa(limit) + " bytes]"
+		out = Cut(out, limit) + "\n[cut: the answer is longer than " + strconv.Itoa(limit) + " bytes]"
 	}
 	return out
+}
+
+// Cut is the start of s, at most limit bytes of it, never ending inside a character.
+func Cut(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
 }

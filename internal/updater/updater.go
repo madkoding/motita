@@ -25,10 +25,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/madkoding/motita/internal/httpbody"
@@ -154,6 +157,9 @@ type Updater struct {
 	// MetadataTimeout bounds each small request (release JSON, SHA256SUMS, signature) end to end.
 	// Zero means metadataTimeout.
 	MetadataTimeout time.Duration
+	// Try runs a downloaded binary with -version and returns what it prints. Nil means running it for
+	// real. Injectable for tests.
+	Try func(ctx context.Context, path string) (string, error)
 	// IdleTimeout aborts the binary download when no data arrives for this long. Zero means
 	// downloadIdleTimeout.
 	IdleTimeout time.Duration
@@ -439,6 +445,10 @@ func (u *Updater) DownloadAndInstall(ctx context.Context, release *Release, prog
 		return fmt.Errorf("checksum verification failed: %w", err)
 	}
 
+	if err := u.tryBinary(ctx, tmpBin, release.TagName); err != nil {
+		return fmt.Errorf("the new version was not installed: %w", err)
+	}
+
 	// Stage 3: install (replace the running binary)
 	progress(ProgressEvent{Stage: "installing", Percent: 100, Message: "Installing"})
 	if err := u.install(tmpBin); err != nil {
@@ -508,7 +518,9 @@ func (u *Updater) copyDownload(
 	}
 
 	total := resp.ContentLength
-	out, err := os.Create(dest) // #nosec G304 -- the destination of a download motita checks before it installs.
+	// Executable from the start: once checked, the download is run to see that it works here.
+	// #nosec G302 G304 -- the destination of a download motita checks before it runs or installs it.
+	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o700)
 	if err != nil {
 		return err
 	}
@@ -669,7 +681,54 @@ func (u *Updater) verifyChecksum(ctx context.Context, checksumsURL, sigURL, binP
 	return nil
 }
 
-// install replaces the running binary with the downloaded one.
+// tryBinary runs the verified download once before it takes the place of a motita that works: a build
+// for another libc or an older kernel, or a file system that does not let it run, would otherwise be
+// found out at the restart, with nothing left to start.
+func (u *Updater) tryBinary(ctx context.Context, path, tag string) error {
+	try := u.Try
+	if try == nil {
+		try = runVersion
+	}
+	out, err := try(ctx, path)
+	if err != nil {
+		return fmt.Errorf("it does not run on this system: %w", err)
+	}
+	if !slices.Contains(strings.Fields(strings.ReplaceAll(out, " v", " ")), strings.TrimPrefix(tag, "v")) {
+		return fmt.Errorf("it says it is %q, not %s", strings.TrimSpace(out), tag)
+	}
+	return nil
+}
+
+// tryTimeout bounds that run: -version prints and exits.
+const tryTimeout = 30 * time.Second
+
+// tryAgain is how often runVersion waits for a file that is "busy", and tryPause how long.
+const (
+	tryAgain = 10
+	tryPause = 100 * time.Millisecond
+)
+
+// runVersion is Updater.Try for real. A command an agent starts while the download is being written
+// holds the file open until it executes its own program, and Linux runs no file open for writing:
+// that is over in milliseconds, so it is waited for.
+func runVersion(ctx context.Context, path string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, tryTimeout)
+	defer cancel()
+	var out []byte
+	var err error
+	for range tryAgain {
+		// #nosec G204 -- the release binary, whose signature was just checked.
+		out, err = exec.CommandContext(ctx, path, "-version").Output()
+		if !errors.Is(err, syscall.ETXTBSY) {
+			break
+		}
+		time.Sleep(tryPause)
+	}
+	return string(out), err
+}
+
+// install replaces the running binary with the downloaded one, and keeps the one it replaces as
+// <target>.old, so a version that turns out bad can be undone with a rename.
 //
 // On Linux/macOS, renaming over a running binary works: the kernel keeps the
 // old inode alive until the process exits, and the new file takes the name.
@@ -686,8 +745,8 @@ func (u *Updater) install(tempPath string) error {
 	// The target's directory was once computed here and never read: the rename and the copy both
 	// take the full path. Removing it is what makes the last statement of this function
 	// reachable - a dead branch is a statement no test can execute and no reader should trust.
+	old := target + ".old"
 	if u.Goos == "windows" {
-		old := target + ".old"
 		_ = os.Remove(old) // clean up a previous upgrade's leftover
 		if err := os.Rename(target, old); err != nil {
 			return fmt.Errorf("could not move the current binary aside: %w", err)
@@ -705,7 +764,31 @@ func (u *Updater) install(tempPath string) error {
 	if err := os.Chmod(tempPath, 0o755); err != nil { // #nosec G302 -- the new binary must be executable.
 		return err
 	}
+	if err := keepCopy(target, old); err != nil {
+		return fmt.Errorf("could not keep the current binary: %w", err)
+	}
 	return os.Rename(tempPath, target)
+}
+
+// link is os.Link, a variable so a test can stand on a file system without hard links.
+var link = os.Link
+
+// keepCopy leaves what is at target at old as well, replacing what was there. A second name for the
+// same file costs nothing and target is never missing; where the file system has none (Android), the
+// file is copied. With nothing at target there is nothing to keep.
+func keepCopy(target, old string) error {
+	if _, err := os.Stat(target); err != nil {
+		return nil
+	}
+	_ = os.Remove(old)
+	if link(target, old) == nil {
+		return nil
+	}
+	data, err := os.ReadFile(target) // #nosec G304 -- the binary motita is replacing.
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(old, data, 0o755) // #nosec G306 G703 -- executable; old is <running binary>.old.
 }
 
 // isNewer compares two semver-ish version strings. Both may carry a leading

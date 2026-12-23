@@ -16,6 +16,7 @@ import (
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/session"
+	"github.com/madkoding/motita/internal/steer"
 )
 
 // The client is a tui.Runner, checked by the compiler rather than by a comment. This is the
@@ -941,10 +942,10 @@ func TestARunKeepsTalkingToItsOwnSessionAfterASwitch(t *testing.T) {
 	}
 }
 
-// Steer reports what the gateway said: taken by the task, or not (queued, started, unreachable).
-func TestClientSteerReportsWhetherTheTaskTookIt(t *testing.T) {
-	var got string
-	answer := `{"steered":true}`
+// Steer reports what the gateway did with the message: a client that only knew "not taken" sent a
+// message the gateway had already queued, or started, a second time (F184).
+func TestClientSteerReportsWhatBecameOfTheMessage(t *testing.T) {
+	var got, answer string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/sessions/"+DefaultSession+"/steer" {
 			w.WriteHeader(http.StatusNotFound)
@@ -956,15 +957,23 @@ func TestClientSteerReportsWhetherTheTaskTookIt(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, testToken)
-	if !c.Steer("also this") || !strings.Contains(got, `"also this"`) {
-		t.Fatalf("steered: got %q", got)
-	}
-	answer = `{"steered":false,"queued":true}`
-	if c.Steer("later") {
-		t.Fatal("a queued message was not taken by the task")
+	for _, tc := range []struct {
+		answer string
+		want   steer.Outcome
+	}{
+		{`{"steered":true,"queued":false,"started":false}`, steer.Taken},
+		{`{"steered":false,"queued":true,"started":false,"position":1}`, steer.Queued},
+		{`{"steered":false,"queued":false,"started":true}`, steer.Started},
+		{`{}`, steer.Failed},
+		{`not json`, steer.Failed},
+	} {
+		answer = tc.answer
+		if out := c.Steer("also this"); out != tc.want || !strings.Contains(got, `"also this"`) {
+			t.Errorf("%s: %v, want %v (sent %q)", tc.answer, out, tc.want, got)
+		}
 	}
 	srv.Close()
-	if c.Steer("offline") {
-		t.Fatal("an unreachable gateway took nothing")
+	if out := c.Steer("offline"); out != steer.Failed {
+		t.Errorf("an unreachable gateway took nothing, got %v", out)
 	}
 }

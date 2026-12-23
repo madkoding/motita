@@ -507,6 +507,7 @@ func (p *Planner) Run(ctx context.Context, input string) (string, error) {
 	// without a second, unreachable clamp here.
 	loops := p.maxLoops
 	var look turnLook
+	var answered string // the parts of an answer the output limit cut
 	p.inbox.Begin()
 	defer p.inbox.End()
 	for i := 1; i <= loops; i++ {
@@ -535,16 +536,25 @@ func (p *Planner) Run(ctx context.Context, input string) (string, error) {
 			Content:   reply.Content,
 			ToolCalls: reply.Calls,
 			Thinking:  reply.Thinking,
+			Signed:    reply.Signed,
 		})
 
 		if !reply.WantsTools() && look.sendBack(reply.Content) {
 			sess.Append(llm.Message{Role: "user", Content: lookFirstNote})
 			continue
 		}
+		if !reply.WantsTools() && reply.FinishReason == llm.StopLength && i < loops {
+			// Cut by the output limit: the rest of the answer is asked for and joined to it.
+			answered += reply.Content
+			ctx = llm.WithMoreOutput(ctx, 1)
+			sess.Append(llm.Message{Role: "user", Content: llm.ContinueNote})
+			continue
+		}
 		if !reply.WantsTools() {
-			return p.deliver(sess, input, reply.Content), nil
+			return p.deliver(sess, input, answered+reply.Content), nil
 		}
 
+		answered = ""
 		look.note(reply.Calls)
 		for _, tc := range reply.Calls {
 			result := p.runTool(ctx, tc)
@@ -832,6 +842,7 @@ func (p *Planner) streamTools(ctx context.Context, messages []llm.Message) (llm.
 		case llm.StreamError:
 			return llm.Reply{}, chunk.Error
 		case llm.StreamDone:
+			acc.Handle(chunk)
 			return p.reasoned(acc.FinalReply(), thought.String()), nil
 		case llm.StreamText:
 			p.writeStream(chunk.Text)
@@ -902,6 +913,9 @@ func (p *Planner) dispatchTool(ctx context.Context, tc llm.ToolCall) string {
 	// A command reported as a step is announced by that step, not twice.
 	if p.steps == nil || tc.Function.Name != "execute_command" {
 		emitToolCall(p.trace, tc.Function.Name, tc.Function.Arguments)
+	}
+	if err := tc.Function.Cut(); err != nil {
+		return "Error: " + err.Error()
 	}
 	switch tc.Function.Name {
 	case "list_directory":

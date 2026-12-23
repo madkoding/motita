@@ -172,6 +172,10 @@ func (s *Server) handlePutVoice(w http.ResponseWriter, r *http.Request) {
 			"it needs confirm: true, sent after the person has been told where they go")
 		return
 	}
+	if d := s.denyVoiceChange(body.BaseURL, body.APIKey != nil); d != nil {
+		d.write(w)
+		return
+	}
 	cfg, err := setVoice(s.opts.ConfigPath, config.VoiceChange{
 		Enabled: body.Enabled, BaseURL: body.BaseURL, Model: body.Model, APIKey: body.APIKey,
 		WakePhrases: body.WakePhrases,
@@ -205,6 +209,19 @@ func (s *Server) voiceNeedsConfirm(baseURL *string) bool {
 	}
 	cfg, err := loadConfig(s.opts.ConfigPath)
 	return err != nil || strings.TrimSpace(*baseURL) != strings.TrimSpace(cfg.Voice.BaseURL)
+}
+
+// denyVoiceChange is why speech input cannot be pointed at baseURL, or nil. A configuration that does
+// not load is not told here: saving into it says so.
+func (s *Server) denyVoiceChange(baseURL *string, typed bool) *denial {
+	cfg, err := loadConfig(s.opts.ConfigPath)
+	if err != nil || baseURL == nil {
+		return nil
+	}
+	next := cfg
+	next.Voice.BaseURL = *baseURL
+	saved := config.StoredCredentials(s.opts.ConfigPath)[config.VoiceKeyVariable]
+	return denyVoice(cfg.Voice.APIKey, saved, cfg.VoiceBaseURL(), next.VoiceBaseURL(), typed)
 }
 
 // handleTranscribe transcribes the recording in the request body.

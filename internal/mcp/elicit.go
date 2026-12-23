@@ -52,7 +52,9 @@ func (c *Client) serveElicit(m message) {
 	if req.Mode == "" {
 		req.Mode = "form"
 	}
-	res := c.handler.Elicit(c.activeContext(), req)
+	ctx, done := c.questionContext()
+	defer done()
+	res := c.handler.Elicit(ctx, req)
 	if res.Action != Accept && res.Action != Decline {
 		res.Action = Cancel
 	}

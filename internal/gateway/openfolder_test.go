@@ -202,6 +202,19 @@ func TestFoldersNothingMayWorkIn(t *testing.T) {
 	if _, problem := WorkFolder(srv.opts.WorkspaceDir, inside); problem != "" {
 		t.Errorf("a folder of the workspace was refused: %s", problem)
 	}
+	// A path with ".." in it is judged by where it leads, and a name with dots in it is only a name.
+	if _, problem := WorkFolder(srv.opts.WorkspaceDir, folder+"/../"+filepath.Base(folder)+"/.."); problem == "" {
+		t.Error("the folder around the workspace was accepted through a path with \"..\"")
+	}
+	dotted := filepath.Join(folder, "v1..v2")
+	if err := os.Mkdir(dotted, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dotted, folder + "/v1..v2/../v1..v2/"} {
+		if dir, problem := WorkFolder(srv.opts.WorkspaceDir, path); problem != "" || dir != dotted {
+			t.Errorf("%s: %q, %q, want %s", path, dir, problem, dotted)
+		}
+	}
 	openFolderAs(t, srv, home, false, http.StatusBadRequest)
 	if w := post(t, srv, openFolderPath, `{`, testToken); w.Code != http.StatusBadRequest {
 		t.Errorf("a broken body answered %d", w.Code)

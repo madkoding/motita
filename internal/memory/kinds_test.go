@@ -3,11 +3,13 @@ package memory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -309,5 +311,36 @@ func TestKeepBulletsCutsBackAnEntryThatOutgrewTheLimitAndReportsFailures(t *test
 	}
 	if err := v.KeepBullets("Full", []string{"does not fit in what is left"}, KindLesson, 5); err == nil {
 		t.Error("an addition that does not fit is an error")
+	}
+}
+
+// TestTwoSessionsAddingToOneEntryKeepBoth: each session has its own Store on the same folder, and
+// neither may write back a copy that lacks what the other just added.
+func TestTwoSessionsAddingToOneEntryKeepBoth(t *testing.T) {
+	root := t.TempDir()
+	const each = 20
+	var wg sync.WaitGroup
+	for _, who := range []string{"first", "second"} {
+		wg.Go(func() {
+			v := Open(root)
+			for i := range each {
+				if err := v.KeepBullets("Lessons", []string{fmt.Sprintf("%s lesson %d", who, i)}, KindLesson, 100); err != nil {
+					t.Error(err)
+				}
+				if reply := v.Keep("Notes", fmt.Sprintf("%s note %d.", who, i), ""); strings.HasPrefix(reply, errPrefix) {
+					t.Error(reply)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for entry, word := range map[string]string{"Lessons": "lesson", "Notes": "note"} {
+		body, _, err := Open(root).Read(entry + ".md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(body, " "+word+" "); n != 2*each {
+			t.Errorf("%s holds %d of the %d additions", entry, n, 2*each)
+		}
 	}
 }

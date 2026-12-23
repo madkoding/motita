@@ -102,6 +102,8 @@ func gitSubcommandRule(sub string, rest []string) (string, bool) {
 		return gitListRule(sub, rest)
 	case "remote":
 		return gitRemoteRule(rest)
+	case "reflog":
+		return gitReflogRule(rest)
 	case "worktree", "stash", "submodule", "notes", gitSparseCheckout, "rerere":
 		return gitListingVerbRule(sub, rest)
 	case "ls-remote":
@@ -174,6 +176,17 @@ func gitRemoteRule(rest []string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// gitReflogRule allows `git reflog`, on its own, of HEAD, or with the verbs that only read: `expire`,
+// `delete` and `drop` erase the record that finds lost commits.
+func gitReflogRule(rest []string) (string, bool) {
+	switch verb := firstNonFlag(rest); verb {
+	case "", "HEAD", "show", "list", "exists":
+		return "", false
+	default:
+		return fmt.Sprintf("git reflog %s is not known to only read; git reflog show is", verb), true
+	}
 }
 
 // gitConfigWriting are the subcommands of the newer `git config` forms that write or open an

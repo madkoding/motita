@@ -12,8 +12,9 @@
 #   $env:MOTITA_INSECURE_SKIP_VERIFY = '1'
 #                            install even when the release cannot be verified (no
 #                            SHA256SUMS, no entry for this platform, no SHA256SUMS.sig,
-#                            or no OpenSSL 3 to check it). A checksum MISMATCH or a BAD
-#                            signature is refused regardless.
+#                            no version in what is signed, or no OpenSSL 3 to check it). A
+#                            checksum MISMATCH, a BAD signature or one for ANOTHER release
+#                            is refused regardless.
 #
 # On failure this THROWS rather than exiting, and the difference is not cosmetic: this
 # script is normally run through `irm ... | iex`, and `exit` inside Invoke-Expression ends
@@ -210,8 +211,19 @@ try {
                 if ($Check.Code -ne 0) {
                     Fail "SHA256SUMS.sig does not verify against the release key.`n  The release may have been tampered with. Nothing was installed."
                 }
-                Say '  signature: ok'
-                $Signed = $true
+                # The signature says who made the file and not which release it is of: an old release,
+                # signed too, could be served as a new one. The version is inside what is signed, and it
+                # must be the one asked for.
+                $VersionLine = Select-String -Path $SumsPath -Pattern '^# motita (\S+)' | Select-Object -First 1
+                $SignedFor = if ($VersionLine) { $VersionLine.Matches[0].Groups[1].Value } else { '' }
+                if (-not $SignedFor) {
+                    Unverified 'SHA256SUMS is signed but does not say which release it is of'
+                } elseif (($Version -ne 'latest') -and ($SignedFor -cne $Version)) {
+                    Fail "SHA256SUMS is signed for $SignedFor, not for $Version.`n  Another release is being served in its place. Nothing was installed."
+                } else {
+                    Say "  signature: ok ($SignedFor)"
+                    $Signed = $true
+                }
             }
         }
 

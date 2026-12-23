@@ -268,6 +268,8 @@ const more: Record<string, string> = {
   "{name} saved": "{name} guardado",
   "The key comes from an environment variable on the gateway's machine, which wins over one saved here.":
     "La clave viene de una variable de entorno en la máquina del gateway, que tiene prioridad sobre una guardada aquí.",
+  "The key is written in the configuration file (llm.api_key): remove it from there to manage keys and providers here.":
+    "La clave está escrita en el archivo de configuración (llm.api_key): quítala de ahí para manejar las claves y los proveedores aquí.",
   "That address is plain http outside your network: the key would travel unencrypted. Use https.":
     "Esa dirección es http sin cifrar fuera de tu red: la clave viajaría sin cifrar. Usa https.",
   "Type the key again to try it on a new address: a saved key is only sent where it was saved for.":

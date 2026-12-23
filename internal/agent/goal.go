@@ -40,8 +40,8 @@ const goalDirective = "\n\nThis is a GOAL: the user delegated every decision and
 // criteria (a plain task: maxAuditChallenges).
 const goalAuditChallenges = 5
 
-// goalDirectGateRetries is how many times a red gate is handed back to a goal in direct mode (a
-// plain task: directGateRetries).
+// goalDirectGateRetries is the least times a red gate is handed back to a goal in direct mode (a
+// plain task: agent.max_retries).
 const goalDirectGateRetries = 5
 
 // goalDirectChecks bounds how many times a goal in direct mode is asked to check the request part
@@ -172,9 +172,9 @@ func (a *Agent) auditMin() int {
 // directGateLimit is how many times a red gate is handed back in direct mode.
 func (a *Agent) directGateLimit() int {
 	if a.isGoal() {
-		return goalDirectGateRetries
+		return max(goalDirectGateRetries, a.cfg.Agent.MaxRetries)
 	}
-	return directGateRetries
+	return a.cfg.Agent.MaxRetries
 }
 
 // workByRequest reports a turn whose request is work by itself, whatever the analysis read: the
@@ -236,7 +236,7 @@ func (r *directRun) goalCheck() bool {
 	r.goalChecks++
 	r.workedSinceCheck = false
 	r.a.report("goal: checking every part of the request before finishing (%d/%d)", r.goalChecks, goalDirectChecks)
-	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: goalCheckPrompt})
+	r.talk.Append(llm.Message{Role: "user", Content: goalCheckPrompt})
 	return true
 }
 
@@ -289,31 +289,15 @@ func goalSubtasksNote(subs []string, sub TaskResult) string {
 	return b.String()
 }
 
-// goalBaseline is what a goal's turn started with: the sources, the anchor's snapshot of the tree
-// and the project's gate. The subtasks each take their own on the way (they are runs of their
-// own), so the closing round, which is the one that decides whether the GOAL passed, would
-// otherwise measure itself against what the subtasks left.
-type goalBaseline struct {
-	sources   string
-	sourcesOK bool
-	before    *runBaseline
-	gate      string
-	gateTests int
-}
-
-// holdGoalBaseline takes the baseline of a goal's turn before its subtasks run. Anything that is
-// not the top level of a goal has no closing round, and holds nothing.
-func (r *taskRun) holdGoalBaseline() *goalBaseline {
-	a := r.a
-	if r.depth > 0 || !a.isGoal() {
+// holdGoalBaseline takes what a goal's turn starts from, before its subtasks run. The subtasks each
+// take their own on the way (they are runs of their own), so the closing round, which is the one that
+// decides whether the GOAL passed, would otherwise measure itself against what the subtasks left.
+// Anything that is not the top level of a goal has no closing round, and holds nothing.
+func (r *taskRun) holdGoalBaseline() *startPoint {
+	if r.depth > 0 || !r.a.isGoal() {
 		return nil
 	}
-	b := &goalBaseline{before: a.startBaseline(r.ctx), gate: a.gate, gateTests: a.gateTests}
-	b.sources, b.sourcesOK = treeFingerprint(a.cfg.Agent.WorkspaceDir, true)
-	if !a.isChild || a.gate == "" {
-		b.gate, b.gateTests = a.gateFingerprint(), max(a.testCount(), a.gateTests)
-	}
-	return b
+	return r.a.takeStart(r.ctx)
 }
 
 // runThenCloseGoal runs a goal's subtasks and closes the goal after them, measured against the

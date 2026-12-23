@@ -221,7 +221,9 @@ func (a *Agent) planRequest(command string) RequestPlan {
 	}
 	// "Allow all commands" is the person saying yes to every line beforehand, so a line that gains
 	// privileges runs as an approved one would: confined, NO_NEW_PRIVS would stop sudo cold.
-	if mode.ApproveAll && d.Verdict == policy.Allow && policy.Elevates(command) {
+	// One that changes what git runs is undone after any other command (see sandbox.guardGit).
+	if mode.ApproveAll && d.Verdict == policy.Allow &&
+		(policy.Elevates(command) || mode.ChangesGitInternals(command, dir)) {
 		approveRequest(&plan.Request, command)
 	}
 	return plan

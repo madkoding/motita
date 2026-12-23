@@ -114,7 +114,12 @@ test("an upload sends the bytes with the file's name and type, and reports why i
   );
 });
 
-async function composer({ running = false, session = "s1", api } = {}) {
+async function composer({
+  running = false,
+  session = "s1",
+  api,
+  taken = () => true,
+} = {}) {
   const calls = [];
   const rs = {
     runningRef: { current: running },
@@ -131,8 +136,14 @@ async function composer({ running = false, session = "s1", api } = {}) {
       rs,
       drawers: { showAgents() {} },
       stream: {
-        submit: (...a) => calls.push(["submit", ...a]),
-        sendWhileRunning: (t) => calls.push(["while", t]),
+        submit: async (...a) => {
+          calls.push(["submit", ...a]);
+          return taken();
+        },
+        sendWhileRunning: async (t) => {
+          calls.push(["while", t]);
+          return taken();
+        },
         stopRun() {},
       },
       runShellLine: async (c) => calls.push(["shell", c]),
@@ -163,6 +174,27 @@ test("attached files wait above the field and go out with the message", async ()
   assert.equal(calls[0][0], "submit");
   assert.match(calls[0][1], /^what is this\?\n\n\[The person attached/);
   assert.deepEqual(c().attachments, [], "the composer is empty once sent");
+});
+
+// settled waits for what a send left behind.
+const settled = () => act(() => new Promise((r) => setTimeout(r, 0)));
+
+test("the files of a message the gateway did not take come back with its text", async () => {
+  let ok = false;
+  const { c, run, calls } = await composer({ taken: () => ok });
+  await run((x) => x.attachFiles([file("shot.png")]));
+  await run((x) => x.onInput("what is this?"));
+  await run((x) => x.sendQueued());
+  await settled();
+  assert.equal(calls.length, 1);
+  assert.equal(c().input, "what is this?");
+  assert.deepEqual(c().attachments, [shot]);
+  ok = true;
+  await run((x) => x.sendQueued());
+  await settled();
+  assert.equal(calls[1][1], calls[0][1], "the same message goes out again");
+  assert.equal(c().input, "");
+  assert.deepEqual(c().attachments, []);
 });
 
 test("a message can be only files, and a plain one carries nothing extra", async () => {

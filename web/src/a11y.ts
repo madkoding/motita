@@ -50,3 +50,15 @@ export function backdropClick(close: () => void) {
     }
   };
 }
+
+// isWriting says whether the keyboard is in use where it is: a field with something typed in it, a
+// terminal, or anything of an open dialog. Focus is not taken from there.
+export function isWriting(el: Element | null): boolean {
+  if (!el) {
+    return false;
+  }
+  return (
+    !!(el as HTMLInputElement).value ||
+    el.closest('.xterm, [aria-modal="true"]') !== null
+  );
+}

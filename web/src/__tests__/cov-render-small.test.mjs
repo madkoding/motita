@@ -90,12 +90,13 @@ test("a click on the backdrop closes the dialog; a click inside stays inside", a
   const { root, done } = await mount(
     h(
       m.ModalBackdrop,
-      { onClose: () => closed.push(1) },
+      { onClose: () => closed.push(1), label: "A dialog", "data-testid": "d" },
       h("button", { id: "in" }, "ok"),
     ),
   );
   const backdrop = root.firstElementChild;
   assert.equal(backdrop.className, m.BACKDROP_CLASS);
+  assert.equal(backdrop.dataset.testid, "d");
   assert.equal(backdrop.getAttribute("data-modal"), "true");
   click(document.getElementById("in"));
   assert.deepEqual(closed, []);
@@ -106,13 +107,50 @@ test("a click on the backdrop closes the dialog; a click inside stays inside", a
   document.removeEventListener("click", onDoc);
 });
 
-test("a backdrop that is not a dialog has its own class and no data-modal", async () => {
+test("what is on a backdrop is a dialog: named, with the focus in it, closed by Escape", async () => {
+  const opener = document.createElement("button");
+  document.body.append(opener);
+  opener.focus();
+  const closed = [];
   const { root, done } = await mount(
-    h(m.ModalBackdrop, { onClose() {}, class: "catcher", modal: false }, "x"),
+    h(
+      m.ModalBackdrop,
+      { onClose: () => closed.push(1), label: "Skills" },
+      h("button", { id: "close" }, "x"),
+      h("input", { id: "name", autoFocus: true }),
+    ),
   );
   const el = root.firstElementChild;
+  assert.equal(el.getAttribute("role"), "dialog");
+  assert.equal(el.getAttribute("aria-modal"), "true");
+  assert.equal(el.getAttribute("aria-label"), "Skills");
+  assert.equal(document.activeElement.id, "name");
+  key("Tab");
+  assert.equal(document.activeElement.id, "close", "Tab stays inside");
+  key("Escape");
+  assert.deepEqual(closed, [1]);
+  await done();
+  assert.equal(document.activeElement, opener);
+  opener.remove();
+});
+
+test("a menu's backdrop is not a dialog, and Escape closes the menu and not what is under it", async () => {
+  const closed = [];
+  const { root, done } = await mount([
+    h(m.ModalBackdrop, { onClose: () => closed.push("dialog"), label: "d" }),
+    h(m.ModalBackdrop, {
+      onClose: () => closed.push("menu"),
+      class: "catcher",
+      modal: false,
+    }),
+  ]);
+  const el = root.lastElementChild;
   assert.equal(el.className, "catcher");
-  assert.equal(el.hasAttribute("data-modal"), false);
+  for (const attr of ["data-modal", "role", "aria-modal", "aria-label"]) {
+    assert.equal(el.hasAttribute(attr), false, attr);
+  }
+  key("Escape");
+  assert.deepEqual(closed, ["menu"]);
   await done();
 });
 

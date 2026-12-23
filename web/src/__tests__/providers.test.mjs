@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { load } from "./tsx-hooks.mjs";
+import { indexCss } from "./styles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (f) => readFileSync(join(here, "..", f), "utf8");
@@ -693,7 +694,7 @@ test("every string of the providers tab has a Spanish translation", () => {
 });
 
 test("the form opens the full width of its row, and compact density tightens it", () => {
-  const css = src("index.css");
+  const css = indexCss;
   assert.match(css, /\.llm-form \{[^}]*flex: 1 1 100%/);
   assert.match(css, /html\[data-density="compact"\] \.llm-form \{/);
 });

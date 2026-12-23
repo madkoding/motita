@@ -285,6 +285,28 @@ if command -v openssl >/dev/null 2>&1 && openssl pkeyutl -help 2>&1 | grep -q --
     exit 1
   }
   echo "the installer uses the OpenSSL 3 on the PATH and refuses an unsigned release"
+
+  # Signed by a key of our own, the version in what is signed must be the one asked for.
+  openssl genpkey -algorithm ed25519 -out "$WORK/key.pem" 2>/dev/null
+  pub="$(openssl pkey -in "$WORK/key.pem" -pubout | sed '1d;$d' | tr -d '\n')"
+  sed "s#^\$ReleasePublicKey = ''#\$ReleasePublicKey = '$pub'#" "$WORK/install-mock.ps1" > "$WORK/install-signed.ps1"
+  for named in v9.9.9 v1.0.0; do
+    (cd "$WORK/rel" && { echo "# motita $named"; sha256sum motita-* | sort -k2; } > SHA256SUMS)
+    openssl pkeyutl -sign -inkey "$WORK/key.pem" -rawin -in "$WORK/rel/SHA256SUMS" -out "$WORK/rel/SHA256SUMS.sig"
+    rm -rf "$WORK/dest"
+    out="$("$PWSH" -NoProfile -File "$WORK/install-signed.ps1" 2>&1)" && ended=yes || ended=no
+    case "$named $ended" in
+      "v9.9.9 yes") printf '%s\n' "$out" | grep -q 'signature: ok (v9.9.9)' ;;
+      "v1.0.0 no") printf '%s\n' "$out" | grep -q 'signed for v1.0.0, not for v9.9.9' ;;
+      *) false ;;
+    esac || {
+      echo "error: a release signed for $named, asked for v9.9.9:"
+      printf '%s\n' "$out" | sed 's/^/    /'
+      exit 1
+    }
+  done
+  rm -f "$WORK/rel/SHA256SUMS.sig"
+  echo "the installer refuses a signed release that is not the one asked for"
 fi
 
 # --- 5. and it stays runnable under irm | iex ---------------------------------

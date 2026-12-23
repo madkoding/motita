@@ -47,7 +47,7 @@ const type = async (el, value) => {
 test("the panel waits for the repository before it shows anything", async () => {
   const s = store(null);
   const m = await mount(AppCtx, s.value, h(RepoGitPanel, { r: REF }));
-  assert.match(m.q("dialog").textContent, /Reading…/);
+  assert.match(m.q("[role=dialog]").textContent, /Reading…/);
   assert.equal(m.q("[data-testid=repo-changes]"), null);
   await click(m.q("button[aria-label=Close]"));
   assert.deepEqual(s.log, [["close"]]);
@@ -57,7 +57,7 @@ test("the panel waits for the repository before it shows anything", async () => 
 test("the panel shows the branch, its distance, the changes and the history", async () => {
   const s = store(STATUS);
   const m = await mount(AppCtx, s.value, h(RepoGitPanel, { r: REF }));
-  const text = m.q("dialog").textContent;
+  const text = m.q("[role=dialog]").textContent;
   assert.match(text, /work/);
   assert.equal(
     m.q("[data-testid=repo-distance]").textContent,
@@ -90,13 +90,13 @@ test("a long list of changes is cut, and a repository with none says so", async 
   const s = store(many);
   const m = await mount(AppCtx, s.value, h(RepoGitPanel, { r: REF }));
   assert.equal(m.qa("[data-testid=repo-changes] li").length, 30);
-  assert.match(m.q("dialog").textContent, /and 5 more/);
+  assert.match(m.q("[role=dialog]").textContent, /and 5 more/);
   assert.match(m.q("[data-testid=repo-distance]").textContent, /behind main/);
   await m.rerender(
     store({ ...STATUS, changes: [], merged: [] }).value,
     h(RepoGitPanel, { r: REF }),
   );
-  assert.match(m.q("dialog").textContent, /Nothing changed/);
+  assert.match(m.q("[role=dialog]").textContent, /Nothing changed/);
   assert.equal(m.q("[data-testid=panel-stash]").disabled, true);
   assert.equal(m.q("[data-testid=panel-clean]").disabled, true);
   assert.equal(m.q("[data-testid=repo-discard]").disabled, true);

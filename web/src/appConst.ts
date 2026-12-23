@@ -182,7 +182,8 @@ export const TERM_BOOST_MAX = 9;
 // The most matching commands the slash popup lists.
 export const SLASH_POPUP_MAX = 8;
 
-// The options of the approval panel, in the order the keyboard walks them.
+// The options of the approval panel, in the order the keyboard walks them. A new question starts on
+// "No", so an Enter nobody meant for it runs nothing; the terminal's question answers the same.
 export const APPROVAL_RUN = 0;
 export const APPROVAL_ALL = 1;
 export const APPROVAL_NO = 2;

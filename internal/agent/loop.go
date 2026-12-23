@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -33,17 +32,13 @@ type taskRun struct {
 	proceededOnAssumption string
 
 	// The execution cycle: see execute for what each of these is.
-	journal     []roundRecord
-	mem         *workMemory
-	baseline    string
-	baselineOK  bool
+	journal []roundRecord
+	mem     *workMemory
+	// from is what the run is judged against (see judge.go).
+	from        *startPoint
 	lastSources string
-	// touched records that the sources differed from the baseline at some point of the run, even
-	// if a later round put them back: such a run is judged by the gate (see untouched).
-	touched bool
-	before  *runBaseline
-	// pinned is what a goal's closing round measures against instead of taking a new baseline.
-	pinned         *goalBaseline
+	// pinned is what a goal's closing round measures against instead of taking a new start.
+	pinned         *startPoint
 	readOnlyRounds int
 	// singleActionRounds counts the progress rounds in a row that proposed exactly one action.
 	singleActionRounds int
@@ -64,9 +59,7 @@ type taskRun struct {
 	workLog        workLog
 	rejected       int
 	unusable       int
-	repeats        int
-	// recent are the signatures of the last cycleWindow progress rounds, oldest first.
-	recent   []string
+	stallWatch
 	maxSteps int
 	round    int
 	// base is the run's template variables, worked out once: see baseVars.
@@ -488,27 +481,16 @@ func (r *taskRun) execute() TaskResult {
 	// still valid, and the model's own notes. See workmemory.go for why the journal alone
 	// made a run re-read the same files a hundred times.
 	r.mem = &workMemory{}
-	// The sources as the run found them. It is what a claim of "done" is measured against: a
-	// project's own checks are green on a tree nobody touched, so the anchor alone cannot tell
-	// "finished" from "never started". See tree.go.
-	// A goal's closing round starts from what the TURN started with, not from what its subtasks
-	// left: see goalBaseline.
-	if p := r.pinned; p != nil {
-		r.baseline, r.baselineOK, r.before = p.sources, p.sourcesOK, p.before
-		a.gate, a.gateTests = p.gate, p.gateTests
-	} else {
-		r.baseline, r.baselineOK = treeFingerprint(a.cfg.Agent.WorkspaceDir, true)
-		// The same tree as a commit, for the anchor: a check that fails on a claim is run again
-		// on it to tell a failure the run caused from one that was already there. See baseline.go.
-		r.before = a.startBaseline(r.ctx)
-		defer r.before.close(r.ctx)
-		// The project's gate as the task found it: a PASS from a gate the run itself rewrote is not
-		// taken without the user's word. A background agent keeps the one its main agent started with.
-		if !a.isChild || a.gate == "" {
-			a.gate, a.gateTests = a.gateFingerprint(), max(a.testCount(), a.gateTests)
-		}
+	// What a claim of "done" is measured against: a project's own checks are green on a tree
+	// nobody touched, so the anchor alone cannot tell "finished" from "never started". A goal's
+	// closing round starts from what the TURN started with, not from what its subtasks left.
+	r.from = r.pinned
+	if r.from == nil {
+		r.from = a.takeStart(r.ctx)
+		defer r.from.before.close(r.ctx)
 	}
-	r.lastSources = r.baseline
+	a.holdTo(r.from)
+	r.lastSources = r.from.sources
 	defer r.logRoundSummary()
 	r.resume()
 	if r.seed != nil {
@@ -544,11 +526,16 @@ func (r *taskRun) resume() {
 	r.trail = []string{prior}
 	r.journal = append(r.journal, roundRecord{
 		round: 0, kind: roundProgress, commands: "(before the interruption)",
-		detail: "This task was already being worked on when the run was interrupted. What " +
-			"it had done, oldest first:\n" + prior + "\nThe changes are in the working " +
-			"directory. Check it with `git status` and `git diff` FIRST, then continue " +
-			"with what is left: do not start over.",
+		detail: resumedNote(prior),
 	})
+}
+
+// resumedNote is what a run that resumes is told of the work its earlier life recorded.
+func resumedNote(prior string) string {
+	return "This task was already being worked on when the run was interrupted. What " +
+		"it had done, oldest first:\n" + prior + "\nThe changes are in the working " +
+		"directory. Check it with `git status` and `git diff` FIRST, then continue " +
+		"with what is left: do not start over."
 }
 
 // step runs one round. done reports that the run ended, with res as its result.
@@ -578,7 +565,7 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 	if !action.isDone() || (r.depth == 0 && r.a.steer.Pending()) {
 		return r.progress(action, runOutput, runErr)
 	}
-	r.repeats, r.recent = 0, nil
+	r.stallWatch = stallWatch{}
 
 	if r.claimSentBack(action) {
 		return TaskResult{}, false
@@ -586,12 +573,8 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 
 	// [8] The model claims the task is done: validate with the anchor, unless it changed nothing
 	// the project's own gate could judge (see untouched).
-	if r.untouched() {
-		r.a.report("%s", untouchedReason)
-	} else {
-		r.a.report("validating with anchor...")
-	}
-	validation := r.validate()
+	validation := r.a.judge(r.ctx, r.from, r.gateRun)
+	r.gateRun = nil
 	r.res.Validation = &validation
 
 	if validation.Pass && runErr == nil {
@@ -616,38 +599,39 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 // The number of times it may ask is not bounded here on purpose: each ask is a
 // human answering, and a human who keeps saying yes is not a runaway loop.
 func (r *taskRun) nextRound() bool {
-	a := r.a
-	if rounded := r.round / r.maxSteps; rounded > 0 && r.round%r.maxSteps == 0 {
-		// One full budget has been spent. Ask before spending another.
-		cont, err := a.keepGoing(r.ctx, r.round, r.maxSteps, r.prefix)
-		if err != nil || !cont {
-			r.res.Reason = fmt.Sprintf(
-				"the task is not finished: %d rounds were used and the model still reports work left. "+
-					"Raise agent.max_steps, or split the request into smaller tasks", r.round)
-			r.res.DurationMS = time.Since(r.start).Milliseconds()
-			a.report("%s", r.res.Reason)
-			a.log.Warn(r.prefix+"the step budget ran out and the user did not continue",
-				"max_steps", r.maxSteps, "rounds", r.round)
-			a.escalate(r.ctx, r.prefix)
-			return false
-		}
-		a.report("continuing with another %d rounds...", r.maxSteps)
-	}
-	r.round++
-	if r.round > r.maxSteps*maxBudgetExtensions {
-		// A ceiling on the ceiling. A gateway whose approver answers "yes" without a
-		// human (a script, a test) would otherwise loop for ever; the limit is high
-		// enough that no real session reaches it, because reaching it means 100
-		// answered questions.
-		r.res.Reason = fmt.Sprintf(
-			"the task is not finished after %d rounds and %d continuations, so this run stops here. "+
-				"Split the request into smaller tasks", r.round-1, maxBudgetExtensions-1)
+	if why := r.a.spendBudget(r.ctx, r.round, r.maxSteps, r.prefix); why != "" {
+		r.res.Reason = why
 		r.res.DurationMS = time.Since(r.start).Milliseconds()
-		a.report("%s", r.res.Reason)
-		a.escalate(r.ctx, r.prefix)
+		r.a.report("%s", why)
+		r.a.escalate(r.ctx, r.prefix)
 		return false
 	}
+	r.round++
 	return true
+}
+
+// spendBudget decides whether a run that used so many rounds may use another. It answers why not, or
+// "" when it may: see nextRound for the checkpoint.
+func (a *Agent) spendBudget(ctx context.Context, used, maxSteps int, prefix string) string {
+	if used == 0 || used%maxSteps != 0 {
+		return ""
+	}
+	// One full budget has been spent. Ask before spending another.
+	if cont, err := a.keepGoing(ctx, used, maxSteps, prefix); err != nil || !cont {
+		a.log.Warn(prefix+"the step budget ran out and the user did not continue",
+			"max_steps", maxSteps, "rounds", used)
+		return fmt.Sprintf("the task is not finished: %d rounds were used and the model still reports work left. "+
+			"Raise agent.max_steps, or split the request into smaller tasks", used)
+	}
+	a.report("continuing with another %d rounds...", maxSteps)
+	if used < maxSteps*maxBudgetExtensions {
+		return ""
+	}
+	// A ceiling on the ceiling. A gateway whose approver answers "yes" without a human (a script,
+	// a test) would otherwise loop for ever; the limit is high enough that no real session
+	// reaches it, because reaching it means that many answered questions.
+	return fmt.Sprintf("the task is not finished after %d rounds and %d continuations, so this run stops here. "+
+		"Split the request into smaller tasks", used, maxBudgetExtensions-1)
 }
 
 // Lines the loop reports while it chooses the next action. They say what the agent is working on
@@ -792,41 +776,19 @@ func (r *taskRun) progress(action Action, runOutput string, runErr error) (res T
 // stalled counts a progress round that repeats the one before it, and ends the run when it has
 // repeated too many times in a row.
 func (r *taskRun) stalled(action Action, runOutput string) bool {
-	signature := proposedCommands(action) + "\x00" + stallOutput(runOutput)
-	// A round that only asked for things it already holds did nothing, whatever
-	// its commands were: it counts as a repeat even when the wording differs. So does a
-	// round that is one of the last few again, same actions and same output: a run going
-	// A, B, A, B is as stuck as one going A, A, A, and used to spend the whole budget on it.
-	if r.seenRecently(signature) || (r.mem.recalled > 0 && r.mem.executed == 0) {
-		r.repeats++
-	} else {
-		r.repeats = 0
-	}
+	// A round that only asked for things it already holds did nothing, whatever its commands
+	// were: it counts as a repeat even when the wording differs.
+	r.note(proposedCommands(action)+"\x00"+stallOutput(runOutput), r.mem.recalled > 0 && r.mem.executed == 0)
 	if r.repeats < stallStopAt {
 		return false
 	}
-	r.res.Reason = fmt.Sprintf("the run stalled: the same actions produced the same output %d rounds in a row "+
-		"without the task being reported done. Rephrase the request, or split it into smaller tasks", r.repeats+1)
+	r.res.Reason = r.stallReason()
 	r.res.DurationMS = time.Since(r.start).Milliseconds()
 	r.a.report("%s", r.res.Reason)
 	r.a.log.Warn(r.prefix+"the run stalled", "round", r.round, "repeats", r.repeats+1,
 		"commands", proposedCommands(action))
 	r.a.escalate(r.ctx, r.prefix)
 	return true
-}
-
-// cycleWindow is how many earlier progress rounds a round is compared with to tell a cycle.
-const cycleWindow = 4
-
-// seenRecently reports whether a round's signature is one of the last cycleWindow rounds', and
-// remembers it.
-func (r *taskRun) seenRecently(signature string) bool {
-	seen := slices.Contains(r.recent, signature)
-	r.recent = append(r.recent, signature)
-	if len(r.recent) > cycleWindow {
-		r.recent = r.recent[1:]
-	}
-	return seen
 }
 
 // progressNotes are the warnings a progress round's record carries for the next round.
@@ -842,7 +804,7 @@ func (r *taskRun) progressNotes() string {
 	// long it has been reading, and that what it read is in front of it.
 	if cur, ok := r.mem.sources(r.a.cfg.Agent.WorkspaceDir); ok && cur != r.lastSources {
 		r.lastSources, r.readOnlyRounds = cur, 0
-		r.touched = r.touched || cur != r.baseline
+		r.from.touched = r.from.touched || cur != r.from.sources
 	} else {
 		r.readOnlyRounds++
 	}
@@ -903,7 +865,7 @@ func (r *taskRun) claimSentBack(action Action) bool {
 // rounds that only read, and not yet questioned.
 func (r *taskRun) unbackedClaim() bool {
 	cur, ok := r.mem.sources(r.a.cfg.Agent.WorkspaceDir)
-	if !ok || !r.baselineOK || cur != r.baseline {
+	if !ok || !r.from.ok || cur != r.from.sources {
 		return false
 	}
 	return r.unbackedDone == 0 && r.readOnlyRounds >= doneGuardAfter && !r.a.research
@@ -949,11 +911,7 @@ func (r *taskRun) finish(action Action, validation anchor.Result) (res TaskResul
 		return r.finalActionFailed(action, finalAction, finalErr)
 	}
 	r.res.Pass = true
-	r.res.Reason = validation.Reason
-	if blocked := r.mem.blockedChecks(); len(blocked) > 0 {
-		r.res.Reason += "; NOT VALIDATED: `" + collapse(truncate(blocked[0].command, 80)) + "` could not run (" +
-			blockedCause(blocked[0]) + ")"
-	}
+	r.res.Reason = validation.Reason + r.mem.unproven()
 	if len(r.unmet) > 0 {
 		// The audit's last word was "not shown" and it ran out of challenges: the run is
 		// finished, but the answer must not read as if every criterion had been met.

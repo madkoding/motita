@@ -42,7 +42,12 @@ export function useHub<S>(store: S): Hub<S> {
   h.current = store;
   useLayoutEffect(() => {
     for (const read of [...h.readers]) {
-      read();
+      // One reader that fails is not told; the ones after it still are, or the page would freeze.
+      try {
+        read();
+      } catch (err) {
+        console.error(err);
+      }
     }
   });
   return h;
@@ -50,16 +55,24 @@ export function useHub<S>(store: S): Hub<S> {
 
 type Seen = Map<string, unknown>;
 
-// valueAt reads a path ("lists" or "lists.sessions") from the store.
+type Fields = Record<string, unknown>;
+
+// PRESENT marks the path that notes a part being there at all ("?session"), whatever is read of it:
+// a part can go away (the last session deleted) while the one field read of it was already empty.
+const PRESENT = "?";
+
+// valueAt reads a path ("lists", "lists.sessions" or "?lists") from the store. A field of a part
+// that is no longer there reads as undefined.
 function valueAt(store: unknown, path: string): unknown {
-  const dot = path.indexOf(".");
-  const top = (store as Record<string, unknown>)[
-    path.slice(0, dot < 0 ? undefined : dot)
-  ];
-  if (dot < 0) {
-    return top;
+  const fields = store as Fields;
+  if (path.startsWith(PRESENT)) {
+    return isPart(fields[path.slice(PRESENT.length)]);
   }
-  return (top as Record<string, unknown>)[path.slice(dot + 1)];
+  const [top, field] = path.split(".");
+  if (field === undefined) {
+    return fields[top];
+  }
+  return (fields[top] as Fields | undefined | null)?.[field];
 }
 
 // stale says whether any value a reader saw is no longer the one the store holds.
@@ -72,8 +85,9 @@ export function stale(store: unknown, seen: Seen): boolean {
   return false;
 }
 
-function isObject(v: unknown): v is object {
-  return typeof v === "object" && v !== null;
+// isPart says a value of the store is a part of it, read field by field.
+function isPart(v: unknown): v is object {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 // note records a value the first time a path is read in this render.
@@ -159,8 +173,9 @@ function storeView<S>(views: Views, seen: { current: Seen }, store: S): S {
       if (typeof value === "function" && !RAW.has(key)) {
         return callAt(views, key);
       }
-      if (isObject(value) && !Array.isArray(value)) {
-        // The part itself is not noted: what of it is read is.
+      if (isPart(value)) {
+        // The part itself is not noted, only that it is there: what of it is read is.
+        note(seen.current, PRESENT + key, true);
         return partView(views, seen, key, value);
       }
       note(seen.current, key, value);

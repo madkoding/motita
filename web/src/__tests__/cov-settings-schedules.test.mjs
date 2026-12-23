@@ -241,6 +241,13 @@ test("run now, pause and delete each call the gateway and say how it went", asyn
     type: "success",
     detail: "It is running in s1.",
   });
+  // A task with a conversation of its own says so; an answer without a body does not break it.
+  runAnswer = json(202, { schedule: { run_session_id: "s9" } });
+  await press(btn(row(), "Run now"));
+  assert.equal(m.toasts.pop().detail, "It is running in s9.");
+  runAnswer = new Response(null, { status: 202 });
+  await press(btn(row(), "Run now"));
+  assert.equal(m.toasts.pop().detail, "It is running in s1.");
   runAnswer = json(409, { error: "already running" });
   await press(btn(row(), "Run now"));
   assert.deepEqual(m.toasts.at(-1), {
