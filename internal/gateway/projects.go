@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -641,14 +642,9 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !isForced(r) {
-		if dir := s.unpublishedInProject(r.Context(), p, wipe); dir != "" {
-			writeError(w, http.StatusConflict, "the project has commits that exist nowhere else: push them, "+
-				"or confirm the discard ("+dir+")")
-			return
-		}
-		for dir := range s.discardedRepoChanges(r.Context(), p, wipe) {
-			writeError(w, http.StatusConflict, "the project's repository "+dir+" has uncommitted changes: "+
-				"commit them, or confirm the discard")
+		if dirs := slices.Sorted(maps.Keys(s.lostWithProject(r.Context(), p, wipe))); len(dirs) > 0 {
+			writeError(w, http.StatusConflict, "the project's repository "+dirs[0]+" holds work that would be lost, "+
+				"uncommitted changes or commits no remote has: commit and push it, or confirm the discard")
 			return
 		}
 	}
@@ -679,25 +675,6 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	s.removeProjectArtifacts(id)
 	s.releaseProjectFolder(r.Context(), p, projectDir)
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// unpublishedInProject is the first clone deleting p would remove that holds commits no remote
-// has. A clean working tree says nothing about them. Only the clones added from a remote count:
-// the project's own folder is meant to be removed, the deletion dialog being its confirmation,
-// and a folder created locally has no remote to have published to.
-func (s *Server) unpublishedInProject(ctx context.Context, p *Project, wipe bool) string {
-	if p == nil {
-		return ""
-	}
-	for _, repo := range p.Repos {
-		if !s.goesWithProject(p, repo, wipe) || gitx.Repo(ctx, repo.Dir) != nil {
-			continue
-		}
-		if n, err := gitx.UnpublishedCommits(ctx, repo.Dir); err != nil || n != 0 {
-			return repo.Dir
-		}
-	}
-	return ""
 }
 
 // ownsProjectDir reports whether dir is a folder strictly inside the workspace, which is

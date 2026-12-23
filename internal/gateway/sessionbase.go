@@ -137,9 +137,8 @@ func repoBranchNote(ctx context.Context, workspace, base string) string {
 //
 // Nothing is forced. A dirty checkout stays where it is, with its changes, and a checkout that
 // cannot be moved is logged, not reported: the pull request has already ended either way. After a
-// MERGE the session's own branch (motita/<id>) is deleted too, with -D: the host merged it, by a
-// squash or a rebase as often as not, after which `branch -d` refuses it for ever although every
-// line of it is on the base. A branch with any other name is the user's, and only goes when git
+// MERGE the session's own branch (motita/<id>) is deleted too, squashed or rebased by the host as it
+// may be, unless it holds commits made after the push (see dropSessionBranches). A branch with any other name is the user's, and only goes when git
 // agrees it is merged.
 func (s *Server) settleAfterPR(ctx context.Context, c *conversation, repo, base string, merged bool) {
 	p := s.projectOf(c.projectID)
@@ -203,16 +202,15 @@ func (s *Server) returnToBranch(ctx context.Context, c *conversation, dir, head,
 	return true
 }
 
-// dropMergedBranch deletes the branch a merged pull request came from: the session's own with
-// -D (the host merged it), any other only when git agrees it is merged.
+// dropMergedBranch deletes the branch a merged pull request came from: the session's own once
+// nothing but it holds a commit (a squash counts as merged, the host did it), any other only when
+// git agrees it is merged.
 func (s *Server) dropMergedBranch(ctx context.Context, c *conversation, dir, head string) {
-	var err error
 	if head == sessionBranch(c.id) {
-		err = gitx.ForceDeleteBranch(ctx, dir, head)
-	} else {
-		err = gitx.DeleteBranch(ctx, dir, head)
+		s.dropSessionBranches(ctx, c.id, []branchWork{branchWorkOf(ctx, dir, dir, dir, head, true)})
+		return
 	}
-	if err != nil {
+	if err := gitx.DeleteBranch(ctx, dir, head); err != nil {
 		s.warn("the pull request's branch stays after the merge", "session", c.id, "dir", dir, "branch", head,
 			"error", err.Error())
 	}

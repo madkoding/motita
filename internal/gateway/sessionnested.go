@@ -90,6 +90,18 @@ func nestedReposNote(ctx context.Context, workspace string) string {
 // repository and have no branch to isolate them, so the session shares them with the project's
 // folder, as it did before it had a folder of its own. Removing the session removes the links only.
 func linkLooseEntries(projectDir, path string, repos []string) {
+	_ = walkLoose(projectDir, repos, func(rel string, _ os.DirEntry) {
+		dest := filepath.Join(path, rel)
+		if _, err := os.Lstat(dest); err != nil {
+			_ = os.Symlink(filepath.Join(projectDir, rel), dest)
+		}
+	})
+}
+
+// walkLoose visits what the folder top holds outside repos, the repositories inside it (paths
+// relative to it): the entries at the top and those beside a repository in a folder that groups
+// some. A folder that holds no repository is one entry. The error is the first folder not read.
+func walkLoose(top string, repos []string, visit func(rel string, e os.DirEntry)) error {
 	isRepo, holdsRepo := map[string]bool{}, map[string]bool{}
 	for _, rel := range repos {
 		rel = filepath.FromSlash(rel)
@@ -98,24 +110,22 @@ func linkLooseEntries(projectDir, path string, repos []string) {
 			holdsRepo[d] = true
 		}
 	}
-	var walk func(rel string)
-	walk = func(rel string) {
-		entries, _ := os.ReadDir(filepath.Join(projectDir, rel))
+	var walk func(rel string) error
+	walk = func(rel string) error {
+		entries, err := os.ReadDir(filepath.Join(top, rel))
 		for _, e := range entries {
 			child := filepath.Join(rel, e.Name())
 			switch {
 			case isRepo[child]:
 			case holdsRepo[child]:
-				walk(child)
+				err = cmp.Or(err, walk(child))
 			default:
-				dest := filepath.Join(path, child)
-				if _, err := os.Lstat(dest); err != nil {
-					_ = os.Symlink(filepath.Join(projectDir, child), dest)
-				}
+				visit(child, e)
 			}
 		}
+		return err
 	}
-	walk("")
+	return walk("")
 }
 
 // nestedRepoWork is one repository of a plain project folder where the session has work to

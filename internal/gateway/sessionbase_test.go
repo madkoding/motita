@@ -357,6 +357,7 @@ func TestSettleAfterPRReturnsARepositoryInsideAPlainFolder(t *testing.T) {
 	c := srv.sessions[ss.ID]
 	mustRun(t, "git", "-C", api, "switch", "-qc", sessionBranch(ss.ID))
 	commitFile(t, api, "work.txt", "w\n", "feat: the work")
+	mustRun(t, "git", "-C", api, "push", "-q", "origin", sessionBranch(ss.ID)) // what the pull request was made of
 
 	srv.settleAfterPR(ctx, c, "api", "", true)
 	if gitx.Display(ctx, api) != "main" {

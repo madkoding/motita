@@ -380,12 +380,15 @@ func (s *Server) executeTurn(
 }
 
 // recordIntegration marks the session merged when a merge run moved the project's HEAD from
-// projectStartRev.
+// projectStartRev and left no commit of the session behind: HEAD also moves when somebody else
+// commits meanwhile, or when one of several repositories was merged and another met a conflict. The
+// session then goes on, and can be integrated again.
 func (s *Server) recordIntegration(ctx context.Context, c *conversation, rn *run, projectStartRev string) {
 	if rn.intent != runIntentMerge || c.projectDir == "" || projectStartRev == "" {
 		return
 	}
-	if projectHead := movedRev(projectStartRev, projectRev(ctx, c.projectDir)); projectHead != "" {
+	projectHead := movedRev(projectStartRev, projectRev(ctx, c.projectDir))
+	if projectHead != "" && s.nothingLeftToIntegrate(ctx, c) {
 		c.setMerged(projectHead)
 		if s.baseCtx.Err() == nil {
 			s.saveSession(c)
