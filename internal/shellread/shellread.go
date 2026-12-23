@@ -135,16 +135,17 @@ const maxNesting = 60
 // Read reads a line.
 func Read(line string) *Script {
 	// A carriage return ends a line for whoever wrote it on Windows and is a character like any other
-	// for sh. As a new line it can only show more commands than sh would run, never fewer; after a
-	// backslash it is what sh joins to the word and a new line is not, so that one is not read.
-	if strings.Contains(line, "\\\r") {
-		return &Script{Unreadable: "a carriage return after a backslash"}
+	// for sh: part of the word before it, and of the word that ends a heredoc. Before a new line it is
+	// dropped, which shows the same commands; anywhere else sh reads another line than a person does.
+	windows := strings.ReplaceAll(line, "\r\n", "\n")
+	if strings.Contains(windows, "\r") || windows != line && (strings.Contains(line, "<<") || strings.Contains(line,
+		"\\\r")) {
+		return &Script{Unreadable: "a carriage return inside a line"}
 	}
 	if strings.ContainsAny(line, "\x00"+Dynamic) {
 		return &Script{Unreadable: "a character no command line holds"}
 	}
-	line = strings.ReplaceAll(strings.ReplaceAll(line, "\r\n", "\n"), "\r", "\n")
-	return readNested(line, 0)
+	return readNested(windows, 0)
 }
 
 // readNested reads a text that is already level substitutions deep.
@@ -192,6 +193,17 @@ func (r *reader) peek() rune {
 // take returns the character at the reading position and moves past it.
 func (r *reader) take() rune {
 	c := r.peek()
+	r.i++
+	return c
+}
+
+// escaped is take for the character after a backslash, or 0 at the end. It is that one whatever comes
+// after it: a second backslash is a backslash, and the new line behind it ends the line.
+func (r *reader) escaped() rune {
+	c := rune(0)
+	if r.i < len(r.runes) {
+		c = r.runes[r.i]
+	}
 	r.i++
 	return c
 }

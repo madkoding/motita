@@ -44,11 +44,12 @@ func (r *reader) word(c *Command) Word {
 			w = append(w, r.doubleQuoted(c)...)
 		case n == '\\':
 			r.i++
-			if r.i >= len(r.runes) {
+			c := r.escaped()
+			if c == 0 {
 				r.fail("the line ends with a backslash")
 				return w
 			}
-			w = append(w, Glyph{Rune: r.take(), Quoted: true})
+			w = append(w, Glyph{Rune: c, Quoted: true})
 		case n == '$':
 			w = append(w, r.dollar(c, false)...)
 		case n == '`':
@@ -91,10 +92,11 @@ func (r *reader) doubleQuoted(c *Command) Word {
 			w = append(w, r.backquoted(c, true))
 		case '\\':
 			r.i++
-			if !strings.ContainsRune("$`\"\\", r.peek()) {
+			c := r.escaped()
+			if !strings.ContainsRune("$`\"\\", c) {
 				w = append(w, Glyph{Rune: '\\', Quoted: true})
 			}
-			w = append(w, Glyph{Rune: r.take(), Quoted: true})
+			w = append(w, Glyph{Rune: c, Quoted: true})
 		default:
 			w = append(w, Glyph{Rune: r.take(), Quoted: true})
 		}
@@ -173,6 +175,9 @@ func (r *reader) dollarParen(c *Command, quoted bool) Glyph {
 	return Glyph{Rune: '0', Quoted: true} // its value is a number
 }
 
+// quotedExpression is why an expression with a quote, a backslash or a comment is not read.
+const quotedExpression = "an arithmetic expression holds a quote"
+
 // expression reads arithmetic up to its closing brackets: names, numbers, operators, and the values
 // and substitutions inside it.
 func (r *reader) expression(c *Command, end string) {
@@ -189,7 +194,7 @@ func (r *reader) expression(c *Command, end string) {
 		case n == '`':
 			r.backquoted(c, true)
 		case strings.ContainsRune("'\"\\#", n):
-			r.fail("an arithmetic expression holds a quote")
+			r.fail(quotedExpression)
 			return
 		default:
 			if n == '(' {
@@ -317,6 +322,10 @@ func (r *reader) arithmetic(s *Script) bool {
 	probe.i += len("((")
 	from := probe.i
 	probe.expression(c, "))")
+	if probe.problem == quotedExpression {
+		// The commands sh would run may hold a quoted text that bash, for which this is arithmetic, fills in.
+		r.fail(quotedExpression)
+	}
 	if probe.problem != "" || len(c.Subs) > 0 {
 		return false
 	}
