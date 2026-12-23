@@ -34,6 +34,8 @@ type judge struct {
 	code bool
 	// trapped says the commands being judged are a trap's, which run nobody knows when nor where.
 	trapped bool
+	// serves says the line leaves a command running behind it, which may be a server.
+	serves bool
 }
 
 // Parts answers every part of a line, in the order they are written, the substitutions last.
@@ -65,12 +67,14 @@ func (j *judge) add(d Decision, words []string) {
 // asWritten turns the marks of the reading back into what the line says, in the text of a word and
 // in one a reason quotes.
 var asWritten = strings.NewReplacer(shellread.Dynamic, "$", `\ue000`, "$",
-	pipeFile, "<(…)", `\ue001/pipe`, "<(…)", tempFile, "$(mktemp)", `\ue001/mktemp`, "$(mktemp)", tempDir, "$TMPDIR", `\ue001/tmp`, "$TMPDIR")
+	pipeFile, "<(…)", `\ue001/pipe`, "<(…)", tempFile, "$(mktemp)", `\ue001/mktemp`, "$(mktemp)", tempDir, "$TMPDIR",
+	`\ue001/tmp`, "$TMPDIR")
 
 // look goes over the line for what changes how its commands are judged.
 func (j *judge) look(s *shellread.Script) {
 	for _, c := range s.Commands {
 		j.heredoc = j.heredoc || len(c.Heredocs) > 0
+		j.serves = j.serves || c.Next == "&"
 		for _, a := range c.Assigns {
 			j.code = j.code || holdsCode(a.Values)
 		}
@@ -231,14 +235,14 @@ func (j *judge) simple(c *shellread.Command, lookup shellread.Lookup, filled boo
 		j.vars.tooMany = j.vars.tooMany || !ok
 		words = append(words, fields...)
 	}
+	m := j.modeAt(c)
 	for _, a := range c.Assigns {
-		j.assignment(a, lookup, words)
+		j.assignment(m, a, lookup, words)
 	}
 	if len(words) == 0 {
 		return
 	}
 	name, args := words[0], words[1:]
-	m := j.modeAt(c)
 	if name == "trap" {
 		j.trap(c, args)
 		return
@@ -258,7 +262,8 @@ func (j *judge) simple(c *shellread.Command, lookup shellread.Lookup, filled boo
 		d = m.dynamicDecision(name, args, j.dir)
 	}
 	if j.vars.functions[name] && (d.Rule == "unclassified" || d.Rule == "tool-missing") {
-		d = Decision{Allow, fmt.Sprintf("%q is a function of the line, judged by the commands in it", name), "function", false}
+		d = Decision{Allow, fmt.Sprintf("%q is a function of the line, judged by the commands in it", name), "function",
+			false}
 	}
 	if m.PowerShell {
 		d = powerShellVerdict(d, words)
@@ -271,20 +276,21 @@ func (j *judge) modeAt(c *shellread.Command) Mode {
 	here := j.vars.placeAt(j.vars.order[c])
 	m := j.mode
 	here.certain = here.certain && j.vars.stays(c) && !j.trapped
+	here.serves = j.serves
 	m.at = &here
 	return m
 }
 
 // assignment judges one `NAME=value`: on its own, or in front of the program in words.
-func (j *judge) assignment(a shellread.Assign, lookup shellread.Lookup, words []string) {
-	value := ""
+func (j *judge) assignment(m Mode, a shellread.Assign, lookup shellread.Lookup, words []string) {
+	value := shellread.Dynamic // what NAME+= and NAME=(…) make of it is not worked out
 	if a.Plain {
 		value = a.Values[0].Value(lookup)
 	}
 	if a.Name == "IFS" && len(words) > 0 && words[0] == "read" {
 		return // it only says where read divides its line
 	}
-	if reason, runs := readonly.RunnerAssignment(a.Name + "=" + value); runs {
+	if reason, runs := m.runnerValue(a.Name+"="+value, j.dir); runs {
 		j.asks(reason+", so the commands after it", "environment-runs-code")
 		return
 	}

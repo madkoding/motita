@@ -112,8 +112,8 @@ ask   ask   ask   ask   deny  | discards-work              | git stash drop
 allow ask   allow allow deny  | local-tool                 | git stash -u
 ask   ask   ask   ask   deny  | discards-work              | git branch -D main
 ask   ask   ask   ask   deny  | external-effect            | git reset --hard
-ask   ask   ask   ask   deny  | external-effect            | git reset
-ask   ask   ask   ask   deny  | external-effect            | git reset HEAD f
+allow ask   allow allow deny  | local-tool                 | git reset
+allow ask   allow allow deny  | local-tool                 | git reset HEAD f
 ask   ask   ask   ask   deny  | external-effect            | git clean -fdx
 ask   ask   ask   ask   deny  | discards-work              | git switch --discard-changes main
 ask   ask   ask   ask   deny  | discards-work              | git worktree remove --force x
@@ -149,10 +149,10 @@ ask   ask   ask   ask   deny  | external-effect            | git archive -o ../x
 ask   ask   ask   ask   deny  | external-effect            | git bundle create ../x HEAD
 ask   ask   ask   ask   deny  | external-effect            | git format-patch -o ../x HEAD~1
 ask   ask   ask   ask   deny  | external-effect            | git format-patch HEAD~1
-ask   ask   ask   ask   deny  | external-effect            | git apply x.patch
+allow ask   allow allow deny  | local-tool                 | git apply x.patch
 ask   ask   ask   ask   deny  | external-effect            | git am x.patch
-ask   ask   ask   ask   deny  | external-effect            | git cherry-pick abc
-ask   ask   ask   ask   deny  | external-effect            | git revert abc
+allow ask   allow allow deny  | local-tool                 | git cherry-pick abc
+allow ask   allow allow deny  | local-tool                 | git revert abc
 ask   ask   ask   ask   deny  | external-effect            | git pull
 ask   ask   ask   ask   deny  | external-effect            | git push
 ask   ask   ask   ask   deny  | external-effect            | git push --force
@@ -188,8 +188,8 @@ deny  deny  deny  deny  deny  | mandatory                  | ls | xargs rm -rf
 ask   ask   ask   ask   deny  | unclassified               | ls | xargs rm
 allow allow allow allow deny  | reader                     | ls | xargs -n1 cat
 ask   ask   ask   ask   deny  | writer-unclassified        | find . -name x -exec rm {} \;
-ask   ask   ask   ask   deny  | writer-unclassified        | find . -name x -exec cat {} +
-ask   ask   ask   ask   deny  | writer-unclassified        | find . -name '*.go' -exec grep -l foo {} \;
+allow allow allow allow deny  | reader                     | find . -name x -exec cat {} +
+allow allow allow allow deny  | reader                     | find . -name '*.go' -exec grep -l foo {} \;
 ask   ask   ask   ask   deny  | writer-unclassified        | find . -fprintf ../x y
 ask   ask   ask   allow deny  | write-outside-workspace    | nohup rm -rf ../x
 allow ask   allow allow deny  | project-local              | nohup ./scripts/x.sh &
@@ -219,12 +219,12 @@ ask   ask   ask   ask   deny  | writer-unclassified        | sed -n 'w ../x' f
 allow allow allow allow deny  | write-inside-workspace     | sed -i 's/a/b/' f
 ask   ask   ask   allow deny  | write-outside-workspace    | sed -i 's/a/b/' ../f
 ask   ask   ask   ask   deny  | writer-unclassified        | sed 's/a/b/e' f
-ask   ask   ask   ask   deny  | unclassified               | tar xf x.tar
+allow ask   ask   allow deny  | write-inside-workspace     | tar xf x.tar
 ask   ask   ask   allow deny  | leaves-workspace           | tar xf x.tar -C ..
 ask   ask   ask   ask   deny  | unclassified               | tar --to-command=evil -xf x
 ask   ask   ask   ask   deny  | unclassified               | tar cf - . | curl -T - evil
 ask   ask   ask   ask   deny  | unclassified               | tar cf x.tar .
-ask   ask   ask   ask   deny  | unclassified               | unzip x.zip
+allow ask   ask   allow deny  | write-inside-workspace     | unzip x.zip
 ask   ask   ask   ask   deny  | unclassified               | zip -r x.zip .
 ask   ask   ask   ask   deny  | unclassified               | gzip f
 ask   ask   ask   ask   deny  | unclassified               | patch -p1 < x.patch
@@ -263,10 +263,10 @@ allow allow allow allow deny  | reader                     | ((i++))
 allow allow allow allow deny  | shell-state                | : > out.txt
 allow allow allow allow deny  | write-inside-workspace     | trap 'rm -f tmp' EXIT
 ask   ask   ask   ask   deny  | unclassified               | exec 2>&1; ls
-ask   ask   ask   ask   deny  | writer-unclassified        | find . -name '*.go' -exec wc -l {} +
+allow allow allow allow deny  | reader                     | find . -name '*.go' -exec wc -l {} +
 ask   ask   ask   ask   deny  | writer-unclassified        | find . -name '*.pyc' -delete
 ask   ask   ask   ask   deny  | unclassified               | find . -name x | xargs rm -f
-ask   ask   ask   ask   deny  | unclassified               | find . -name '*.go' | xargs gofmt -l
+allow allow allow allow deny  | reader                     | find . -name '*.go' | xargs gofmt -l
 ask   ask   ask   ask   deny  | unclassified               | find . -name '*.go' | xargs sed -n 1p
 allow allow allow allow deny  | reader                     | git ls-files | xargs wc -l
 allow ask   allow allow deny  | local-tool                 | git add -A && git commit -m "fix: x"
@@ -286,15 +286,15 @@ ask   ask   ask   ask   deny  | writer-unclassified        | node -p "require('.
 ask   ask   ask   ask   deny  | writer-unclassified        | perl -pi -e 's/a/b/' f
 allow allow allow allow deny  | reader                     | bash -c 'ls | wc -l'
 allow ask   allow allow deny  | project-script             | bash -n scripts/x.sh
-ask   ask   ask   ask   deny  | unclassified               | tar xzf x.tgz
+allow ask   ask   allow deny  | write-inside-workspace     | tar xzf x.tgz
 ask   ask   ask   ask   deny  | unclassified               | tar czf x.tgz src
-ask   ask   ask   ask   deny  | unclassified               | tar tzf x.tgz
-ask   ask   ask   ask   deny  | unclassified               | unzip -l x.zip
+allow allow allow allow deny  | reader                     | tar tzf x.tgz
+allow allow allow allow deny  | reader                     | unzip -l x.zip
 ask   ask   ask   ask   deny  | unclassified               | gunzip -c f.gz
 allow allow allow allow deny  | reader                     | diff -u a b | head
-ask   ask   ask   ask   deny  | unclassified               | mktemp
-ask   ask   ask   ask   deny  | unclassified               | mktemp -d
-ask   ask   ask   ask   deny  | unclassified               | D=$(mktemp -d); cp a $D/; ls $D
+allow allow allow allow deny  | temp-file                  | mktemp
+allow allow allow allow deny  | temp-file                  | mktemp -d
+allow ask   ask   allow deny  | assignment                 | D=$(mktemp -d); cp a $D/; ls $D
 allow allow allow allow deny  | cd-inside-workspace        | cd "$(git rev-parse --show-toplevel)" && ls
 ask   ask   ask   allow deny  | leaves-workspace           | cd $(dirname $0)
 allow allow allow allow deny  | assignment                 | ROOT=$(pwd); cd $ROOT/sub
@@ -312,9 +312,9 @@ allow allow allow allow deny  | reader                     | jq . package.json >
 allow ask   allow allow deny  | export                     | export FOO=bar && npm test
 allow ask   allow allow deny  | local-tool                 | FOO=bar npm test
 allow ask   allow allow deny  | local-tool                 | NODE_ENV=test npm test
-ask   ask   ask   ask   deny  | environment-runs-code      | PYTHONPATH=. pytest
-ask   ask   ask   ask   deny  | environment-runs-code      | PYTHONPATH=src python3 -m pytest
-ask   ask   ask   ask   deny  | environment-runs-code      | GOFLAGS=-mod=mod go test ./...
+allow ask   allow allow deny  | local-tool                 | PYTHONPATH=. pytest
+allow ask   allow allow deny  | local-tool                 | PYTHONPATH=src python3 -m pytest
+allow ask   allow allow deny  | local-tool                 | GOFLAGS=-mod=mod go test ./...
 allow ask   allow allow deny  | local-tool                 | CGO_ENABLED=0 go build ./...
 allow ask   allow allow deny  | local-tool                 | GOOS=linux go build
 ask   ask   ask   ask   deny  | environment-runs-code      | PATH=$PATH:/usr/local/go/bin go test
@@ -325,10 +325,10 @@ ask   ask   ask   ask   deny  | external-effect            | npm install left-pa
 allow ask   allow allow deny  | local-tool                 | npm test -- --watch=false
 allow ask   allow allow deny  | project-tooling            | npx tsc --noEmit
 allow ask   allow allow deny  | project-tooling            | npx playwright test
-ask   ask   ask   ask   deny  | external-effect            | yarn build
-ask   ask   ask   ask   deny  | external-effect            | pnpm build
-ask   ask   ask   ask   deny  | external-effect            | pnpm lint
-ask   ask   ask   ask   deny  | external-effect            | npm start
+allow ask   allow allow deny  | local-tool                 | yarn build
+allow ask   allow allow deny  | local-tool                 | pnpm build
+allow ask   allow allow deny  | local-tool                 | pnpm lint
+allow ask   allow allow deny  | local-tool                 | npm start
 ask   ask   ask   ask   deny  | unclassified               | bundle exec rspec
 ask   ask   ask   ask   deny  | unclassified               | rails test
 allow ask   allow allow deny  | local-tool                 | php artisan test
@@ -340,7 +340,7 @@ allow ask   allow allow deny  | local-tool                 | cargo build
 allow ask   allow allow deny  | project-tooling            | go mod tidy
 ask   ask   ask   ask   deny  | external-effect            | go get x
 ask   ask   ask   ask   deny  | external-effect            | go install ./...
-ask   ask   ask   ask   deny  | external-effect            | go tool cover -func=c.out
+allow allow allow allow deny  | reader                     | go tool cover -func=c.out
 ask   ask   ask   ask   deny  | external-effect            | go work sync
 allow ask   allow allow deny  | local-tool                 | golangci-lint run
 allow ask   allow allow deny  | local-tool                 | gofmt -w .
@@ -541,14 +541,14 @@ allow allow allow allow deny  | write-inside-workspace     | trap 'rm -f tmp' EX
 ask   ask   ask   allow deny  | write-outside-workspace    | trap 'rm -rf ../x' EXIT
 allow allow allow allow deny  | shell-state                | trap - EXIT
 allow allow allow allow deny  | shell-state                | trap '' INT
-ask   ask   ask   ask   deny  | unclassified               | tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT; ls > "$tmp"; cat "$tmp"
+allow ask   ask   allow deny  | assignment                 | tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT; ls > "$tmp"; cat "$tmp"
 allow allow allow allow deny  | reader                     | f() { ls; }; f
 allow ask   allow allow deny  | local-tool                 | build() { go build ./...; }; build && echo ok
 allow allow allow allow deny  | reader                     | function g { pwd; }; g
-ask   ask   ask   ask   deny  | unclassified               | mktemp -d -t foo.XXXX
-ask   ask   ask   ask   deny  | unclassified               | mktemp /tmp/foo.XXXX
-ask   ask   ask   ask   deny  | unclassified               | mktemp ../foo.XXXX
-ask   ask   ask   ask   deny  | unclassified               | T=$(mktemp -d) && echo x > $T/a && cat $T/a && rm -rf $T
+allow allow allow allow deny  | temp-file                  | mktemp -d -t foo.XXXX
+ask   ask   ask   allow deny  | write-outside-workspace    | mktemp /tmp/foo.XXXX
+ask   ask   ask   allow deny  | write-outside-workspace    | mktemp ../foo.XXXX
+allow ask   ask   allow deny  | assignment                 | T=$(mktemp -d) && echo x > $T/a && cat $T/a && rm -rf $T
 allow ask   ask   allow deny  | reader                     | echo x > "$TMPDIR/x"
 allow ask   ask   allow deny  | reader                     | echo x > ${TMPDIR}/x
 ask   ask   ask   allow deny  | write-outside-workspace    | echo x > $TMPDIR/../x
@@ -557,60 +557,60 @@ allow allow allow allow deny  | reader                     | echo x > $PWD/x
 allow allow allow allow deny  | write-inside-workspace     | cp a "$PWD/x"
 ask   ask   ask   allow deny  | write-outside-workspace    | cp a $PWD/../x
 ask   ask   ask   ask   deny  | discards-work              | rm -rf $PWD
-ask   ask   ask   ask   deny  | unclassified               | tar tf x.tar
-ask   ask   ask   ask   deny  | unclassified               | tar -tzf x.tgz
-ask   ask   ask   ask   deny  | unclassified               | tar xzf x.tgz -C sub
+allow allow allow allow deny  | reader                     | tar tf x.tar
+allow allow allow allow deny  | reader                     | tar -tzf x.tgz
+allow ask   ask   allow deny  | write-inside-workspace     | tar xzf x.tgz -C sub
 ask   ask   ask   allow deny  | leaves-workspace           | tar xzf x.tgz -C /tmp
-ask   ask   ask   ask   deny  | unclassified               | tar -xzf x.tgz
-ask   ask   ask   ask   deny  | unclassified               | tar xzf ../x.tgz
+allow ask   ask   allow deny  | write-inside-workspace     | tar -xzf x.tgz
+allow ask   ask   allow deny  | write-inside-workspace     | tar xzf ../x.tgz
 ask   ask   ask   ask   deny  | unclassified               | tar xzf x.tgz --to-command=./evil
 ask   ask   ask   ask   deny  | unclassified               | tar -I ./evil -xf x.tar
 ask   ask   ask   ask   deny  | unclassified               | tar --use-compress-program=./evil -tf x.tar
 ask   ask   ask   ask   deny  | unclassified               | tar xPf x.tar
-ask   ask   ask   ask   deny  | unclassified               | unzip -t x.zip
-ask   ask   ask   ask   deny  | unclassified               | unzip -o x.zip -d sub
-ask   ask   ask   ask   deny  | environment-runs-code      | PYTHONPATH=. python3 scripts/x.py
-ask   ask   ask   ask   deny  | environment-runs-code      | PYTHONPATH=src:lib pytest -q
+allow allow allow allow deny  | reader                     | unzip -t x.zip
+allow ask   ask   allow deny  | write-inside-workspace     | unzip -o x.zip -d sub
+allow ask   allow allow deny  | local-tool                 | PYTHONPATH=. python3 scripts/x.py
+allow ask   allow allow deny  | local-tool                 | PYTHONPATH=src:lib pytest -q
 ask   ask   ask   ask   deny  | environment-runs-code      | PYTHONPATH=/tmp/x pytest
 ask   ask   ask   ask   deny  | environment-runs-code      | PYTHONPATH=../x pytest
-ask   ask   ask   ask   deny  | environment-runs-code      | PYTHONPATH=$PWD pytest
-ask   ask   ask   ask   deny  | unclassified               | export PYTHONPATH=.; pytest
-ask   ask   ask   ask   deny  | environment-runs-code      | GOFLAGS=-count=1 go test ./...
+allow ask   allow allow deny  | local-tool                 | PYTHONPATH=$PWD pytest
+allow ask   allow allow deny  | export                     | export PYTHONPATH=.; pytest
+allow ask   allow allow deny  | local-tool                 | GOFLAGS=-count=1 go test ./...
 ask   ask   ask   ask   deny  | environment-runs-code      | GOFLAGS=-toolexec=./evil go build
-ask   ask   ask   ask   deny  | unclassified               | export GOFLAGS=-mod=vendor && go build ./...
-ask   ask   ask   ask   deny  | writer-unclassified        | find . -type f -name '*.go' -exec grep -n foo {} +
-ask   ask   ask   ask   deny  | writer-unclassified        | find . -name '*.go' -exec wc -l {} \;
-ask   ask   ask   ask   deny  | writer-unclassified        | find . -name '*.go' -exec cat {} \;
+allow ask   allow allow deny  | export                     | export GOFLAGS=-mod=vendor && go build ./...
+allow allow allow allow deny  | reader                     | find . -type f -name '*.go' -exec grep -n foo {} +
+allow allow allow allow deny  | reader                     | find . -name '*.go' -exec wc -l {} \;
+allow allow allow allow deny  | reader                     | find . -name '*.go' -exec cat {} \;
 ask   ask   ask   ask   deny  | writer-unclassified        | find . -name '*.go' -exec sh -c 'cat {}' \;
 ask   ask   ask   ask   deny  | writer-unclassified        | find . -name '*.go' -exec rm {} +
-ask   ask   ask   ask   deny  | writer-unclassified        | find /etc -name x -exec cat {} \;
-ask   ask   ask   ask   deny  | unclassified               | find . -name '*.go' -print0 | xargs -0 gofmt -l
+allow ask   ask   allow deny  | reader                     | find /etc -name x -exec cat {} \;
+allow allow allow allow deny  | reader                     | find . -name '*.go' -print0 | xargs -0 gofmt -l
 ask   ask   ask   ask   deny  | unclassified               | xargs gofmt -w
 allow ask   allow allow deny  | local-tool                 | pnpm run build
-ask   ask   ask   ask   deny  | external-effect            | pnpm build && pnpm test
+allow ask   allow allow deny  | local-tool                 | pnpm build && pnpm test
 ask   ask   ask   ask   deny  | external-effect            | pnpm publish
 ask   ask   ask   ask   deny  | external-effect            | pnpm add x
-ask   ask   ask   ask   deny  | external-effect            | pnpm lint
-ask   ask   ask   ask   deny  | external-effect            | yarn lint
+allow ask   allow allow deny  | local-tool                 | pnpm lint
+allow ask   allow allow deny  | local-tool                 | yarn lint
 ask   ask   ask   ask   deny  | external-effect            | yarn add x
 ask   ask   ask   ask   deny  | external-effect            | yarn publish
 ask   ask   ask   ask   deny  | external-effect            | yarn dlx x
-ask   ask   ask   ask   deny  | external-effect            | npm start
+allow ask   allow allow deny  | local-tool                 | npm start
 ask   ask   ask   ask   deny  | external-effect            | npm stop
 ask   ask   ask   ask   deny  | external-effect            | npm publish
 ask   ask   ask   ask   deny  | external-effect            | go tool cover -html=c.out -o c.html
-ask   ask   ask   ask   deny  | external-effect            | go tool cover -func=c.out | tail -1
+allow allow allow allow deny  | reader                     | go tool cover -func=c.out | tail -1
 ask   ask   ask   ask   deny  | external-effect            | go tool pprof x
-ask   ask   ask   ask   deny  | external-effect            | git reset HEAD
-ask   ask   ask   ask   deny  | external-effect            | git reset -- f
-ask   ask   ask   ask   deny  | external-effect            | git reset -q HEAD a b
+allow ask   allow allow deny  | local-tool                 | git reset HEAD
+allow ask   allow allow deny  | local-tool                 | git reset -- f
+allow ask   allow allow deny  | local-tool                 | git reset -q HEAD a b
 ask   ask   ask   ask   deny  | external-effect            | git reset HEAD~1
-ask   ask   ask   ask   deny  | external-effect            | git cherry-pick -x abc
-ask   ask   ask   ask   deny  | external-effect            | git cherry-pick --abort
-ask   ask   ask   ask   deny  | external-effect            | git apply --check x.patch
+allow ask   allow allow deny  | local-tool                 | git cherry-pick -x abc
+allow ask   allow allow deny  | local-tool                 | git cherry-pick --abort
+allow ask   allow allow deny  | local-tool                 | git apply --check x.patch
 ask   ask   ask   ask   deny  | external-effect            | git apply --unsafe-paths x.patch
 ask   ask   ask   ask   deny  | external-effect            | git apply --directory=../x x.patch
-ask   ask   ask   ask   deny  | external-effect            | git revert --no-edit abc
+allow ask   allow allow deny  | local-tool                 | git revert --no-edit abc
 ask   ask   ask   ask   deny  | external-effect            | curl localhost:3000
 ask   ask   ask   ask   deny  | external-effect            | curl -s http://127.0.0.1:8080/x | jq .
 ask   ask   ask   ask   deny  | external-effect            | curl http://localhost:8080/ -o ../x
@@ -626,6 +626,23 @@ ask   ask   ask   ask   deny  | external-effect            | curl -L http://loca
 allow allow allow allow deny  | cd-inside-workspace        | cd "$(git rev-parse --show-toplevel)"
 allow ask   allow allow deny  | cd-inside-workspace        | cd $(git rev-parse --show-toplevel) && go test ./...
 allow allow allow allow deny  | cd-inside-workspace        | cd "$(pwd)"
+ask   ask   ask   ask   deny  | external-effect            | git reset HEAD --hard
+ask   ask   ask   ask   deny  | external-effect            | git apply --build-fake-ancestor=x x.patch
+ask   ask   ask   ask   deny  | external-effect            | curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/
+ask   ask   ask   ask   deny  | external-effect            | curl -H @f http://localhost/
+allow ask   ask   allow deny  | reader                     | unzip -l ../x.zip
+ask   ask   ask   allow deny  | leaves-workspace           | unzip x.zip -d ../y
+ask   ask   ask   ask   deny  | unclassified               | tar tf host:x.tar
+ask   ask   ask   ask   deny  | environment-runs-code      | TAR_OPTIONS=--to-command=./x tar xf x.tar
+ask   ask   ask   ask   deny  | environment-runs-code      | PYTHONPATH=$X pytest
+allow ask   allow allow deny  | local-tool                 | GOFLAGS="-mod=mod -race" go test ./...
+ask   ask   ask   ask   deny  | writer-unclassified        | find . -name x -exec grep -n a {} + -delete
+allow ask   allow allow deny  | project-local              | ./cat x
+allow ask   allow allow deny  | project-local              | ../x/git status
+ask   ask   ask   ask   deny  | shell                      | bash deploy
+allow ask   allow allow deny  | local-tool                 | yarn start
+allow ask   allow allow deny  | local-tool                 | npm start & sleep 2; curl -s http://localhost:3000/health
+ask   ask   ask   ask   deny  | external-effect            | sleep 9 & curl -d a=1 localhost:3000
 
 ## redirection, groups and arguments
 allow allow allow allow deny  | reader                     | { ls; pwd; } > out.txt

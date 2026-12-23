@@ -488,7 +488,8 @@ func TestGitLocalVerbs(t *testing.T) {
 		"rev-parse", "blame", "shortlog", "ls-files", "cat-file", "config", "grep",
 		"whatchanged", "reflog", "show-ref", "for-each-ref", "count-objects",
 		"add", "commit", "checkout", "switch", "restore", "stash", "merge", "rebase",
-		"clone", "worktree", "rm", "mv", "ls-tree", "merge-base", "rev-list", "name-rev", "diff-tree",
+		"clone", "worktree", "rm", "mv", "reset", "cherry-pick", "revert", "apply", "ls-tree", "merge-base", "rev-list",
+		"name-rev", "diff-tree",
 		"diff-index", "diff-files", "show-branch", "cherry", "range-diff", "check-ignore", "check-attr",
 		"var", "verify-commit", "verify-tag",
 	}
@@ -498,7 +499,7 @@ func TestGitLocalVerbs(t *testing.T) {
 		}
 	}
 	// init creates a repository whose config an agent then controls, so it is asked about.
-	for _, sub := range []string{"push", "reset", "clean", "filter-branch", "gc", "submodule", "init"} {
+	for _, sub := range []string{"push", "clean", "filter-branch", "gc", "submodule", "init"} {
 		if !reachesOutside("git", []string{sub}) {
 			t.Errorf("git %s reaches outside what the user can see from here", sub)
 		}

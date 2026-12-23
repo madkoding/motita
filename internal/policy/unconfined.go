@@ -2,9 +2,13 @@ package policy
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/madkoding/motita/internal/protect"
+	"github.com/madkoding/motita/internal/readonly"
 )
 
 // What changes when nothing confines a command (Mode.Unconfined).
@@ -31,6 +35,23 @@ var unconfinedRuns = map[string]bool{
 	"local-tool": true, "project-local": true, "project-tooling": true,
 	// `bash evil.sh` runs the same file `./evil.sh` does (project-local), so it is asked about the same way.
 	"project-script": true,
+}
+
+// systemPrograms are the folders whose programs are the system's, however a line names them.
+var systemPrograms = []string{"/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/opt/homebrew/bin"}
+
+// namedByPath takes a program that is only known by its name (`./cat x`, `../tools/git status`) for the
+// project's own code, unless it is the one of the system or of the PATH: that name says nothing about a
+// file somewhere else.
+func namedByPath(d Decision, command string, args []string) Decision {
+	program, _, _ := readonly.Unwrap(command, args)
+	folder := filepath.Dir(program)
+	if d.Verdict != Allow || unconfinedRuns[d.Rule] || d.Rule == "full-disk" || !strings.Contains(program, "/") ||
+		slices.Contains(systemPrograms, folder) || slices.Contains(filepath.SplitList(os.Getenv("PATH")), folder) {
+		return d
+	}
+	d.Rule = "project-local"
+	return d
 }
 
 // printing are the programs that only repeat what they are given: a value in it is a text, not a file
@@ -96,7 +117,7 @@ func pathOperands(word string) []string {
 // unconfinedOutside reports whether p, a path a command was handed, is outside dir or among the
 // user's keys. A URL is not a path: what it reaches is judged by the program that requests it.
 func (m Mode) unconfinedOutside(p, dir string) bool {
-	if strings.Contains(p, "://") {
+	if strings.Contains(p, "://") || isHarmlessDevice(p) {
 		return false
 	}
 	if m.FullDisk {

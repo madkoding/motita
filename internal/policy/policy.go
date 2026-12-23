@@ -150,17 +150,17 @@ func (m Mode) DecisionFor(command string, args []string, dir string) Decision {
 	if printing[name] {
 		args = slices.DeleteFunc(slices.Clone(args), expandsVariable)
 	}
-	return m.unconfinedDecision(d, args, dir)
+	return m.unconfinedDecision(namedByPath(d, command, args), args, dir)
 }
 
 // namedRules are the rules judged by a program's name and arguments alone, in order: a commit whose
 // message is not semantic, the commands motita gives the agent for pull requests, installing what the
 // project's own manifest declares and running its own dev tools (without them the run stops to ask
-// before `npm ci` on a run with nobody to answer), then `git fetch`, `xargs` into a reader and plain
-// exports.
+// before `npm ci` on a run with nobody to answer), then `git fetch`, `xargs` into a reader and the
+// shell's own state.
 var namedRules = []func(name string, args []string) (Decision, bool){
 	commitMessageDecision, forgeDecision, ghReadDecision, versionQueryDecision, projectToolDecision,
-	gitFetchDecision, xargsDecision, exportDecision, shellStateDecision,
+	gitFetchDecision, xargsDecision, shellStateDecision,
 }
 
 // namedRuleDecision is the first of namedRules that has a say about the line.
@@ -205,6 +205,12 @@ func (m Mode) decisionFor(command string, args []string, dir string) Decision {
 		return d
 	}
 	if d, hit := namedRuleDecision(name, args); hit {
+		return d
+	}
+	if d, hit := m.exportDecision(name, args, dir); hit {
+		return d
+	}
+	if d, hit := m.ordinaryDecision(command, args, dir); hit {
 		return d
 	}
 	if d, hit := m.pythonDecision(name, args, dir); hit {
@@ -464,6 +470,7 @@ var dirFlags = map[string][]string{
 	"yarn":  {"--cwd"},
 	"cargo": {"--manifest-path"},
 	"tar":   {"-C", longDirectoryFlag},
+	"unzip": {"-d"},
 }
 
 // dirFlagTargets are the directories (or files) the given flags name in args, every occurrence:
@@ -727,6 +734,7 @@ var gitLocalVerbs = map[string]bool{
 	"show-ref": true, "for-each-ref": true, "count-objects": true, "add": true, "commit": true,
 	"checkout": true, "switch": true, "restore": true, "stash": true, "merge": true,
 	"rebase": true, "clone": true, "worktree": true, "rm": true, "mv": true,
+	"cherry-pick": true, "revert": true, "apply": true,
 }
 
 // gitReachesOutside decides git by its subcommand, and - for `config` - by whether that
@@ -737,6 +745,9 @@ func gitReachesOutside(args []string) bool {
 	sub, rest := gitSubcommand(args)
 	if sub == "config" {
 		return gitConfigWrites(rest)
+	}
+	if sub == "reset" {
+		return !gitResetsIndex(rest) || gitGlobalRunsCode(args)
 	}
 	if !(gitLocalVerbs[sub] || gitPlumbingReads[sub]) || gitGlobalRunsCode(args) {
 		return true
@@ -793,7 +804,7 @@ var subcommandScoped = map[string]func(sub string) bool{
 	},
 	"npm": func(sub string) bool {
 		switch sub {
-		case "test", "run", "run-script", "ls", "list", "view", "outdated", "audit":
+		case "test", "run", "run-script", "start", "ls", "list", "view", "outdated", "audit":
 			return false
 		default:
 			return true
@@ -817,7 +828,7 @@ var subcommandScoped = map[string]func(sub string) bool{
 	"pip3":   func(sub string) bool { return sub != "list" && sub != "show" && sub != "freeze" },
 	"pnpm": func(sub string) bool {
 		switch sub {
-		case "test", "t", "run", "run-script", "list", "ls", "why", "outdated", "audit":
+		case "test", "t", "run", "run-script", "start", "build", "lint", "list", "ls", "why", "outdated", "audit":
 			return false
 		default:
 			return true
@@ -825,7 +836,7 @@ var subcommandScoped = map[string]func(sub string) bool{
 	},
 	"yarn": func(sub string) bool {
 		switch sub {
-		case "test", "run", "list", "why", "outdated":
+		case "test", "run", "start", "build", "lint", "list", "why", "outdated":
 			return false
 		default:
 			return true

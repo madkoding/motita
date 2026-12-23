@@ -410,6 +410,8 @@ type place struct {
 	unseen bool
 	// back is the folder `cd -` returns to, when it is sure.
 	back string
+	// serves is judge.serves.
+	serves bool
 }
 
 // placeAt is where the command numbered at runs. A `cd` counts when it surely ran and its folder is
@@ -486,7 +488,8 @@ func (v *variables) output(s *shellread.Script, at int) []choice {
 	// option: which one makes no difference to what is judged.
 	last := s.Commands[len(s.Commands)-1]
 	words := texts(last.Words)
-	if last.Kind != shellread.Simple || len(words) == 0 || len(last.Assigns) > 0 || len(last.Redirects) > 0 && words[0] != "wc" {
+	if last.Kind != shellread.Simple || len(words) == 0 || len(last.Assigns) > 0 ||
+		len(last.Redirects) > 0 && words[0] != "wc" {
 		return unseenValue
 	}
 	counts := words[0] == "wc" && len(rmTargets(words[1:])) == 0 && last.Depth == 0
