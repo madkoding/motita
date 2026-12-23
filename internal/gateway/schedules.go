@@ -207,8 +207,15 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"schedule": viewOfSchedule(rec, time.Now())})
 }
 
+// scheduleEdit is the part of a PATCH that was found valid: what it does to the record.
+type scheduleEdit []func(*schedule.Schedule)
+
 // handleUpdateSchedule changes one task. It is PATCH semantics: only what the body
 // carries is applied, so "pause this" cannot rewrite the task by accident.
+//
+// The body is checked first and applied inside the store's Update, onto the record as it is by then:
+// the watcher writes a firing on it meanwhile, and saving an older copy would undo that (the task
+// would fire again at once), or bring back a task deleted in between.
 func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	rec, ok := s.scheduleOf(w, r)
 	if !ok {
@@ -218,76 +225,93 @@ func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	if !s.decodeBody(w, r, &body) {
 		return
 	}
-
-	if !applyScheduleWork(w, rec, body) || !s.applyScheduleTiming(w, rec, body) {
+	work, ok := scheduleWorkEdit(w, body)
+	if !ok {
 		return
 	}
-
-	if err := s.schedules.Save(*rec); err != nil {
+	timing, ok := s.scheduleTimingEdit(w, body)
+	if !ok {
+		return
+	}
+	found, err := s.schedules.Update(rec.ID, func(now *schedule.Schedule) {
+		for _, apply := range append(work, timing...) {
+			apply(now)
+		}
+		*rec = *now
+	})
+	switch {
+	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+	case !found:
+		writeError(w, http.StatusNotFound, noSchedule(rec.ID))
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"schedule": viewOfSchedule(*rec, time.Now())})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"schedule": viewOfSchedule(*rec, time.Now())})
 }
 
-// applyScheduleWork applies what a scheduled task does: its title, task and kind. It answers the
-// request itself, and returns false, when one is not valid.
-func applyScheduleWork(w http.ResponseWriter, rec *schedule.Schedule, body scheduleRequest) bool {
+// noSchedule is the answer about a task that is not there.
+func noSchedule(id string) string { return fmt.Sprintf("there is no scheduled task %q", id) }
+
+// scheduleWorkEdit is the change to what a scheduled task does: its title, task and kind. It answers
+// the request itself, and returns false, when one is not valid.
+func scheduleWorkEdit(w http.ResponseWriter, body scheduleRequest) (edit scheduleEdit, ok bool) {
 	if body.Title != "" {
 		title := strings.TrimSpace(body.Title)
 		if title == "" {
 			writeError(w, http.StatusBadRequest, "the title cannot be blank")
-			return false
+			return nil, false
 		}
-		rec.Title = title
+		edit = append(edit, func(rec *schedule.Schedule) { rec.Title = title })
 	}
 	if body.Task != "" {
 		task := strings.TrimSpace(body.Task)
 		if task == "" {
 			writeError(w, http.StatusBadRequest, "the task cannot be blank")
-			return false
+			return nil, false
 		}
-		rec.Task = task
+		edit = append(edit, func(rec *schedule.Schedule) { rec.Task = task })
 	}
 	if body.Kind != "" {
 		switch body.Kind {
 		case schedule.KindTask, schedule.KindPlan:
-			rec.Kind = body.Kind
+			edit = append(edit, func(rec *schedule.Schedule) { rec.Kind = body.Kind })
 		default:
 			writeError(w, http.StatusBadRequest,
 				fmt.Sprintf("unknown 'kind': %q (use %q or %q)", body.Kind, schedule.KindTask, schedule.KindPlan))
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return edit, true
 }
 
-// applyScheduleTiming applies when and where a scheduled task fires: its cadence, its session and
-// whether it is enabled. It answers the request itself, and returns false, when one is not valid.
-func (s *Server) applyScheduleTiming(w http.ResponseWriter, rec *schedule.Schedule, body scheduleRequest) bool {
+// scheduleTimingEdit is the change to when and where a scheduled task fires: its cadence, its session
+// and whether it is enabled. It answers the request itself, and returns false, when one is not valid.
+func (s *Server) scheduleTimingEdit(w http.ResponseWriter, body scheduleRequest) (edit scheduleEdit, ok bool) {
 	if body.Every != "" {
 		every, err := s.parseEvery(body.Every)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
-			return false
+			return nil, false
 		}
-		rec.Every = every
+		edit = append(edit, func(rec *schedule.Schedule) { rec.Every = every })
 	}
 	if body.SessionID != "" {
 		if _, ok := s.lookup(body.SessionID); !ok {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("there is no session %q to fire into", body.SessionID))
-			return false
+			return nil, false
 		}
-		if body.SessionID != rec.SessionID {
-			// The thread the firings ran in belongs to the old session's project.
-			rec.RunSessionID = ""
-		}
-		rec.SessionID = body.SessionID
+		edit = append(edit, func(rec *schedule.Schedule) {
+			if body.SessionID != rec.SessionID {
+				// The thread the firings ran in belongs to the old session's project.
+				rec.RunSessionID = ""
+			}
+			rec.SessionID = body.SessionID
+		})
 	}
 	if body.Enabled != nil {
-		rec.Enabled = *body.Enabled
+		edit = append(edit, func(rec *schedule.Schedule) { rec.Enabled = *body.Enabled })
 	}
-	return true
+	return edit, true
 }
 
 // scheduleOf resolves the {id} in the path, answering for a missing one HERE so no
@@ -307,7 +331,7 @@ func (s *Server) scheduleOf(w http.ResponseWriter, r *http.Request) (*schedule.S
 		return nil, false
 	}
 	if rec == nil {
-		writeError(w, http.StatusNotFound, fmt.Sprintf("there is no scheduled task %q", id))
+		writeError(w, http.StatusNotFound, noSchedule(id))
 		return nil, false
 	}
 	return rec, true
