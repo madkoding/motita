@@ -55,6 +55,17 @@ const stubUrl = (spec) =>
         ".tsx",
     ),
   ).href;
+
+// jsdom looks after the focus of a removed element (a dialog that closed) in an interval of its own,
+// at the pace of the screen, and clears it when it is done. A test that mocks the timers in between
+// takes clearInterval away from it, and the process would never exit: that interval does not hold it.
+const FRAME_MS = 1000 / 60;
+const nodeInterval = globalThis.setInterval;
+globalThis.setInterval = (run, ms, ...args) => {
+  const timer = nodeInterval(run, ms, ...args);
+  return ms === FRAME_MS ? timer.unref() : timer;
+};
+
 // Source files (names under src/, e.g. "i18n.es.ts") whose loading fails.
 let unreachableFiles = [];
 

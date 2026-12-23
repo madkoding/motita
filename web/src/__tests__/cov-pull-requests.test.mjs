@@ -260,9 +260,6 @@ test("the modal updates a branch that is behind and reads the list again", async
 });
 
 test("while it is open the modal reads the list again every half minute", async (t) => {
-  // jsdom looks after the focus the last dialog gave back in an interval of its own; it has to end
-  // before the timers are mocked, or it can never be cleared and the process does not exit.
-  await new Promise((r) => setTimeout(r, 50));
   t.mock.timers.enable({ apis: ["setInterval"] });
   const api = fakeApi({
     "GET /v1/pull-requests": res(200, { pull_requests: [] }),
