@@ -66,6 +66,7 @@ var commands = []Command{
 	{Name: "/artifacts", Help: "files the agent saved: list, show one, or save it here", Arg: "[name | save name]",
 		Group: "session"},
 	{Name: "/agents", Help: "show or hide the run's agents: purpose, time, tokens", Group: "session"},
+	{Name: "/sidebar", Help: "show or hide the side panel: thinking and commands", Group: "session"},
 	{Name: "/new", Help: "start a fresh conversation", Group: "session"},
 	{Name: "/update", Help: "install the newest motita release", Group: "action"},
 	{Name: "/help", Aliases: []string{"/h", "h", "help", "?"}, Help: "every command and key", Group: "meta"},
@@ -191,6 +192,10 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 			return false
 		}
 		t.printSessions(ctx)
+		return false
+	},
+	"/sidebar": func(t *TUI, _ context.Context, _ string) bool {
+		t.toggleSidebar()
 		return false
 	},
 	"/agents": func(t *TUI, _ context.Context, _ string) bool {

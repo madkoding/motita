@@ -33,7 +33,7 @@ func toolDoing(name string, args json.RawMessage) string {
 	var a struct {
 		Description string `json:"description"`
 	}
-	_ = json.Unmarshal(args, &a)
+	_ = decodeArgs(args, &a) // some providers send the arguments as a string that holds the object
 	if d := strings.Join(strings.Fields(a.Description), " "); d != "" {
 		if r := []rune(d); len(r) > doingWidth {
 			d = string(r[:doingWidth]) + "..."

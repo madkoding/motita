@@ -52,6 +52,10 @@ const (
 	// EventAnswer is a SNAPSHOT of the answer while it is being written, everything so far. Like
 	// EventThinking it is ephemeral; the answer arrives whole in EventDone.
 	EventAnswer = "answer"
+	// EventNext is a SNAPSHOT of what the round about to run will do: the words of its actions, as a
+	// JSON list in the text. Like EventThinking it is ephemeral; each action reports itself as an
+	// ordinary progress line when it runs.
+	EventNext = "next"
 )
 
 // progressEvent is one line of the agent's output.

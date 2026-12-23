@@ -613,7 +613,7 @@ func Default() Config {
 			Tick:     30 * time.Second,
 			MinEvery: time.Minute,
 		},
-		UI:        UI{Language: "auto"},
+		UI:        UI{Language: "auto", Motion: MotionFull},
 		Voice:     defaultVoice(),
 		Autopilot: defaultAutopilot(),
 	}
@@ -1053,6 +1053,7 @@ func (c *Config) normalize() {
 	c.FinalAction.Kind = normalize(c.FinalAction.Kind)
 	c.Agent.LogLevel = normalize(c.Agent.LogLevel)
 	c.UI.Language = normalize(c.UI.Language)
+	c.UI.Motion = normalize(c.UI.Motion)
 
 	// Reasoning is two fields that have to agree: "enabled with level off" means
 	// nothing, and a level other than off with reasoning disabled is a setting

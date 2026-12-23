@@ -35,6 +35,24 @@ func TestUILanguageComesFromTheEnvironment(t *testing.T) {
 	}
 }
 
+func TestUIMotionIsFullUntilReducedAndIsValidated(t *testing.T) {
+	c := Default()
+	if c.UI.Motion != MotionFull {
+		t.Fatalf("default ui.motion = %q, want full", c.UI.Motion)
+	}
+	t.Setenv("MOTITA_UI_MOTION", " Reduced ")
+	if err := ApplyEnvironment(&c); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ValidateWithoutKey(); err != nil || c.UI.Motion != MotionReduced {
+		t.Fatalf("reduced must be accepted and normalised: %v %q", err, c.UI.Motion)
+	}
+	c.UI.Motion = "none"
+	if err := c.ValidateWithoutKey(); err == nil || !strings.Contains(err.Error(), "ui.motion") {
+		t.Fatalf("none must be refused, naming the setting: %v", err)
+	}
+}
+
 func writeConfig(t *testing.T, body string, mode os.FileMode) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "motita.yaml")

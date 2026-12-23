@@ -323,12 +323,29 @@ conversation it had; `/new` starts another one in it. The top bar names the fold
 
 ![The interface right after the setup](screenshots/tui-welcome.png)
 
-- **One line says who is answering**: the provider and model, how hard it thinks, and —
-  in words, not just a red dot — when there is no API key and how to add one.
+The screen has five parts, and each fact is in one of them:
+
+- **The header says who is answering**: the provider and model, how hard it thinks, the folder,
+  and — in words, not just a red dot — when there is no API key and how to add one.
+- **The work area says what it will do and what it did**: the plan, each step in plain words with
+  how it went and how long it took, and the answer under them.
+- **The side panel says how**: a line for each thought, the one being written as it grows, and
+  every command with its result. `Ctrl+B` or `/sidebar` hides it, `Shift+↑` `Shift+↓` or the wheel
+  over it scroll it. A window narrower than 100 columns has no panel, and each step then carries
+  its command.
+- **The status row says what is going on**: the phase, the time and the actions so far while a
+  task runs, how the last one ended after it, and how much of the model's context is in use.
 - **The input box says what Enter will do**: its title is the mode. **Task** makes changes
-  and proves them with your check; **Plan** (press `Tab`) only reads and explains.
-- **The footer shows the keys that work right now** — while you type a command, while a
-  task runs, while you scroll back — instead of a manual.
+  and proves them with your check; **Plan** (press `Tab`) only reads and explains. Under it are
+  the keys that work right now — while you type a command, while a task runs, while you scroll
+  back — instead of a manual.
+
+![A task under way](screenshots/tui-working.png)
+
+- **Each mode has its colour** — orange for Task, violet for Plan, teal for Auto — and everything
+  turns amber while the agent waits for your answer. What moves says something: a light travels the
+  header while a task runs and crosses it once, green or red, when it ends. `ui.motion: reduced`
+  keeps it all still, see [the reference](REFERENCE.md#motion-in-the-terminal).
 - **You stay in control while it works**: `Esc` stops the running task (on the gateway
   too), the conversation scrolls, and a message typed meanwhile is queued and sent when
   the task finishes.
@@ -1090,6 +1107,7 @@ ports — they are **two views of one conversation**.
 | `/models` `/models <id>`                                                           | your provider, your key status and the models it really publishes; with an id, switch to that model for this session                                                                                                                                                                                                                                                              |
 | `/reasoning` `/reasoning <level>`                                                  | choose how hard the model thinks: off, low, medium or high                                                                                                                                                                                                                                                                                                                        |
 | `/agents` or `Ctrl+G`                                                              | open or close the panel of the run's agents: purpose, state, elapsed time, round, tokens, activity                                                                                                                                                                                                                                                                                |
+| `/sidebar` or `Ctrl+B`                                                             | show or hide the side panel: what the model is thinking and the commands it runs                                                                                                                                                                                                                                                                                                  |
 | `/sessions` `/attach <id>` `/back`                                                 | the conversations the gateway holds, move to another one, or back to the one you left last (a run in flight keeps going)                                                                                                                                                                                                                                                          |
 | `/config`                                                                          | run the setup again; the new configuration applies to the session you are in                                                                                                                                                                                                                                                                                                      |
 | `/git` `/git connect [host] [token]` `/git disconnect <host>` `/git repos [query]` | connect GitHub, GitLab or Bitbucket (or a self-hosted `gitlab:git.example.com`) so motita can clone, push and open pull requests: a browser login with a code when the host offers it, otherwise a token typed in without echo; `/git` alone shows who you are connected as, `/git repos` lists the repositories you can reach. motita says so on start when git has no login yet |
@@ -1098,7 +1116,7 @@ ports — they are **two views of one conversation**.
 | `/update`                                                                          | install the newest release (the welcome screen says when there is one; the download must match the release's `SHA256SUMS` and run on this system, or nothing is installed; the binary it replaces stays as `motita.old`); a `-serve` gateway restarts itself on the new binary, an interface tells you to restart it                                                              |
 | `/session` `/find` `/new` `/help` `/quit`                                          | context, search, a new session (behind a gateway the old one keeps its history and its run), help, leave                                                                                                                                                                                                                                                                          |
 
-The steps a turn runs show as one line that counts them ("7 actions");
+A long turn shows its last six steps under a line that counts the earlier ones;
 `gateway.show_actions: true` lists every one instead.
 
 **Plan mode is structurally read-only**, and that word is doing real work:

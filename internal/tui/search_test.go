@@ -69,7 +69,7 @@ func TestSearchIsCaseInsensitiveAndHighlights(t *testing.T) {
 		t.Errorf("the original text must be preserved:\n%s", stripANSI(raw))
 	}
 	// And the match is emphasised, which is what "highlight matches" means.
-	if !strings.Contains(raw, "\x1b[30;46m") {
+	if !strings.Contains(raw, "\x1b[30;104m") {
 		t.Errorf("the match must be highlighted:\n%q", raw)
 	}
 	// The row is still on the screen, which is the other half: highlighting a row that is not
@@ -266,7 +266,7 @@ func TestHighlightLeavesNonMatchingLinesAlone(t *testing.T) {
 	tu.query = "absent"
 
 	got := tu.highlight("a line without it", colBase)
-	if strings.Contains(got, "\x1b[30;46m") {
+	if strings.Contains(got, "\x1b[30;104m") {
 		t.Errorf("a line with no match must not be highlighted: %q", got)
 	}
 	if stripANSI(got) != "a line without it" {
@@ -281,7 +281,7 @@ func TestHighlightWithNoQueryIsPlain(t *testing.T) {
 	tu.query = ""
 
 	got := tu.highlight("anything", colBase)
-	if strings.Contains(got, "\x1b[30;46m") {
+	if strings.Contains(got, "\x1b[30;104m") {
 		t.Errorf("an empty query must not highlight: %q", got)
 	}
 	if stripANSI(got) != "anything" {
@@ -297,7 +297,7 @@ func TestHighlightMarksEveryOccurrence(t *testing.T) {
 	tu.query = "ab"
 
 	got := tu.highlight("ab xx ab yy ab", colBase)
-	if n := strings.Count(got, "\x1b[30;46m"); n != 3 {
+	if n := strings.Count(got, "\x1b[30;104m"); n != 3 {
 		t.Errorf("expected 3 highlighted spans, got %d: %q", n, got)
 	}
 	if stripANSI(got) != "ab xx ab yy ab" {

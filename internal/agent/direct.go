@@ -207,6 +207,7 @@ func (r *directRun) step() bool {
 		return !r.overflowed(err) && !r.reconnect(err) && r.failed(err)
 	}
 	r.broke = 0
+	r.a.keepThought(reply)
 	r.talk.Append(llm.Message{
 		Role: "assistant", Content: reply.Content, ToolCalls: reply.Calls, Thinking: reply.Thinking,
 		Signed: reply.Signed,
@@ -454,12 +455,14 @@ func (a *Agent) directReply(ctx context.Context, msgs []llm.Message) (llm.Reply,
 		eng = a.engine
 	}
 	var acc llm.StreamResult
+	live := a.watchReply()
 	defer since(&a.clock.model, &a.clock.modelCalls, time.Now())
 	for chunk := range eng.CompleteToolsStream(ctx, msgs, a.directTools()) {
 		switch chunk.Event {
 		case llm.StreamError:
 			return llm.Reply{}, chunk.Error
 		default:
+			live.take(chunk)
 			acc.Handle(chunk)
 		}
 	}

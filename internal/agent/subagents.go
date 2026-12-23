@@ -133,10 +133,10 @@ func (a *Agent) stopChildren() {
 // noteRound tells the fleet which round this agent is on.
 func (a *Agent) noteRound(round int) { a.fleet.setRound(a.member, round) }
 
-// noteActivity tells the fleet what this agent is doing. Snapshots of reasoning and of the fleet
-// itself are not activities.
+// noteActivity tells the fleet what this agent is doing. Snapshots - of reasoning, of the
+// answer, of the fleet itself, of what comes next - are not activities.
 func (a *Agent) noteActivity(line string) {
-	if a.member == nil || strings.HasPrefix(line, LivePrefix) || strings.HasPrefix(line, AgentsPrefix) {
+	if a.member == nil || IsSnapshot(line) {
 		return
 	}
 	a.fleet.setActivity(a.member, line)

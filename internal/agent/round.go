@@ -51,6 +51,7 @@ func (rr *roundRun) runAll(actions []Command) {
 		rr.mem.sync(rr.a.cfg.Agent.WorkspaceDir)
 	}
 
+	rr.a.reportNext(actions)
 	rr.askRound(actions)
 	for i := 0; i < len(actions); {
 		if rr.ctx.Err() != nil {

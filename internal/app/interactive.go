@@ -69,7 +69,7 @@ func (op Options) runTUI(
 	ui.In = op.Stdin
 	ui.Out = op.Out
 	ui.Err = op.Err
-	applyProfile(ui, op.Out)
+	applyProfile(ui, op.Out, cfg.UI.Motion)
 	ui.Notice = fl.notice
 	ui.ShowActions = cfg.Gateway.ShowActions
 	ui.Lang = i18n.Resolve(cfg.UI.Language, os.Getenv)
@@ -218,14 +218,17 @@ func (op Options) startOwnGateway(
 // Windows console.
 func outputProfile(out io.Writer) termcap.Profile { return termcap.Detect(os.LookupEnv, out) }
 
-// applyProfile hands the interface what out can show: colour or none, and the ASCII filter in front
-// of the output when the console's font cannot be trusted with box drawing.
-func applyProfile(ui *tui.TUI, out io.Writer) {
+// applyProfile hands the interface what out can show: how many colours, and the ASCII filter in front
+// of the output when the console's font cannot be trusted with box drawing. motion is ui.motion: what
+// can move does, unless it is "reduced".
+func applyProfile(ui *tui.TUI, out io.Writer, motion string) {
 	p := outputProfile(out)
 	ui.NoColor = !p.Color()
+	ui.Depth = p.Level
 	// The braille spinner needs a font beyond CP437: a terminal that reports 256 colours or more is
 	// a modern emulator, where TERM=linux (16 colours) and a console on ASCII stand-ins are not.
 	ui.SmoothMotion = p.Level >= termcap.ANSI256 && !p.ASCII
+	ui.Animate = ui.SmoothMotion && motion != config.MotionReduced
 	if p.ASCII {
 		ui.Out = p.Writer(out)
 	}

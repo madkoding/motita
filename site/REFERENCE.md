@@ -1484,7 +1484,9 @@ four seconds is worse than telling it four seconds are gone.
 **The run's agents.** A run can start agents of its own in the background. Their list
 travels as `event: agents`, `data: {"agents":[...]}`, every time it changes. Like
 `thinking` it is ephemeral (`id: 0`, not in the log, not replayed): each one replaces the
-one before, and a client that attaches gets the latest in the preamble. Each entry is:
+one before, and a client that attaches gets the latest in the preamble. So does `event: next`,
+which says what the round about to run will do: `data: {"text":"[\"Reading a file\",...]"}`, the words
+of its actions as a JSON list, sent when there are two or more. Each entry of the agents is:
 
 | Field                  | Meaning                                                                             |
 | ---------------------- | ----------------------------------------------------------------------------------- |
@@ -1499,8 +1501,8 @@ one before, and a client that attaches gets the latest in the preamble. Each ent
 | `branch`, `summary`    | Where its work is and what it says it did, once it finished.                        |
 
 The session list counts them too: `agents_running` is how many background agents (the
-main one aside) are working right now. In the terminal, the footer shows the count and
-the tokens spent, and **Ctrl+G** or `/agents` opens the full list.
+main one aside) are working right now. In the terminal, the status row shows the count and
+the tokens spent, the side panel lists them, and **Ctrl+G** or `/agents` opens the full list.
 
 Cancelling is addressed to the **session**, not to a run id, so a client that
 reconnected and remembers a stale run cannot stop the wrong turn — or reach a run that
@@ -1594,6 +1596,22 @@ What you set wins over what is detected, in this order:
 | `NO_COLOR`     | any non-empty value                          | no colour ([no-color.org](https://no-color.org))               |
 | `FORCE_COLOR`  | `0`, `1`, `2`, `3`                           | `0` turns colour off; `1`-`3` force it, even into a pipe       |
 | `MOTITA_ASCII` | `1` / `0`                                    | force the ASCII frame, or keep the glyphs on a legacy console  |
+
+### Motion in the terminal
+
+A terminal that reports 256 colours or more gets an interface that moves: the mode's colour fades
+into the next one's, messages and lists come in, a light travels the header while a task runs, and
+a step flashes in the colour it ended with. Nothing is redrawn while nothing moves.
+
+```yaml
+ui:
+  motion: full # full | reduced
+```
+
+`reduced` keeps everything still except the spinner and the clock of a running task, for somebody
+who finds movement distracting or works over a slow connection. `MOTITA_UI_MOTION` overrides the
+file. With 16 colours, without colour or in ASCII nothing moves whatever it says. The browser follows
+the system's own reduced-motion setting instead.
 
 ### The interface language
 

@@ -220,11 +220,6 @@ func TestTheAgentsCommandOnAnEmptyRunExplains(t *testing.T) {
 func TestPlanAndFollowedRunsTakeTheSnapshotToo(t *testing.T) {
 	tui := agentsTUI(nil)
 	tui.addMessage(AuthorAgent, "")
-	stream := &planStream{tui: tui, pendingIdx: 0}
-	stream.handle(agent.AgentsLine(sampleAgents()[:2]))
-	if len(tui.agents) != 2 || stream.text != "" {
-		t.Fatalf("plan: agents=%d text=%q", len(tui.agents), stream.text)
-	}
 	before := len(tui.messages)
 	tui.addProgress(agent.AgentsLine(sampleAgents()[:1]))
 	if len(tui.agents) != 1 || len(tui.messages) != before {

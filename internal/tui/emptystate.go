@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"math"
 	"strings"
 
 	"github.com/madkoding/motita/internal/config"
@@ -52,7 +53,40 @@ func (t *TUI) emptyState(inner int) []string {
 		p.text(t.trf("  or export %s before starting motita.", config.ProviderKeyVariable(llmCfg.Provider)), colWarning)
 	}
 	p.gap()
-	return p.lines
+	return t.withWordmark(p)
+}
+
+// wordmark is motita's name in box-drawing letters, which every font the interface runs on has.
+var wordmark = [...]string{
+	"┌┬┐ ┌─┐ ┌┬┐ ┬ ┌┬┐ ┌─┐",
+	"│││ │ │  │  │  │  ├─┤",
+	"┴ ┴ └─┘  ┴  ┴  ┴  ┴ ┴",
+}
+
+// withWordmark is the first screen under the program's name, when the window has the rows for both.
+// The name runs from the mode's colour to the next one's. When the interface opens, and when the
+// mode changes, a light crosses it and the rows below come in.
+func (t *TUI) withWordmark(p *emptyPage) []string {
+	_, h := t.size()
+	rows := len(wordmark) + 1
+	if h-permanentRows-airRows(h) < len(p.lines)+rows {
+		return p.lines
+	}
+	if t.homeRow > 0 {
+		t.homeRow += rows
+	}
+	now, wide := t.timeNow(), float64(len([]rune(wordmark[0])))
+	head := ease(t.motion.intro.at(now, introWave))*(wide+12) - 6
+	from, to := t.accent(), mix(t.accent(), inkThink, 0.7)
+	lines := []string{t.cell("", p.inner)}
+	for y, w := range wordmark {
+		lines = append(lines, t.cell(t.paintEach(w, func(x int) ink {
+			at := float64(x + y)
+			near := max(1-math.Abs(at-head)/6, 0)
+			return mix(mix(from, to, math.Round(at/wide*8)/8), inkGlow, math.Round(near*5)/5)
+		}), p.inner))
+	}
+	return append(lines, t.comingIn(p.lines, t.motion.intro, revealTime)...)
 }
 
 // emptyPage collects the rows of the first screen, each one a cell of the given inner width

@@ -584,16 +584,16 @@ func TestTheFrameHoldsItsShapeWhileScrolled(t *testing.T) {
 		if n := strings.Count(body, strings.Repeat(glyphRule, 10)); n < 2 {
 			t.Errorf("width %d: the two rules must bracket the conversation, found %d:\n%s", width, n, body)
 		}
-		// The offset is on the footer; the mode is the title of the input box.
+		// The offset is on the status row; the mode is the title of the input box.
 		if width >= 80 && !strings.Contains(body, "5 lines up") {
-			t.Errorf("width %d: the scrolled offset must be on the status bar:\n%s", width, body)
+			t.Errorf("width %d: the scrolled offset must be on the status row:\n%s", width, body)
 		}
 		if mode, _ := tu.modeTitle(); !strings.Contains(body, mode) {
 			t.Errorf("width %d: the active mode must survive on the status bar:\n%s", width, body)
 		}
-		// The input box is above the footer, and the footer is last and says the view is lifted:
+		// The input box is above the footer, and the footer is last and says how to come back:
 		// the input sits at the foot of the window, which is the whole point.
-		if !strings.Contains(stripANSI(lines[len(lines)-1]), "lines up") {
+		if !strings.Contains(stripANSI(lines[len(lines)-1]), "End newest") {
 			t.Errorf("width %d: the last row must be the footer:\n%s", width, stripANSI(lines[len(lines)-1]))
 		}
 	}

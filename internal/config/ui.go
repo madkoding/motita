@@ -20,12 +20,26 @@ type UI struct {
 	// Language is the language the interfaces speak: "auto" (the default) follows the
 	// environment - the terminal's locale, the browser's language - and "en" or "es" pins one.
 	Language string `yaml:"language"`
+	// Motion is how much of the terminal interface moves: "full" (the default), or "reduced" for
+	// somebody who finds movement distracting. The spinner turns either way.
+	Motion string `yaml:"motion"`
 }
+
+// The values of ui.motion. An empty one is MotionFull.
+const (
+	MotionFull    = "full"
+	MotionReduced = "reduced"
+)
 
 // validateUI checks the interface settings.
 func (c *Config) validateUI() error {
 	if !i18n.Valid(c.UI.Language) {
 		return fmt.Errorf("ui.language is %q: it must be auto, en or es", c.UI.Language)
+	}
+	switch c.UI.Motion {
+	case "", MotionFull, MotionReduced:
+	default:
+		return fmt.Errorf("ui.motion is %q: it must be full or reduced", c.UI.Motion)
 	}
 	return nil
 }

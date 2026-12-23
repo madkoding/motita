@@ -80,7 +80,7 @@ func TestThePopupDropsTheDescriptionWhenItDoesNotFit(t *testing.T) {
 // from nothing, so the label is empty rather than invented.
 func TestTheContextLabelNeedsAWindow(t *testing.T) {
 	tu, _ := newKeyTUI("", "")
-	if got := tu.contextLabel(); got != "" {
+	if got := tu.contextLabel(tu.Runner.ConversationSummary()); got != "" {
 		t.Errorf("contextLabel with no session = %q, want empty", got)
 	}
 }
@@ -93,7 +93,7 @@ func TestTheContextLabelShowsPercentageAndCounts(t *testing.T) {
 		Model: "m", Window: 1000, Tokens: 250, Used: 0.25, Messages: 4,
 	}
 
-	got := tu.contextLabel()
+	got := tu.contextLabel(tu.Runner.ConversationSummary())
 	for _, want := range []string{"25%", "250", "1000"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("contextLabel = %q, must contain %q", got, want)
@@ -115,8 +115,8 @@ func TestTheBottomBarKeepsTheModeAndContextWhenThereIsNoRoom(t *testing.T) {
 	if strings.Contains(got, "quit") {
 		t.Errorf("the least important hints must go first: %q", got)
 	}
-	// Wide enough, the context is there beside the keys.
-	if wide := stripANSI(tu.bottomBar(120)); !strings.Contains(wide, "context 1%") {
+	// The context is on the row above the input.
+	if wide := stripANSI(tu.statusRow(120)); !strings.Contains(wide, "context 1%") {
 		t.Errorf("the context must be shown when there is room: %q", wide)
 	}
 	if visibleLen(got) > 30 {
@@ -136,14 +136,14 @@ func TestTheBottomBarWithNoRoomAtAll(t *testing.T) {
 	}
 }
 
-// TestScrollIsReportedInTheBottomBar: a user who has scrolled back needs to know they are not
+// TestScrollIsReportedOnTheStatusRow: a user who has scrolled back needs to know they are not
 // looking at the newest message, and how far back they are.
-func TestScrollIsReportedInTheBottomBar(t *testing.T) {
+func TestScrollIsReportedOnTheStatusRow(t *testing.T) {
 	tu, _ := newKeyTUI("", "one", "two", "three")
 	padBody(tu, 10)
 	tu.scroll = 3
 
-	got := stripANSI(tu.bottomBar(100))
+	got := stripANSI(tu.statusRow(100))
 	if !strings.Contains(got, "3") || !strings.Contains(got, "lines up") {
 		t.Errorf("the scroll position must be reported: %q", got)
 	}
@@ -675,8 +675,9 @@ func TestEveryFullWidthRowReachesTheSameColumn(t *testing.T) {
 		tu.Runner.(*fakeRunner).snapshot = session.Snapshot{Window: 65536, Tokens: 1649, Used: 0.03}
 
 		rows := map[string]int{
+			"headRule":  visibleLen(stripANSI(tu.headRule(w))),
 			"rule":      visibleLen(stripANSI(tu.rule(w))),
-			"bottomBar": visibleLen(stripANSI(tu.bottomBar(w))),
+			"statusRow": visibleLen(stripANSI(tu.statusRow(w))),
 		}
 		want := w - 1
 		for name, got := range rows {
@@ -737,13 +738,13 @@ func TestTheInputFieldIsAFixedHeight(t *testing.T) {
 	tu, _ := newKeyTUI("", "")
 	tu.Width, tu.Height = 80, 24
 	tu.draft = "one line"
-	// The field is inputRows tall, inside the box's two borders.
-	if got := len(tu.composerLinesCapped(0)); got != inputRows+2 {
-		t.Errorf("composerLines = %d rows, want %d", got, inputRows+2)
+	// The field is inputRows tall, inside the box's two borders, under the status row.
+	if got := len(tu.composerLinesCapped(0)); got != inputRows+3 {
+		t.Errorf("composerLines = %d rows, want %d", got, inputRows+3)
 	}
 	tu.draft = strings.Repeat("largo ", 80)
-	if got := len(tu.composerLinesCapped(0)); got != inputRows+2 {
-		t.Errorf("composerLines with a long draft = %d rows, want %d", got, inputRows+2)
+	if got := len(tu.composerLinesCapped(0)); got != inputRows+3 {
+		t.Errorf("composerLines with a long draft = %d rows, want %d", got, inputRows+3)
 	}
 }
 
@@ -802,10 +803,10 @@ func TestChatRowsHitsItsFloorOnAShortTerminal(t *testing.T) {
 			t.Errorf("h=%d: chatRows = %d, want at least the floor %d", h, got, minChatLines)
 		}
 	}
-	// And with plenty of room it is the height minus the fixed rows, exactly.
+	// And with plenty of room it is the height minus the fixed rows and the row of air, exactly.
 	tu.Height = 30
-	if got := tu.chatRows(); got != 30-permanentRows {
-		t.Errorf("chatRows on a 30-row terminal = %d, want %d", got, 30-permanentRows)
+	if got := tu.chatRows(); got != 30-permanentRows-1 {
+		t.Errorf("chatRows on a 30-row terminal = %d, want %d", got, 30-permanentRows-1)
 	}
 }
 
@@ -953,9 +954,9 @@ func TestClearingOnExitWithoutAnOutput(t *testing.T) {
 	tu.clearOnExit() // must not panic
 }
 
-// TestTheBottomBarNamesWhatEachProviderConsumed: the footer says how many tokens the providers in
+// TestTheStatusRowNamesWhatEachProviderConsumed: the footer says how many tokens the providers in
 // use have consumed, three at most, and gives that up before the keys or the context gauge.
-func TestTheBottomBarNamesWhatEachProviderConsumed(t *testing.T) {
+func TestTheStatusRowNamesWhatEachProviderConsumed(t *testing.T) {
 	old := providerTotals
 	t.Cleanup(func() { providerTotals = old })
 	tu, _ := newKeyTUI("", "")
@@ -973,7 +974,7 @@ func TestTheBottomBarNamesWhatEachProviderConsumed(t *testing.T) {
 	if got, want := tu.usageLabel(3), "anthropic 11%, openai 20%, gemini 30%"; got != want {
 		t.Errorf("usageLabel = %q, want %q", got, want)
 	}
-	wide := stripANSI(tu.bottomBar(160))
+	wide := stripANSI(tu.statusRow(160))
 	if !strings.Contains(wide, "anthropic 11%") || !strings.Contains(wide, "context 1%") {
 		t.Errorf("room for both: %q", wide)
 	}
@@ -985,14 +986,19 @@ func TestTheBottomBarNamesWhatEachProviderConsumed(t *testing.T) {
 	if got := tu.usageLabel(3); got != "" {
 		t.Errorf("limits reported but no tokens: %q", got)
 	}
+	// One provider's share is always all of it, which says nothing.
+	providerTotals = func() []llm.ProviderUsage { return used()[:1] }
+	if got := tu.usageLabel(3); got != "" {
+		t.Errorf("a single provider: %q", got)
+	}
 	providerTotals = used
 	// Short of room, fewer providers are named, and then none; the context gauge stays.
-	two := stripANSI(tu.bottomBar(122))
+	two := stripANSI(tu.statusRow(96))
 	if !strings.Contains(two, "anthropic 11%, openai 20%") || strings.Contains(two, "gemini") ||
 		!strings.Contains(two, "context 1%") {
 		t.Errorf("two providers: %q", two)
 	}
-	mid := stripANSI(tu.bottomBar(60))
+	mid := stripANSI(tu.statusRow(56))
 	if strings.Contains(mid, "anthropic") || !strings.Contains(mid, "context 1%") {
 		t.Errorf("the usage must go first: %q", mid)
 	}

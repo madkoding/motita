@@ -779,6 +779,10 @@ func (rs *runStreamReader) event(seq uint64, event string, data []byte) error {
 		err = rs.agents(data)
 	case EventProgress:
 		err = rs.progressLine(data)
+	case EventThinking:
+		err = rs.snapshot(agent.LivePrefix, data)
+	case EventNext:
+		err = rs.snapshot(agent.NextPrefix, data)
 	case EventAnswer:
 		err = rs.answerPiece(data)
 	case EventApproval:
@@ -848,6 +852,19 @@ func (rs *runStreamReader) progressLine(data []byte) error {
 	}
 	if rs.progress != nil {
 		rs.progress("%s", p.Text)
+	}
+	return nil
+}
+
+// snapshot reads an event that only says how something is right now - the reasoning the model is
+// writing, what the round will do - and hands it over as the line the agent writes in local mode.
+func (rs *runStreamReader) snapshot(prefix string, data []byte) error {
+	var p progressEvent
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	if rs.progress != nil {
+		rs.progress("%s%s", prefix, p.Text)
 	}
 	return nil
 }

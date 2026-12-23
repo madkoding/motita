@@ -402,3 +402,41 @@ func TestTheClientHandsOnTheAnswerBeingWritten(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// TestWhatComesNextIsFlashedAndHandedOn: what a round will do, and the reasoning being written, go to
+// whoever is attached and never to the log, and the client turns each back into the line the agent
+// writes in local mode.
+func TestWhatComesNextIsFlashedAndHandedOn(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rn := newRun("r", ctx, cancel, "")
+	sub := rn.subscribe()
+	said := []string{agent.NextLine([]string{"Reading a file", "Editing a file"}), agent.LivePrefix + "hm"}
+	var lines []string
+	rs := &runStreamReader{from: new(uint64), progress: func(format string, args ...any) {
+		lines = append(lines, fmt.Sprintf(format, args...))
+	}}
+	for i, event := range []string{EventNext, EventThinking} {
+		rn.progress()("%s", said[i])
+		got := <-sub.ch
+		if got.Event != event || got.Seq != 0 {
+			t.Errorf("got = %+v", got)
+		}
+		if err := rs.event(0, got.Event, got.Data); err != nil {
+			t.Error(err)
+		}
+		if err := rs.event(0, event, []byte("{")); err == nil {
+			t.Error("a broken event must be reported")
+		}
+	}
+	if replay, _ := rn.since(0); len(replay) != 0 {
+		t.Errorf("the log must stay empty: %+v", replay)
+	}
+	if !slices.Equal(lines, said) {
+		t.Errorf("lines = %q, want %q", lines, said)
+	}
+	rs.progress = nil
+	if err := rs.event(0, EventNext, []byte(`{"text":"[]"}`)); err != nil {
+		t.Error(err)
+	}
+}

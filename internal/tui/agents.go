@@ -10,13 +10,13 @@ import (
 	"github.com/madkoding/motita/internal/agent"
 )
 
-// THE RUN'S AGENTS, in the footer and in a panel.
+// THE RUN'S AGENTS, in the status row and in a panel.
 //
 // A run can start agents of its own in the background. Without a view of them the interface showed
 // one spinner for all of it: a main agent waiting on three others looked exactly like a main agent
 // that was stuck, and nothing said what any of it was costing. The agent reports the list as one
 // progress line (agent.AgentsPrefix) whenever it changes; the interface keeps the latest and draws
-// it two ways - a short count and token total in the footer, always, and the full list in a panel
+// it two ways - a short count and token total in the status row, always, and the full list in a panel
 // the user opens with Ctrl+G or /agents. The panel starts closed: the count is enough to know
 // something is running, and a list that opens by itself would take the conversation's rows.
 
@@ -30,16 +30,35 @@ const (
 	glyphPassed    = "√" // √
 	glyphFailed    = "x"
 	glyphCancelled = "-"
-	glyphAgents    = "≡" // ≡ the agents segment in the footer
+	glyphAgents    = "≡" // ≡ the agents segment in the status row
 )
 
-// takeAgents consumes a line that is a snapshot of the run's agents, and reports whether it was
-// one. Every path a run reports through calls it first - a task, a plan, a followed run - so the
-// snapshot never reaches the conversation as a line of JSON.
+// takeAgents consumes a line that is a snapshot - the run's agents, the thought the model is
+// writing, or what it will do next - and reports whether it was one. Every path a run reports
+// through calls it first - a task, a plan, a followed run - so the snapshot never reaches the
+// conversation as a line of JSON.
 func (t *TUI) takeAgents(line string) bool {
 	if _, sub := agent.ParseSubLine(line); sub {
 		// What a background agent ran or thought: for the web's terminal and thinking views, and
 		// never a line of this conversation.
+		return true
+	}
+	if live, ok := strings.CutPrefix(line, agent.LivePrefix); ok {
+		// The thought being written, whole so far: the panel shows it growing.
+		t.draw.Lock()
+		if t.act.log != nil {
+			t.act.log.live = live
+			t.act.phase = "thinking"
+		}
+		t.draw.Unlock()
+		return true
+	}
+	if next, ok := agent.ParseNextLine(line); ok {
+		t.draw.Lock()
+		if t.act.log != nil {
+			t.act.log.next = next
+		}
+		t.draw.Unlock()
 		return true
 	}
 	agents, ok := agent.ParseAgentsLine(line)
@@ -72,7 +91,7 @@ func (t *TUI) timeNow() time.Time {
 	return time.Now()
 }
 
-// agentsLabel is the footer's agents segment: how many background agents are running and what
+// agentsLabel is the status row's agents segment: how many background agents are running and what
 // the run has spent, or only the spend when the main agent works alone. Empty when nothing has
 // been reported.
 func (t *TUI) agentsLabel() string {
@@ -134,6 +153,19 @@ func (t *TUI) agentsLines(width int) []string {
 // agentLines draws one agent of the panel: its row and, once it has finished, the detail row
 // that says where its work is.
 func (t *TUI) agentLines(a agent.AgentInfo, width int, now time.Time) []string {
+	lines := []string{t.plainLine(t.agentLine(a, width, now))}
+	if a.State != agent.AgentRunning {
+		where := nonEmpty(a.Branch, firstLine(a.Summary))
+		detail := EscapeControls(strings.TrimSpace(strings.Join(where, " "+glyphMid+" ")))
+		if detail != "" {
+			lines = append(lines, t.plainLine(t.muted(clipLine("  "+detail, width))))
+		}
+	}
+	return lines
+}
+
+// agentLine is an agent's row: its state, purpose and latest activity, and its figures.
+func (t *TUI) agentLine(a agent.AgentInfo, width int, now time.Time) string {
 	figures := elapsedText(a, now) + "  " + humanTokens(a.Tokens.Total()) + " tok"
 	if a.Round > 0 {
 		figures += "  r" + strconv.Itoa(a.Round)
@@ -154,15 +186,7 @@ func (t *TUI) agentLines(a agent.AgentInfo, width int, now time.Time) []string {
 		gap = 1
 	}
 	row := t.agentGlyph(a) + " " + left + strings.Repeat(" ", gap) + " " + t.muted(figures)
-	lines := []string{t.plainLine(clipLine(row, width))}
-	if a.State != agent.AgentRunning {
-		where := nonEmpty(a.Branch, firstLine(a.Summary))
-		detail := EscapeControls(strings.TrimSpace(strings.Join(where, " "+glyphMid+" ")))
-		if detail != "" {
-			lines = append(lines, t.plainLine(t.muted(clipLine("  "+detail, width))))
-		}
-	}
-	return lines
+	return clipLine(row, width)
 }
 
 // agentGlyph marks an agent's state by shape, not only by colour.
@@ -258,13 +282,19 @@ var activityForms = []struct {
 
 // activityFixed are the phase lines that carry nothing.
 var activityFixed = map[string]bool{
-	"analysing the task...":      true,
-	"deciding the first step...": true,
-	"deciding the next step...":  true,
-	"planning...":                true,
-	"validating with anchor...":  true,
-	"synthesizing answer...":     true,
-	"waiting for your approval":  true,
+	"analysing the task...":                         true,
+	"deciding the first step...":                    true,
+	"deciding the next step...":                     true,
+	"planning...":                                   true,
+	"validating with anchor...":                     true,
+	"synthesizing answer...":                        true,
+	"carrying out a step":                           true,
+	"working directly...":                           true,
+	"checking the result against what was asked...": true,
+	"waiting for the previous turn in this conversation to finish...": true,
+	"thinking":                  true,
+	"writing the answer":        true,
+	"waiting for your approval": true,
 }
 
 // activityText shows an agent's latest phase line in the reader's language. Anything that is not

@@ -426,6 +426,8 @@ func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
 			t.advance()
 		case apply := <-posted:
 			apply()
+		case <-t.frames():
+			t.advance()
 		}
 	}
 }
@@ -464,6 +466,10 @@ func (t *TUI) handleLiveKey(b byte) (line string, dispatch, handled bool) {
 
 	case keyAgents: // Ctrl+G
 		t.toggleAgents()
+		return "", false, true
+
+	case keySidebar:
+		t.toggleSidebar()
 		return "", false, true
 
 	case '\t':
@@ -676,7 +682,7 @@ func (t *TUI) handleEscapeLive() (seq string, dispatch bool) {
 	if isMouseReport(s) {
 		t.coalesce(func() {
 			if lines, ok := mouseScroll(s); ok {
-				t.scrollBy(lines)
+				t.wheel(s, lines)
 			}
 			t.drawFrame()
 		})

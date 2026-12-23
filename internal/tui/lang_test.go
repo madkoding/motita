@@ -114,19 +114,14 @@ func TestEventLabelsAreTranslatedWhenDrawn(t *testing.T) {
 	for in, want := range map[string]string{
 		"using a tool":         "usando una herramienta", // spanish-fixture: a translated label
 		"using read_file a.go": "usando read_file a.go",  // spanish-fixture: a translated label
-		"3 actions":            "3 acciones",             // spanish-fixture: a translated label
-		"1 action":             "1 acción",               // spanish-fixture: a translated label
-		"many actions":         "many actions",
 		"something else":       "something else",
 	} {
 		if got := tui.eventLabel(in); got != want {
 			t.Errorf("eventLabel(%q) = %q, want %q", in, got, want)
 		}
 	}
-	tui.messages = []Message{{Author: AuthorAgent, Text: "3 actions", Frozen: true},
-		{Author: AuthorAgent, Text: "[using tool: x]"}}
-	if got := frameText(tui, 80, 40); !strings.Contains(got, "3 acciones") || // spanish-fixture: a translated label
-		!strings.Contains(got, "usando x") { // spanish-fixture: a translated label
+	tui.messages = []Message{{Author: AuthorAgent, Log: &workLog{steps: []workStep{{words: "using x"}}}}}
+	if got := frameText(tui, 80, 40); !strings.Contains(got, "usando x") { // spanish-fixture: a translated label
 		t.Errorf("frame:\n%s", got)
 	}
 }
@@ -161,11 +156,11 @@ func TestTheConfirmationSpeaksSpanish(t *testing.T) {
 		}
 	}
 	req := agent.ApprovalRequest{Command: " ls "}
-	got := confirmHintText(i18n.ES, req, true)
+	got := verdictText(i18n.ES, req, verdictApproved)
 	if got != "[aprobado por el usuario] ls" { // spanish-fixture: the Spanish record
 		t.Errorf("approved = %q", got)
 	}
-	if got := confirmHintText(i18n.EN, req, false); got != "[rejected by the user] ls" {
+	if got := verdictText(i18n.EN, req, verdictRejected); got != "[rejected by the user] ls" {
 		t.Errorf("rejected = %q", got)
 	}
 }

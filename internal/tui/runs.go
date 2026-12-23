@@ -23,15 +23,16 @@ import (
 // It is one named function rather than the same select inlined twice, so the
 // behaviour is stated once and can be tested on its own.
 //
-// A live snapshot of the model's reasoning (agent.LivePrefix) is dropped here: a snapshot is meant
-// to be REPLACED by the next one, and this view has nowhere to show the reasoning but the
-// conversation, where it would pile up a word at a time. The phase's finished reasoning arrives as
-// its own line and is kept. A snapshot of the answer (agent.AnswerPrefix) goes through: the turn
-// writes it into the block the answer is being written in (see answerSnapshot).
+// A live snapshot of the model's reasoning (agent.LivePrefix) is dropped when the buffer is full: the
+// next one replaces it, so it is never worth waiting for. Everything else is delivered.
 func progressSender(ctx context.Context, ch chan string) func(format string, args ...any) {
 	return func(format string, args ...any) {
 		line := fmt.Sprintf(format, args...)
 		if strings.HasPrefix(line, agent.LivePrefix) {
+			select {
+			case ch <- line:
+			default:
+			}
 			return
 		}
 		select {
@@ -115,7 +116,9 @@ func (t *TUI) awaitRun(ctx context.Context, progress <-chan string, done <-chan 
 		case <-ctx.Done():
 			// Waiting here is bounded: the runner watches this very context, and
 			// it sends exactly once into a buffered channel.
-			return <-done
+			out := <-done
+			drainProgress(progress, onProgress)
+			return out
 		}
 	}
 }
@@ -155,18 +158,15 @@ func (t *TUI) openTask(ctx context.Context, task, shown string) (context.Context
 		done <- runOutcome{result: res, err: err}
 	}()
 	t.beginTurn()
-	t.addMessage(AuthorAgent, "")
-	pendingIdx := len(t.messages) - 1
-	t.messages[pendingIdx].Pending = true
+	pendingIdx := t.openWork()
 	t.advance()
 
 	return runCtx, &turn{
 		progress: progress,
 		done:     done,
 		leave:    cancel,
-		// Task mode reports its phases and actions through the same callback. They are what the
-		// spinner says (noteActivity, in startTurn), not text of the answer: the block stays
-		// empty under its header until the answer is written into it.
+		// Task mode reports its phases and actions through the same callback. They are filed in the
+		// turn's log (noteActivity, in startTurn), and are not text of the answer.
 		onProgress: func(p string) {
 			if answer, ok := answerSnapshot(p); ok && answer != "" {
 				t.messages[pendingIdx].Text = answer
@@ -190,8 +190,7 @@ func (t *TUI) openTask(ctx context.Context, task, shown string) (context.Context
 			}
 			// The block is settled here: the text goes in and the pending flag is cleared
 			// together, so the frame the answer arrives on shows it whole.
-			t.messages[pendingIdx].Text = messageText
-			t.messages[pendingIdx].Pending = false
+			t.settleWork(pendingIdx, messageText)
 			t.closeTurn(outcome.err)
 			t.endTurn()
 
@@ -246,144 +245,39 @@ func (t *TUI) openAskIfPending() {
 	t.drawFrame()
 }
 
-// planStream accumulates the live output of one plan run into the chat.
-//
-// It owns one invariant: exactly one message is "pending" (the block the model is
-// still writing into) and every tool announcement is frozen the moment it
-// arrives. Without that, the text that follows a tool call is appended to the
-// tool line and overwrites it, which is how the announcement used to disappear.
-type planStream struct {
-	tui        *TUI
-	pendingIdx int
-	text       string
-
-	// actionCount and counterIdx back the compact view: one frozen line that counts the tools.
-	actionCount int
-	hasCounter  bool
-	counterIdx  int
-}
-
-func (s *planStream) handle(line string) {
-	// The drain at the end of a plan calls this directly, past the turn's wrapper.
-	if s.tui.takeAgents(line) {
-		return
-	}
+// planLine writes one line of a plan run into the block its answer is written in, i. The lines that
+// say what the plan is doing - its phases, tools, commands and thoughts - are filed in the turn's log
+// before this (noteActivity, in startTurn) and are not text of the answer.
+func (t *TUI) planLine(i int, line string) {
+	t.draw.Lock()
+	defer t.draw.Unlock()
 	if answer, ok := answerSnapshot(line); ok {
 		// The answer as it is being written: each snapshot replaces the one before.
 		if answer != "" {
-			s.text = answer
-			s.tui.messages[s.pendingIdx].Text = answer
+			t.messages[i].Text = answer
 		}
 		return
 	}
-	if label, isStep, keep := planStepLabel(line); isStep {
-		// A plan's commands and reasoning are reported as a task's are, for the web's drawers.
-		// Here a command is a tool line like any other, and its output and the reasoning are
-		// not part of the answer.
-		if keep {
-			s.handle("[using tool: " + label + "]")
-		}
-		return
+	if !aboutWork(line) {
+		t.messages[i].Text += line
 	}
-	if _, isPhase := phaseLabel(line); isPhase {
-		// A phase is shown as movement (the spinner and the marker on the open
-		// block), never as answer text: the block stays empty until real output
-		// arrives, and an empty block is dropped when it closes.
-		return
-	}
-	if label, isTool := toolLabel(line); isTool {
-		if !s.tui.ShowActions {
-			s.countAction()
-			return
-		}
-		s.closePending()
-		// The frozen tool line: it must never be written into again.
-		s.tui.messages = append(s.tui.messages, Message{Author: AuthorAgent, Text: label, Frozen: true})
-		s.openPending()
-		return
-	}
-	s.text += line
-	s.tui.messages[s.pendingIdx].Text = s.text
 }
 
-// planStepLabel reads a line a plan reports as a task step. isStep says it is one; keep says it
-// is shown, as a tool line with the label: a command is, its output and the reasoning are not.
-func planStepLabel(line string) (label string, isStep, keep bool) {
-	if _, rest, ok := agent.SplitDoing(line); ok {
-		// The words of an action are not shown by the terminal: its command is, or nothing.
-		if rest == "" {
-			return "", true, false
-		}
-		line = rest
-	}
-	if command, ok := strings.CutPrefix(line, "running: "); ok {
-		return "execute_command " + command, true, true
-	}
-	if strings.HasPrefix(line, "output (exit ") || strings.HasPrefix(line, agent.ThinkingPrefix) {
-		return "", true, false
-	}
-	return "", false, false
-}
-
-// actionLabel is the counter line shown instead of each command.
-func actionLabel(n int) string {
-	if n == 1 {
-		return "1 action"
-	}
-	return fmt.Sprintf("%d actions", n)
-}
-
-// countAction records one tool call as a counter that is updated in place.
-func (s *planStream) countAction() {
-	s.actionCount++
-	if s.hasCounter {
-		s.tui.messages[s.counterIdx].Text = actionLabel(s.actionCount)
-		return
-	}
-	s.closePending()
-	s.tui.messages = append(s.tui.messages, Message{Author: AuthorAgent, Text: actionLabel(s.actionCount), Frozen: true})
-	s.counterIdx = len(s.tui.messages) - 1
-	s.hasCounter = true
-	s.openPending()
-}
-
-// closePending finishes the block being written, dropping it when it stayed empty
-// so a tool call does not leave a blank turn behind it.
-func (s *planStream) closePending() {
-	if strings.TrimSpace(s.text) == "" && s.pendingIdx == len(s.tui.messages)-1 {
-		s.tui.messages = s.tui.messages[:s.pendingIdx]
-		return
-	}
-	s.tui.messages[s.pendingIdx].Text = s.text
-	s.tui.messages[s.pendingIdx].Pending = false
-}
-
-// openPending starts the next block the model will write into.
-func (s *planStream) openPending() {
-	s.tui.messages = append(s.tui.messages, Message{Author: AuthorAgent, Pending: true})
-	s.pendingIdx = len(s.tui.messages) - 1
-	s.text = ""
-}
-
-// settle applies the outcome of the run to the block still open.
-func (s *planStream) settle(err error, answer string) {
+// planAnswer is what the block of a plan that ended says: the answer, or why there is none. written
+// is what had been written in it.
+func (t *TUI) planAnswer(out runOutcome, written string) string {
 	switch {
-	case errors.Is(err, context.Canceled):
-		s.setText(s.tui.tr("cancelled."))
-	case err != nil:
-		s.setText(s.tui.errorText(err))
-	case answer != "":
-		s.setText(answer)
-	case s.text != "":
-		s.setText(s.text)
+	case errors.Is(out.err, context.Canceled):
+		return t.tr("cancelled.")
+	case out.err != nil:
+		return t.errorText(out.err)
+	case out.result != "":
+		return out.result
+	case strings.TrimSpace(written) != "":
+		return written
 	default:
-		s.setText(s.tui.tr("the model returned nothing to show."))
+		return t.tr("the model returned nothing to show.")
 	}
-}
-
-func (s *planStream) setText(text string) {
-	s.tui.messages[s.pendingIdx].Text = text
-	s.tui.messages[s.pendingIdx].Pending = false
 }
 
 func (t *TUI) runPlan(ctx context.Context, prompt string) {
@@ -410,9 +304,7 @@ func (t *TUI) runPlanAs(ctx context.Context, prompt, shown string) {
 	}()
 
 	t.beginTurn()
-	t.addMessage(AuthorAgent, "")
-	stream := &planStream{tui: t, pendingIdx: len(t.messages) - 1}
-	t.messages[stream.pendingIdx].Pending = true
+	pendingIdx := t.openWork()
 	t.advance()
 
 	t.startTurn(runCtx, &turn{
@@ -420,23 +312,14 @@ func (t *TUI) runPlanAs(ctx context.Context, prompt, shown string) {
 		done:     done,
 		leave:    cancel,
 		onProgress: func(p string) {
-			stream.handle(p)
+			t.planLine(pendingIdx, p)
 			t.advance()
 		},
 		onDone: func(result runOutcome) {
-			// Whatever the runner queued before reporting is still worth showing: the
-			// outcome can arrive while lines are in flight.
-			drainProgress(progress, stream.handle)
-
 			t.clearCancel()
 			cancel()
 
-			stream.closePending()
-			if stream.pendingIdx >= len(t.messages) {
-				// The last block was empty and got dropped: settle on a fresh one.
-				stream.openPending()
-			}
-			stream.settle(result.err, result.result)
+			t.settleWork(pendingIdx, t.planAnswer(result, t.messages[pendingIdx].Text))
 			// The plan a go-ahead carries out: kept only when the turn answered (see submit).
 			t.lastPlan = ""
 			if result.err == nil {

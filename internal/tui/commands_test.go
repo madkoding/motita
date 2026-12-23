@@ -122,10 +122,10 @@ func TestCompletionsMatchPrefixes(t *testing.T) {
 		want  []string
 	}{
 		{"/p", []string{"/plan"}},
-		// "/s" now reaches TWO: it is an alias of /session and a prefix of /sessions. That is
+		// "/s" reaches three: it is an alias of /session and a prefix of /sessions and /sidebar. That is
 		// normal completion behaviour (a shell does the same), and the ambiguity is only in the
 		// POPUP - pressing Enter on "/s" still runs /session, because an alias is matched whole.
-		{"/s", []string{"/session", "/sessions"}},
+		{"/s", []string{"/session", "/sessions", "/sidebar"}},
 		{"/m", []string{"/models"}},
 		{"/gi", []string{"/git"}},
 		{"/n", []string{"/new"}},
@@ -134,7 +134,7 @@ func TestCompletionsMatchPrefixes(t *testing.T) {
 		{"/i", []string{"/init"}},
 		{"/", []string{"/task", "/goal", "/init", "/plan", "/auto", "/models", "/config", "/local", "/git",
 			"/reasoning", "/approvals", "/language", "/find", "/session", "/sessions", "/attach", "/back", "/artifacts",
-			"/agents", "/new", "/update", "/help", "/quit"}},
+			"/agents", "/sidebar", "/new", "/update", "/help", "/quit"}},
 	} {
 		got := completions(tc.typed)
 		var names []string

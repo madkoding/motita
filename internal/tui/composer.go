@@ -8,33 +8,24 @@ import (
 
 // The input box at the foot of the frame, its title, and the cursor walked back into it.
 
-// composerLinesCapped draws the popup and the input row, with the popup limited to `popupCap`
-// rows (zero meaning no limit).
+// composerLinesCapped draws the popup, the status row and the input box, with the popup limited to
+// `popupCap` rows (zero meaning no limit).
 //
 // The cap comes from the layout, which is the only place that knows how tall the terminal is.
 // Passing it in rather than recomputing it here is what keeps the measured height and the drawn
 // height the same: a popup that drew more rows than the layout reserved would overflow the
 // window and scroll the interface on a keypress.
 func (t *TUI) composerLinesCapped(popupCap int) []string {
-	var lines []string
-	// The confirmation window draws in the popup's place, and it takes precedence over the
-	// completion popup: it is answered during a run, when nothing is being typed, and it asks
-	// about the one thing that must not be missed.
-	//
-	// The questions window draws there too. The input box below is NOT hidden for either of
-	// them: the answer field and the free-answer row are the same thing, so the user can see
-	// exactly what will be sent while picking an option or typing one.
-	if t.answeringConfirm() {
-		lines = append(lines, t.confirmLines(popupCap)...)
-	} else if t.menu != nil {
-		lines = append(lines, t.menuLines(popupCap)...)
-	} else if t.asking() {
-		lines = append(lines, t.askLines(popupCap)...)
-	} else if t.showingAgents() {
-		lines = append(lines, t.agentsLinesCapped(popupCap)...)
-	} else {
-		lines = append(lines, t.completionLinesCapped(t.bodyWidth(), popupCap)...)
+	name, popup := t.popupLines(popupCap)
+	if name != t.motion.popupName {
+		t.motion.popupName = name
+		if name != "" {
+			t.motion.popup = t.begin(revealTime)
+		}
 	}
+	lines := append([]string{}, t.comingIn(popup, t.motion.popup, revealTime)...)
+	w, _ := t.size()
+	lines = append(lines, t.statusRow(w))
 	// The input area is a FIXED few rows: a box the user types into, with its own divider above
 	// it. Three rows is the size the user asked for — enough to see a sentence or two of what
 	// has been typed without the box dominating the window — and it is fixed, so the frame
@@ -42,8 +33,32 @@ func (t *TUI) composerLinesCapped(popupCap int) []string {
 	//
 	// The text is wrapped into the box rather than scrolled: at this size there is nothing to
 	// scroll, and a box that never moves is easier to read than one that shifts.
-	lines = append(lines, t.inputBoxLines()...)
-	return lines
+	return append(lines, t.inputBoxLines()...)
+}
+
+// popupLines is what is drawn between the work and the status row, and its name; "" when nothing is.
+//
+// The confirmation window takes precedence over the completion popup: it is answered during a run,
+// when nothing is being typed, and it asks about the one thing that must not be missed.
+//
+// The questions window draws there too. The input box below is NOT hidden for either of them: the
+// answer field and the free-answer row are the same thing, so the user can see exactly what will be
+// sent while picking an option or typing one.
+func (t *TUI) popupLines(limit int) (string, []string) {
+	switch {
+	case t.answeringConfirm():
+		return "confirm", t.confirmLines(limit)
+	case t.menu != nil:
+		return "menu " + t.menu.title, t.menuLines(limit)
+	case t.asking():
+		return "ask", t.askLines(limit)
+	case t.showingAgents():
+		return "agents", t.agentsLinesCapped(limit)
+	case t.completing():
+		return "commands", t.completionLinesCapped(t.bodyWidth(), limit)
+	default:
+		return "", nil
+	}
 }
 
 // inputBoxLines draws the input box: a top border that names the mode (what Enter will do), the
@@ -60,9 +75,10 @@ func (t *TUI) inputBoxLines() []string {
 	// The rows that hold the caret: the END while typing there, since the tail is what matters.
 	wrapped, _, _ := t.inputView()
 
-	side := t.muted(glyphRail)
+	border := t.boxBorder()
+	side := t.paint(border, glyphRail)
 	out := make([]string, 0, inputRows+2)
-	out = append(out, t.plainLine(t.boxTop(outer)))
+	out = append(out, t.plainLine(t.boxTop(outer, border)))
 	for i := 0; i < inputRows; i++ {
 		row := ""
 		if i < len(wrapped) {
@@ -70,7 +86,8 @@ func (t *TUI) inputBoxLines() []string {
 		}
 		out = append(out, t.plainLine(side+" "+row+strings.Repeat(" ", inner-visibleLen(row))+" "+side))
 	}
-	out = append(out, t.plainLine(t.muted(glyphBotLeft+strings.Repeat(glyphRule, outer-2)+glyphBotRight)))
+	left, right := t.corners(glyphBotLeft, glyphBotRight, "\u2570", "\u256f")
+	out = append(out, t.plainLine(t.paint(border, left+strings.Repeat(glyphRule, outer-2)+right)))
 	return out
 }
 
@@ -81,48 +98,46 @@ func (t *TUI) inputWidth() int {
 	return w - leftMargin - 1 - 4
 }
 
-// boxTop is the input box's top border, with the mode as its title: what the line will be used
-// for, and - while a turn runs - that it is running and how to stop it.
+// boxTop is the input box's top border, with the mode as its title: what the line will be used for.
 //
-// The title is shortened from its tail when the terminal is narrow. The mode's NAME is never the
-// part dropped: it is the one word that says what Enter does.
-func (t *TUI) boxTop(outer int) string {
+// The description is left out when the terminal is narrow. The mode's NAME is never the part
+// dropped: it is the one word that says what Enter does.
+func (t *TUI) boxTop(outer int, border ink) string {
 	name, about := t.modeTitle()
-	name, about = t.tr(name), t.tr(about)
-	head := t.color(colAccent, 0, name)
-	desc := t.muted(" " + glyphMid + " " + about)
-	working, doing := "", ""
-	if t.busy {
-		working = "  " + t.color(colAccent, 0, t.spinFrame()+" "+t.tr("working")) +
-			t.muted(t.tr(", Esc stops"))
-		doing = "  " + t.color(colAccent, 0, t.spinFrame()+" "+t.activityLabel()) + t.muted(t.tr(", Esc stops"))
-	}
-	// The longest title that fits wins. While a turn runs: the name with what the turn is doing
-	// and how to stop it, then without how to stop it, then the bare running notice. Otherwise the
-	// name and what the mode does. The name alone is the last resort. While a turn runs, what it
-	// is doing says more than what the mode is for.
-	candidates := []string{head + desc + working, head + working, head + desc}
-	// While a list or a question has the keys, Escape closes it and does not stop the turn.
-	if t.busy && !t.plainInput() {
-		candidates = []string{head + desc}
-	} else if t.busy {
-		candidates = []string{head + doing,
-			head + " " + t.color(colAccent, 0, t.spinFrame()+" "+t.activityLabel()), head + working,
-			head + " " + t.color(colAccent, 0, t.spinFrame()+" "+t.tr("working"))}
-	}
 	// ┌─ title ─...─┐ : the corners, the first rule and the two spaces cost five columns.
 	room := outer - 5
-	title := head
-	for _, c := range candidates {
-		if visibleLen(c) <= room {
-			title = c
-			break
-		}
+	title := t.paintStrong(t.accent(), t.tr(name))
+	if full := title + t.muted(" "+glyphMid+" "+t.tr(about)); visibleLen(full) <= room {
+		title = full
 	}
 	// No floor on the fill: the narrowest frame the size gate accepts leaves room for the longest
-	// mode name, so the last candidate - the name alone - always fits.
+	// mode name.
 	fill := room - visibleLen(title)
-	return t.muted(glyphTopLeft+glyphRule+" ") + title + t.muted(" "+strings.Repeat(glyphRule, fill)+glyphTopRight)
+	left, right := t.corners(glyphTopLeft, glyphTopRight, "\u256d", "\u256e")
+	return t.paint(border, left+glyphRule+" ") + title + t.paint(border, " "+strings.Repeat(glyphRule, fill)+right)
+}
+
+// corners is a pair of the box's corners: rounded where the font can be trusted with them.
+func (t *TUI) corners(left, right, softLeft, softRight string) (string, string) {
+	if t.SmoothMotion {
+		return softLeft, softRight
+	}
+	return left, right
+}
+
+// boxBorder is the colour of the box's lines. They are quiet at rest, breathe in the mode's colour
+// while a turn runs, and faster while the agent waits for the person.
+func (t *TUI) boxBorder() ink {
+	switch {
+	case !t.rich():
+		return inkMuted
+	case t.answeringConfirm():
+		return mix(inkFaint, inkWarn, 0.5+0.5*t.breath(alertLap))
+	case t.busy:
+		return mix(inkFaint, t.accent(), 0.25+0.6*t.breath(breathLap))
+	default:
+		return mix(inkFaint, t.accent(), 0.45)
+	}
 }
 
 // modeTitle is what the input box is for right now, and a few words on what that means.

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"os"
+	"strings"
 
 	"github.com/madkoding/motita/internal/onboard"
 	"github.com/madkoding/motita/internal/termcap"
@@ -99,6 +100,17 @@ func mouseScroll(seq string) (int, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// mouseColumn is the column of the screen a mouse report happened on, counted from one; zero when
+// the report does not say.
+func mouseColumn(seq string) int {
+	fields := strings.Split(seq, ";")
+	if len(fields) != 3 {
+		return 0
+	}
+	col, _ := parseSmallInt(fields[1])
+	return col
 }
 
 // KeyModeFor is the setup wizard's switch into character-at-a-time input, for an input that is a

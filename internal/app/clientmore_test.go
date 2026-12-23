@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/gateway"
 	"github.com/madkoding/motita/internal/llm"
@@ -500,11 +501,12 @@ func TestConnectWithAPromptAsksOnceAndPrintsTheAnswer(t *testing.T) {
 	cfgPath := planConfig(t, srv)
 	writeTokenFile(t, cfgPath)
 
-	var out strings.Builder
+	var out, errOut strings.Builder
 	op, _ := connectOptions(t, &out, []string{
 		"-config", cfgPath, "-connect", srv.URL, "-session", "default",
 		"-p", "how many files are there?",
 	})
+	op.Err = &errOut
 	// The client is the seam, and it is a runner that answers the one question.
 	op.NewClient = func(baseURL, tok, session string) tui.Runner {
 		return answerRunner{answer: "the answer"}
@@ -515,6 +517,9 @@ func TestConnectWithAPromptAsksOnceAndPrintsTheAnswer(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "the answer") {
 		t.Errorf("the answer was not printed: %s", out.String())
+	}
+	if got := errOut.String(); !strings.Contains(got, "working on it") || strings.Contains(got, "half a thought") {
+		t.Errorf("the steps go to stderr, and what only a screen can show nowhere: %q", got)
 	}
 }
 
@@ -530,6 +535,7 @@ func (r answerRunner) RunPlan(_ context.Context, _ string, progress func(string,
 	// reports what it is doing, and it goes to STDERR precisely so stdout carries the answer alone.
 	if progress != nil {
 		progress("working on it\n")
+		progress("%shalf a thought", agent.LivePrefix)
 	}
 	return r.answer, nil
 }

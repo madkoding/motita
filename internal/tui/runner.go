@@ -756,15 +756,22 @@ var liveAnswerEvery = 100 * time.Millisecond
 func livePlanText(progress func(string, ...any)) func(string) {
 	var live strings.Builder
 	var last time.Time
+	shown := 0 // how much of it the last snapshot had
 	return func(s string) {
-		if s == plan.StreamReset || strings.HasPrefix(s, "[using tool: ") {
+		tool := strings.HasPrefix(s, "[using tool: ")
+		if tool || s == plan.StreamReset {
+			if tool && live.Len() > shown {
+				// The whole of what it said first: the last snapshot stopped short.
+				progress("%s%s", agent.AnswerPrefix, live.String())
+			}
 			live.Reset()
+			shown = 0
 			progress("%s", agent.AnswerPrefix)
 			return
 		}
 		live.WriteString(s)
 		if now := time.Now(); now.Sub(last) >= liveAnswerEvery {
-			last = now
+			last, shown = now, live.Len()
 			progress("%s%s", agent.AnswerPrefix, live.String())
 		}
 	}

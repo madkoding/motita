@@ -98,6 +98,9 @@ func waitOn[T any](t *testing.T, ch <-chan T, what string) T {
 func messageTexts(tu *TUI) string {
 	var b strings.Builder
 	for _, m := range tu.messages {
+		if m.Log != nil {
+			b.WriteString(logText(m.Log) + "\n")
+		}
 		b.WriteString(m.Text)
 		b.WriteString("\n")
 	}
