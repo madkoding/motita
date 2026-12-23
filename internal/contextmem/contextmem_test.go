@@ -3,6 +3,7 @@ package contextmem
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -623,5 +624,42 @@ func TestDeleteCloseAndSweepForgetTheIndex(t *testing.T) {
 	indexed(orphan)
 	if err := Sweep(root, nil); err != nil || memory.Indexed(orphan.Root()) {
 		t.Fatalf("Sweep left its index: %v", err)
+	}
+}
+
+// TestSyncDoesNotRewriteWhatItPruned: past MaxTurns every Sync wrote the pruned turns again and
+// deleted them again, 30 writes a turn for a conversation of 40 with a cap of 10. Only the last
+// turn is written once the archive is up to date (F187).
+func TestSyncDoesNotRewriteWhatItPruned(t *testing.T) {
+	s, err := Open(t.TempDir(), Options{MaxTurns: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, writes := writeEntry, 0
+	t.Cleanup(func() { writeEntry = real })
+	writeEntry = func(m *memory.Store, p, body string, create bool) (memory.Entry, error) {
+		writes++
+		return real(m, p, body, create)
+	}
+	var turns []Turn
+	for i := 1; i <= 40; i++ {
+		turns = append(turns, Turn{Kind: "chat", User: fmt.Sprintf("question %d", i), Agent: "answer"})
+	}
+	if err := s.Sync(turns); err != nil || writes != 10 {
+		t.Fatalf("the first sync wrote %d turns, want the 10 it keeps (%v)", writes, err)
+	}
+	writes = 0
+	if err := s.Sync(turns); err != nil || writes != 1 {
+		t.Fatalf("a sync with nothing new wrote %d turns, want the last one (%v)", writes, err)
+	}
+	// The next turn takes the place of the oldest one kept.
+	writes = 0
+	turns = append(turns, Turn{Kind: "chat", User: "question 41", Agent: "answer"})
+	if err := s.Sync(turns); err != nil || writes != 1 {
+		t.Fatalf("a new turn wrote %d turns, want itself (%v)", writes, err)
+	}
+	files := s.files()
+	if len(files) != 10 || files[31] != "" || files[32] == "" || files[41] == "" {
+		t.Errorf("kept %v, want turns 32 to 41", files)
 	}
 }
