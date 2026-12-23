@@ -171,6 +171,28 @@ func (p *Planner) toolReadSkill(args json.RawMessage) string {
 	return b.String()
 }
 
+// offLimits says why the background consolidation may not save over a document, "" when it may: the
+// person pinned it or turned it off, or it is not one the background wrote. The review fork carries
+// no ledger, because what it saves is a proposal the person accepts; and a person's own turn may
+// change anything.
+func (p *Planner) offLimits(name string) string {
+	if !p.IsReviewFork || p.usage == nil {
+		return ""
+	}
+	e := p.usage.Get(name)
+	_, err := p.library.Get(name)
+	switch {
+	case e.Pinned:
+		return "the person pinned it"
+	case e.Disabled:
+		return "the person turned it off"
+	case e.CreatedBy != usage.ByAgent && !errors.Is(err, skills.ErrNotFound):
+		return "it was not written by a background pass"
+	default:
+		return ""
+	}
+}
+
 // toolSaveSkill writes a procedure to the library.
 //
 // The result names the file it wrote, so the model can tell the user where it went and so a
@@ -187,6 +209,9 @@ func (p *Planner) toolSaveSkill(args json.RawMessage) string {
 		return fmt.Sprintf("Error: %v", err)
 	}
 
+	if why := p.offLimits(skills.Name(in.Name)); why != "" {
+		return fmt.Sprintf("Error: the skill %q is not yours to change: %s. Leave it as it is.", in.Name, why)
+	}
 	s, err := p.library.Save(in.Name, in.Body)
 	if err != nil {
 		return fmt.Sprintf("Error: %v", err)

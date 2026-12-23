@@ -2288,6 +2288,9 @@ the only route to a missing file in this library.
 **Only agent-written documents are aged.** The pass reads `created_by` off the ledger
 and skips everything else: a document you wrote by hand is yours, and the machine does
 not get to call it stale. Setting `pinned` takes a document out of the pass entirely.
+The model's pass (`consolidate`) is held to the same rule in code: a document that is
+pinned, turned off or not agent-written is left out of its list, and a save over one is
+refused. It can write and extend documents, never archive one.
 
 The status codes are the ordinary ones, and they are worth naming because a client
 has to tell them apart: `201` when `POST /v1/skills` creates, `204` from `pin`,
