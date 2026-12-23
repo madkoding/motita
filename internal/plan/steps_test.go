@@ -140,6 +140,7 @@ func TestToolDoingIsTheModelsWordsOrTheToolsName(t *testing.T) {
 	long := strings.Repeat("palabra ", 30)
 	for _, c := range []struct{ name, args, want string }{
 		{"execute_command", `{"command":"ls","description":" Reading  the\nfolder "}`, "Reading the folder"},
+		{"execute_command", `"{\"command\":\"ls\",\"description\":\"Reading the folder\"}"`, "Reading the folder"},
 		{"execute_command", `{"command":"ls"}`, "Running a command"},
 		{"read_file", `not json`, "Reading a file"},
 		{"made_up", `{}`, "Running an action"},
