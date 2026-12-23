@@ -46,11 +46,20 @@ func (t *TUI) listArtifacts(ctx context.Context, b ArtifactBrowser) {
 			"Nothing saved in this session yet. Ask for a report, a page or a diagram and it will show up here."))
 		return
 	}
+	if t.charMode {
+		t.artifactsMenu(all, b)
+		return
+	}
 	var sb strings.Builder
 	for _, a := range all {
-		fmt.Fprintf(&sb, "  %s  (%s, %d KB)\n", a.Name, a.Type, max(1, int(a.Size/1024)))
+		fmt.Fprintf(&sb, "  %s  (%s)\n", a.Name, artifactNote(a))
 	}
 	t.addPreformatted(AuthorSystem, strings.TrimRight(sb.String(), "\n"))
+}
+
+// artifactNote is what a list says about a saved file: its type and size.
+func artifactNote(a ArtifactInfo) string {
+	return fmt.Sprintf("%s, %d KB", a.Type, max(1, int(a.Size/1024)))
 }
 
 func (t *TUI) showArtifact(ctx context.Context, b ArtifactBrowser, name string) {

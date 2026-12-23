@@ -236,7 +236,7 @@ func TestLiveControlBytesAreTokens(t *testing.T) {
 // and reach the same switch as always, so scrolling works while the terminal is in character
 // mode — which is a new situation, since the whole-line reader never delivered them live.
 func TestLiveArrowKeysAreReturnedAsTheirSequence(t *testing.T) {
-	tu, _ := liveTUI("\x1b[B")
+	tu, _ := liveTUI("\x1b[B", "a conversation, which is what the arrows scroll")
 
 	line, ok := tu.readLine(context.Background())
 	if !ok {

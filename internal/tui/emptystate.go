@@ -33,6 +33,7 @@ func (t *TUI) noMatches(inner int) []string {
 // useful lines come first.
 func (t *TUI) emptyState(inner int) []string {
 	p := &emptyPage{t: t, inner: inner, width: inner - leftMargin}
+	t.homeRow = 0
 	p.gap()
 
 	if t.Notice != "" {
@@ -130,7 +131,27 @@ func (p *emptyPage) planIntro() {
 	p.text("Try something like", colMuted)
 	p.examples("how is the configuration loaded?", "what would it take to add a --json flag?")
 	p.gap()
-	p.pairs([][2]string{{"Tab", "back to Task mode, to make changes"}})
+	p.home()
+}
+
+// home draws the list of what else there is to do, with how to move through it.
+func (p *emptyPage) home() {
+	t, rows := p.t, p.t.homeRows()
+	if !t.onHome() {
+		p.pairs(rows)
+		return
+	}
+	p.text("Or choose with ↑ ↓ and Enter:", colMuted)
+	entries := make([]pickEntry, len(rows))
+	for i, r := range rows {
+		entries[i] = pickEntry{label: r[0], note: t.tr(r[1])}
+	}
+	if t.home > 0 {
+		t.homeRow = len(p.lines) + t.home - 1
+	}
+	for _, l := range t.pickRows(entries, t.home-1, p.width) {
+		p.lines = append(p.lines, t.cell(l, p.inner))
+	}
 }
 
 // taskIntro is the first screen of Task mode.
@@ -141,10 +162,5 @@ func (p *emptyPage) taskIntro() {
 	p.text("Try something like", colMuted)
 	p.examples("add a --verbose flag and a test for it", "fix the failing test in the parser")
 	p.gap()
-	p.pairs([][2]string{
-		{"Tab", "Plan mode: ask questions, nothing is changed"},
-		{"/models", "choose another model"},
-		{"/config", "change provider, key or check"},
-		{"?", "every command and key"},
-	})
+	p.home()
 }

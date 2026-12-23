@@ -2,13 +2,15 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/madkoding/motita/internal/agent"
-	"github.com/madkoding/motita/internal/i18n"
+	"github.com/madkoding/motita/internal/approvals"
 )
 
 // withApprovalsFile keeps the terminal's remembered decisions in a file of this test's own.
@@ -43,67 +45,199 @@ func transcript(tui *TUI) string {
 	return sb.String()
 }
 
-// TestAlwaysAllowHereAnswersTheSameShapeWithoutAsking: "a" says yes and keeps the shape of the
-// command (its rule and program) allowed in this folder: the next command of that shape, in this
-// session or a later one, runs without a window and the transcript says so; another shape still
-// asks. The decision is written to a file, so it survives the process.
-func TestAlwaysAllowHereAnswersTheSameShapeWithoutAsking(t *testing.T) {
+// rememberShape writes what an earlier version kept for "always": the shape of a command, allowed in
+// the folder the TUI works in.
+func rememberShape(t *testing.T, tui *TUI, rule, command string) {
+	t.Helper()
+	st, err := approvals.Open(approvalsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, ok := approvals.KeysOf(rule, command, tui.approvalDir())
+	if !ok {
+		t.Fatalf("%s has no shape", command)
+	}
+	if err := st.RememberAll(tui.approvalScope(), keys); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// "Always" allows every later command of the session, whatever it is, and the transcript says each
+// one ran without asking. What is not a command is still asked about, and a new conversation asks
+// about everything again.
+func TestAlwaysAllowsEveryCommandOfTheSession(t *testing.T) {
 	path := withApprovalsFile(t)
 	tui, _, _ := confirmTUI(t, "a\n", "git push")
 	push := agent.ApprovalRequest{Command: "git push origin main", Reason: "pushes", Rule: "shell"}
 	if !askAndAnswer(t, tui, push) {
 		t.Fatal("a is a yes")
 	}
-	if !strings.Contains(transcript(tui), "always allowed here from now on] git push origin main") {
-		t.Fatalf("the transcript must say the shape is now allowed:\n%s", transcript(tui))
+	if !strings.Contains(transcript(tui), "every command allowed for the rest of this session] git push origin main") {
+		t.Fatalf("the transcript must say what was allowed:\n%s", transcript(tui))
 	}
-	// The same shape: no key is read (the input is spent), and the answer is yes.
-	tags := agent.ApprovalRequest{Command: "git push --tags", Rule: "shell"}
-	if !askAndAnswer(t, tui, tags) || tui.answeringConfirm() {
-		t.Fatal("the same shape runs without a window")
+	// Another command altogether: no key is read (the input is spent), and the answer is yes.
+	npm := agent.ApprovalRequest{Command: "npm publish", Rule: "external-effect"}
+	if !askAndAnswer(t, tui, npm) || tui.answeringConfirm() {
+		t.Fatal("every later command runs without a window")
 	}
-	if !strings.Contains(transcript(tui), "ran without asking] git push --tags") {
+	if !strings.Contains(transcript(tui), "allowed in this session, ran without asking] npm publish") {
 		t.Fatalf("the transcript must say it ran without asking:\n%s", transcript(tui))
 	}
-	// Another shape is asked about; with nothing left to read it is refused.
-	if askAndAnswer(t, tui, agent.ApprovalRequest{Command: "npm test", Rule: "shell"}) {
-		t.Fatal("another shape still asks")
+	npm.Background, npm.Agent = true, "helper"
+	if ok, err := tui.askConfirm(context.Background(), npm); !ok || err != nil {
+		t.Errorf("a background agent's command: %v, %v", ok, err)
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("the decision must be written: %v", err)
+	tui.Width, tui.Height = 120, 30
+	if !strings.Contains(screenOf(tui), "every command allowed (/approvals)") {
+		t.Errorf("the top bar must say it for as long as it holds:\n%s", screenOf(tui))
 	}
-	// A later process over the same folder reads the file.
-	later, _, _ := confirmTUI(t, "", "git push")
-	if !later.alwaysAllowed(push) {
-		t.Error("the decision must survive the process")
+	for _, rule := range []string{agent.GateRule, agent.BudgetRule, agent.MCPElicitRule} {
+		if askAndAnswer(t, tui, agent.ApprovalRequest{Command: "go test ./...", Rule: rule}) {
+			t.Errorf("%s: a question that is not about a command was answered by the always", rule)
+		}
 	}
-	// In Spanish, with the hint naming the key.
-	later.Lang = i18n.ES
-	later.confirm = &confirmState{req: push, reply: make(chan bool, 1)}
-	window := strings.Join(later.confirmLines(0), "\n")
-	if !strings.Contains(window, "a = permitir siempre aquí") { // spanish-fixture: the Spanish window
-		t.Errorf("window:\n%s", window)
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("nothing outlives the session, but the file is there: %v", err)
+	}
+	commandActions["/new"](tui, context.Background(), "")
+	if askAndAnswer(t, tui, push) {
+		t.Error("a new conversation must ask again")
 	}
 }
 
-// A line with no shape to remember (no rule, or no program) is approved once, as a plain yes, and
-// nothing is kept; a file that cannot be read starts empty rather than failing every command.
-func TestAlwaysAllowWithNothingToRememberIsAPlainYes(t *testing.T) {
+// A question that is not about a command offers no "always", and its letter is a plain yes.
+func TestAlwaysIsNotOfferedForWhatIsNotACommand(t *testing.T) {
+	withApprovalsFile(t)
+	tui, _, _ := confirmTUI(t, "a\n", "budget")
+	budget := agent.ApprovalRequest{Command: "20 more steps", Rule: agent.BudgetRule}
+	tui.confirm = &confirmState{req: budget, reply: make(chan bool, 1)}
+	if window := strings.Join(tui.confirmLines(0), "\n"); strings.Contains(window, "every command") {
+		t.Errorf("window:\n%s", window)
+	}
+	tui.charMode = true
+	if s := screenOf(tui); !strings.Contains(s, "Yes, run it this once") || strings.Contains(s, "allow every command") {
+		t.Errorf("the answers:\n%s", s)
+	}
+	tui.confirm, tui.charMode = nil, false
+	if !askAndAnswer(t, tui, budget) || tui.allowAll.Load() {
+		t.Errorf("a yes to a budget allowed every command: %v", tui.allowAll.Load())
+	}
+	if got := lastMessage(tui); got != "[approved by the user] 20 more steps" {
+		t.Errorf("recorded %q, want a plain yes", got)
+	}
+}
+
+// allowerRunner is a runner whose session a gateway keeps: the gateway is told of the "always".
+type allowerRunner struct {
+	*switcherRunner
+	told []string
+	fail error
+}
+
+func (r *allowerRunner) AllowAllCommands(_ context.Context, session string, on bool) error {
+	r.told = append(r.told, fmt.Sprint(session, "=", on))
+	return r.fail
+}
+
+// With a gateway behind, the gateway keeps the "always" of the session the question came from, and
+// decides what is asked: this side only shows it.
+func TestAlwaysIsToldToTheGateway(t *testing.T) {
+	withApprovalsFile(t)
+	r := &allowerRunner{switcherRunner: &switcherRunner{fakeRunner: &fakeRunner{}, current: "one",
+		sessions: []SessionInfo{{ID: "one", Current: true}, {ID: "two"}}}}
+	answer := func(tu *TUI, session string) {
+		tu.confirm = &confirmState{req: agent.ApprovalRequest{Command: "git push", Rule: "shell", Session: session},
+			reply: make(chan bool, 1), answering: true}
+		screenOf(tu)
+		press(tu, up+enter)
+	}
+	tu := menuTUI(r)
+	answer(tu, "two")
+	if tu.allowAll.Load() {
+		t.Error("the always of another session is not this one's")
+	}
+	answer(tu, "one")
+	if got := strings.Join(r.told, " "); got != "two=true one=true" || !tu.allowAll.Load() {
+		t.Errorf("told %q, allowed %v", got, tu.allowAll.Load())
+	}
+	if tu.allowedNow(agent.ApprovalRequest{Command: "git push", Rule: "shell"}) {
+		t.Error("what the gateway still asks is asked")
+	}
+
+	// Leaving the session leaves it behind; coming back to one that has it shows it again.
+	r.sessions = []SessionInfo{{ID: "one", AllowAll: true}, {ID: "two", Current: true}}
+	press(tu, "/attach two"+enter)
+	if tu.allowAll.Load() {
+		t.Error("the session entered allowed nothing")
+	}
+	r.sessions = []SessionInfo{{ID: "one", AllowAll: true, Current: true}, {ID: "two"}}
+	press(tu, "/attach one"+enter)
+	if !tu.allowAll.Load() {
+		t.Error("the session entered allows every command")
+	}
+
+	r.fail = errors.New("offline")
+	tu = menuTUI(r)
+	answer(tu, "one")
+	if tu.allowAll.Load() || !strings.Contains(messagesOf(tu), "did not take the change: offline") ||
+		!strings.Contains(lastMessage(tu), "[approved by the user] git push") {
+		t.Errorf("messages %q", messagesOf(tu))
+	}
+}
+
+func TestTheApprovalsCommand(t *testing.T) {
+	tu := menuTUI(&fakeRunner{})
+	press(tu, "/approvals"+enter)
+	wantMenu(t, tu, "Ask me about each one")
+	press(tu, down+enter)
+	if !tu.allowAll.Load() || !strings.Contains(messagesOf(tu), "Every command runs without asking") {
+		t.Errorf("messages %q", messagesOf(tu))
+	}
+	press(tu, "/approvals"+enter)
+	wantMenu(t, tu, "Allow them all")
+	press(tu, up+enter)
+	if tu.allowAll.Load() {
+		t.Error("asking again was not taken")
+	}
+	press(tu, "/approvals all"+enter)
+	if !tu.allowAll.Load() {
+		t.Error("/approvals all")
+	}
+	press(tu, "/approvals ask"+enter+"/approvals never"+enter)
+	if tu.allowAll.Load() || !strings.Contains(lastMessage(tu), "usage: /approvals") {
+		t.Errorf("messages %q", messagesOf(tu))
+	}
+	tu.charMode = false
+	tu.approvalsCommand("")
+	if got := lastMessage(tu); !strings.Contains(got, "motita asks before") || !strings.Contains(got, "usage: /approvals") {
+		t.Errorf("message %q", got)
+	}
+}
+
+// What an earlier version kept for a shape of command in this folder still holds; another shape
+// asks, and a file that cannot be read is an empty one.
+func TestTheShapesKeptByAnEarlierVersionStillHold(t *testing.T) {
 	path := withApprovalsFile(t)
+	tui, _, _ := confirmTUI(t, "", "git push")
+	rememberShape(t, tui, "shell", "git push")
+	if !askAndAnswer(t, tui, agent.ApprovalRequest{Command: "git push --tags", Rule: "shell"}) || tui.answeringConfirm() {
+		t.Fatal("the same shape runs without a window")
+	}
+	if !strings.Contains(transcript(tui), "allowed earlier in this folder, ran without asking] git push --tags") {
+		t.Fatalf("the transcript must say it ran without asking:\n%s", transcript(tui))
+	}
+	if askAndAnswer(t, tui, agent.ApprovalRequest{Command: "npm test", Rule: "shell"}) {
+		t.Fatal("another shape still asks")
+	}
+	if tui.alwaysAllowed(agent.ApprovalRequest{Command: "git push", Rule: agent.GateRule}) {
+		t.Error("a gate question is not a command")
+	}
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tui, _, _ := confirmTUI(t, "a\n", "rm -rf build")
-	if !askAndAnswer(t, tui, agent.ApprovalRequest{Command: "rm -rf build"}) {
-		t.Fatal("a is a yes even with nothing to remember")
-	}
-	if got := lastMessage(tui); got != "[approved by the user] rm -rf build" {
-		t.Errorf("recorded %q, want a plain yes", got)
-	}
-	for _, line := range []string{"rm -rf build", "git push"} {
-		if tui.alwaysAllowed(agent.ApprovalRequest{Command: line, Rule: "shell"}) {
-			t.Errorf("%s: nothing was remembered", line)
-		}
+	later, _, _ := confirmTUI(t, "", "git push")
+	if later.alwaysAllowed(agent.ApprovalRequest{Command: "git push", Rule: "shell"}) {
+		t.Error("nothing can be read from that file")
 	}
 }
 
@@ -117,44 +251,6 @@ func TestTheApprovalsFileLivesInTheMotitaHome(t *testing.T) {
 	t.Setenv("USERPROFILE", "")
 	if got := approvalsPath(); got != "" {
 		t.Errorf("without a home the path is empty, got %q", got)
-	}
-}
-
-// TestAlwaysAllowOnABatchKeepsEachLine: "a" on a round's card keeps the shape of each line, so a
-// later card with the same shapes runs without a window and one with a new shape still asks.
-func TestAlwaysAllowOnABatchKeepsEachLine(t *testing.T) {
-	withApprovalsFile(t)
-	tui, _, _ := confirmTUI(t, "a\n", "git push")
-	batch := func(lines ...string) agent.ApprovalRequest {
-		req := agent.ApprovalRequest{Rule: agent.BatchRule, Command: strings.Join(lines, "\n")}
-		for _, l := range lines {
-			req.Batch = append(req.Batch, agent.BatchItem{Command: l, Rule: "external-effect"})
-		}
-		return req
-	}
-	if !askAndAnswer(t, tui, batch("git push", "npm publish")) {
-		t.Fatal("a is a yes")
-	}
-	if !tui.alwaysAllowed(batch("git push origin x", "npm publish --tag y")) {
-		t.Error("the same shapes must run without a window")
-	}
-	if tui.alwaysAllowed(batch("git push", "curl x")) {
-		t.Error("a new shape on the card still asks")
-	}
-}
-
-// "Always" is never kept for the questions that are not commands (a changed gate, another step
-// budget, what an MCP server asks): the gateway excludes them, and so does the terminal.
-func TestAlwaysIsNeverKeptForAChangedGateOrBudget(t *testing.T) {
-	tu := newFakeTUI("", &fakeRunner{})
-	for _, rule := range []string{agent.GateRule, agent.BudgetRule, agent.MCPElicitRule} {
-		req := agent.ApprovalRequest{Command: "go test ./...", Rule: rule}
-		if tu.rememberApproval(req) {
-			t.Errorf("%s: an answer was remembered", rule)
-		}
-		if tu.alwaysAllowed(req) {
-			t.Errorf("%s: answered by an earlier always", rule)
-		}
 	}
 }
 

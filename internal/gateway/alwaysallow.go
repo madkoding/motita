@@ -69,7 +69,8 @@ func (s *Server) rememberApprovals(c *conversation, items []agent.BatchItem) str
 }
 
 // headerAlwaysAllow tells a client what became of an "always allow": "kept" when this gateway keeps
-// the shape of the command allowed, "none" when the line has no shape to keep. A gateway from before
+// it (every command of the session, or the shape of this one), "none" when the line has no shape to
+// keep. A gateway from before
 // the choice existed sends no such header, which is how a page tells that the choice went nowhere.
 const headerAlwaysAllow = "Motita-Always-Allow"
 

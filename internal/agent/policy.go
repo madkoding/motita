@@ -63,6 +63,9 @@ type ApprovalRequest struct {
 	// Batch, on a question about several lines of one round (Rule BatchRule), is each line with
 	// the rule it falls under; Command then holds them one per line. See batchapproval.go.
 	Batch []BatchItem
+	// Session is the conversation the question belongs to, when the run is a gateway's: an answer
+	// that covers the rest of the session has to reach that one, whichever is on screen.
+	Session string
 }
 
 // Approver asks the user whether a command may run. It returns false to refuse.

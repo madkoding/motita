@@ -98,15 +98,15 @@ var esTUI = map[string]string{
 
 	// The confirmation window.
 	"The agent wants to run:": "El agente quiere ejecutar:",
-	"y = yes, run it · a = always allow here · Enter or n = no": "s o y = sí, ejecútalo · " +
-		"a = permitir siempre aquí · Enter o n = no",
+	"y = yes, run it · a = allow every command in this session · Enter or n = no": "s o y = sí, ejecútalo · " +
+		"a = permitir todos los comandos en esta sesión · Enter o n = no",
 	"PgDn = read the rest (y needs the whole command) · Enter or n = no": "AvPág = leer el resto " +
 		"(s o y exige ver el comando entero) · Enter o n = no",
 	"… %d rows above, %d below · PgUp/PgDn scroll": "… %d filas arriba, %d abajo · RePág/AvPág desplaza",
 	"read the rest":             "leer el resto",
 	"[approved by the user] %s": "[aprobado por el usuario] %s",
-	"[approved by the user, always allowed here from now on] %s": "[aprobado por el usuario, " +
-		"permitido siempre aquí desde ahora] %s",
+	"[approved by the user, every command allowed for the rest of this session] %s": "[aprobado por el usuario, " +
+		"todos los comandos permitidos por el resto de esta sesión] %s",
 	"[allowed earlier in this folder, ran without asking] %s": "[permitido antes en esta carpeta, " +
 		"ejecutado sin preguntar] %s",
 	"[approved earlier in this session, ran without asking] %s": "[aprobado antes en esta sesión, " +

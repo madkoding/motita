@@ -33,6 +33,25 @@ type shellResult struct {
 	Reason        string `json:"reason,omitempty"`
 }
 
+// shellRefusal words why a typed command cannot start now, from the reason a run could not.
+func shellRefusal(reason string) string {
+	if reason == msgRunBusy {
+		return "the agent is working in this session: stop it or wait for it to finish before running a command"
+	}
+	return reason
+}
+
+// allowSession lets every later command of the session run without asking when always is set, and
+// returns what the answer's header says about it.
+func (s *Server) allowSession(c *conversation, always bool) string {
+	if !always {
+		return ""
+	}
+	c.setAutoApprove(true)
+	s.saveSession(c)
+	return "kept"
+}
+
 // handleShell runs a command line typed by the user, in the session's workspace, under the
 // policy the agent's own commands obey: what the policy forbids stays forbidden, what it would
 // ask about comes back as needs_approval, and approved=true (or "allow all commands for this
@@ -42,8 +61,8 @@ func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Command  string `json:"command"`
 		Approved bool   `json:"approved"`
-		// Scope "project" keeps this shape of command allowed in the project, as the approval
-		// panel's "always allow this here" does for the agent's commands.
+		// Scope is what a yes covers besides this command, as in handleApproval: "session" every
+		// later command of the session, "project" this shape of command in the project.
 		Scope string `json:"scope"`
 	}
 	if !s.decodeBody(w, r, &body) {
@@ -68,17 +87,13 @@ func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 	// let a scheduled run, a pull request fix or a queued message start in the same workspace while
 	// the command was still writing to it. What was queued meanwhile starts when it lets go.
 	if !c.takeRunSlot() {
-		reason := c.refusalOfRun()
-		if reason == msgRunBusy {
-			reason = "the agent is working in this session: stop it or wait for it to finish before running a command"
-		}
-		writeError(w, http.StatusConflict, reason)
+		writeError(w, http.StatusConflict, shellRefusal(c.refusalOfRun()))
 		return
 	}
 	defer s.releaseAndDrain(c)
 
 	res := shellResult{Command: command}
-	kept := ""
+	kept := s.allowSession(c, body.Approved && body.Scope == "session")
 	approver := func(_ context.Context, req agent.ApprovalRequest) (bool, error) {
 		if body.Approved && body.Scope == "project" {
 			kept = s.rememberApproval(c, req.Rule, req.Command)

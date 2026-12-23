@@ -12,6 +12,7 @@ import (
 
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/gateway"
+	"github.com/madkoding/motita/internal/i18n"
 	"github.com/madkoding/motita/internal/tui"
 )
 
@@ -159,6 +160,13 @@ func TestAFolderNothingCanWorkInIsSaid(t *testing.T) {
 	}
 	if got := runner.Config().Agent.WorkspaceDir; got != cfg.Agent.WorkspaceDir {
 		t.Errorf("the runner moved to %q", got)
+	}
+
+	spanish := folderUI(runner)
+	spanish.Lang = i18n.ES
+	workHere(spanish, runner, cfg)
+	if !strings.Contains(spanish.Notice, "la carpeta personal no puede ser un proyecto") { // spanish-fixture: shown
+		t.Errorf("notice %q", spanish.Notice)
 	}
 
 	refused := httptest.NewServer(http.NotFoundHandler())

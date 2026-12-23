@@ -129,11 +129,11 @@ func TestCompletionsMatchPrefixes(t *testing.T) {
 		{"/m", []string{"/models"}},
 		{"/gi", []string{"/git"}},
 		{"/n", []string{"/new"}},
-		{"/a", []string{"/auto", "/attach", "/artifacts", "/agents"}},
+		{"/a", []string{"/auto", "/approvals", "/attach", "/artifacts", "/agents"}},
 		{"/se", []string{"/session", "/sessions"}},
 		{"/i", []string{"/init"}},
 		{"/", []string{"/task", "/goal", "/init", "/plan", "/auto", "/models", "/config", "/local", "/git",
-			"/reasoning", "/language", "/find", "/session", "/sessions", "/attach", "/back", "/artifacts",
+			"/reasoning", "/approvals", "/language", "/find", "/session", "/sessions", "/attach", "/back", "/artifacts",
 			"/agents", "/new", "/update", "/help", "/quit"}},
 	} {
 		got := completions(tc.typed)
@@ -395,15 +395,15 @@ func TestThePopupOpensWithTheFirstRowSelected(t *testing.T) {
 func TestThePopupArrowsMoveTheHighlightThroughReadLineLive(t *testing.T) {
 	cands := completions("/")
 	if len(cands) < 2 {
-		t.Skipf("need at least two candidates for /, got %d", len(cands))
+		t.Skipf("need at least three candidates for /, got %d", len(cands))
 	}
 	// The reader runs through these steps:
 	//   1. /    — opens the popup, idx = 0
-	//   2. \x1b[B — Down moves idx to 1
+	//   2. \x1b[B — Down, twice, moves idx to 2
 	//   3. \n   — Enter accepts the highlight and dispatches the full command
-	_, line, _ := tu_caller("/\x1b[B\n")
-	if line != cands[1].Name+" " {
-		t.Errorf("the reader must return the highlighted candidate, got %q want %q", line, cands[1].Name+" ")
+	_, line, _ := tu_caller("/\x1b[B\x1b[B\n")
+	if line != cands[2].Name+" " {
+		t.Errorf("the reader must return the highlighted candidate, got %q want %q", line, cands[2].Name+" ")
 	}
 }
 
@@ -446,14 +446,25 @@ func TestEnterAcceptsTheHighlightedRowAndDispatchesTheFilledLine(t *testing.T) {
 		t.Skipf("need at least two candidates, got %d", len(cands))
 	}
 
-	// Down moves the highlight to row 1, Enter accepts it and dispatches the
-	// filled line. The reader must return the second candidate, not the first.
-	_, line, ok := tu_caller("/\x1b[B\n")
+	// Down moves the highlight to row 2, Enter accepts it and dispatches the
+	// filled line. The reader must return the third candidate, not the first.
+	_, line, ok := tu_caller("/\x1b[B\x1b[B\n")
 	if !ok {
 		t.Fatal("the reader must accept the line and return")
 	}
-	if line != cands[1].Name+" " {
-		t.Errorf("Down+Enter must dispatch %q, got %q", cands[1].Name+" ", line)
+	if line != cands[2].Name+" " {
+		t.Errorf("Down+Enter must dispatch %q, got %q", cands[2].Name+" ", line)
+	}
+}
+
+// TestACommandThatNeedsWordsWaitsForThem: Enter on /goal fills it in and leaves the caret where the
+// goal goes, instead of sending a command that can only answer with its usage.
+func TestACommandThatNeedsWordsWaitsForThem(t *testing.T) {
+	if _, line, ok := tu_caller("/goa\n"); ok {
+		t.Errorf("the line ended as %q, want it waiting for the goal", line)
+	}
+	if _, line, _ := tu_caller("/goa\nship it\n"); line != "/goal ship it" {
+		t.Errorf("line = %q", line)
 	}
 }
 

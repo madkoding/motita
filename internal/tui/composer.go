@@ -26,6 +26,8 @@ func (t *TUI) composerLinesCapped(popupCap int) []string {
 	// exactly what will be sent while picking an option or typing one.
 	if t.answeringConfirm() {
 		lines = append(lines, t.confirmLines(popupCap)...)
+	} else if t.menu != nil {
+		lines = append(lines, t.menuLines(popupCap)...)
 	} else if t.asking() {
 		lines = append(lines, t.askLines(popupCap)...)
 	} else if t.showingAgents() {
@@ -100,7 +102,10 @@ func (t *TUI) boxTop(outer int) string {
 	// name and what the mode does. The name alone is the last resort. While a turn runs, what it
 	// is doing says more than what the mode is for.
 	candidates := []string{head + desc + working, head + working, head + desc}
-	if t.busy {
+	// While a list or a question has the keys, Escape closes it and does not stop the turn.
+	if t.busy && !t.plainInput() {
+		candidates = []string{head + desc}
+	} else if t.busy {
 		candidates = []string{head + doing,
 			head + " " + t.color(colAccent, 0, t.spinFrame()+" "+t.activityLabel()), head + working,
 			head + " " + t.color(colAccent, 0, t.spinFrame()+" "+t.tr("working"))}
@@ -125,6 +130,8 @@ func (t *TUI) modeTitle() (string, string) {
 	switch {
 	case t.answeringConfirm():
 		return "Approve", "the agent is waiting for your answer"
+	case t.menu != nil:
+		return "Choose", "type to narrow the list"
 	case t.asking():
 		return "Answer", "type an answer, or pick an option above"
 	case t.searching:
@@ -405,6 +412,9 @@ func (t *TUI) popupRows() int {
 	// completion popup cannot be (nothing is being typed), so the two never compete.
 	if t.answeringConfirm() {
 		return t.confirmRows()
+	}
+	if t.menu != nil {
+		return max(len(t.menuRows()), 1) + 1
 	}
 	// The questions window takes the reservation the completion popup would use. The two cannot
 	// be open together: the window CAPTURES the keys, so nothing is being typed into the input

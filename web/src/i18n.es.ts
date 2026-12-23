@@ -86,12 +86,12 @@ const first: Record<string, string> = {
   "A turn is running: it finishes with the current model, and the new one answers from the next turn.":
     "Hay un turno en curso: termina con el modelo actual y el nuevo responde desde el próximo turno.",
   "API key": "Clave de API",
-  "Always allow this here": "Permitir siempre esto aquí",
+  "Always allow in this session": "Permitir siempre en esta sesión",
   "Files, checks and what was learned":
     "Archivos, comprobaciones y lo aprendido",
   "Kept for next time": "Guardado para la próxima vez",
-  "Run it, and from now on run commands of this kind in this project without asking. Commands the policy forbids stay forbidden.":
-    "Ejecutarlo y, de ahora en adelante, ejecutar los comandos de este tipo en este proyecto sin preguntar. Los que la política prohíbe siguen prohibidos.",
+  "Run it, and run every later command of this session without asking. Commands the policy forbids stay forbidden.":
+    "Ejecutarlo y ejecutar sin preguntar todos los comandos que vengan en esta sesión. Los que la política prohíbe siguen prohibidos.",
   "Any running tasks will be interrupted.":
     "Las tareas en curso se interrumpirán.",
   Archived: "Archivadas",

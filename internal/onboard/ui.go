@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/madkoding/motita/internal/i18n"
 )
@@ -80,19 +81,24 @@ func printBanner(out io.Writer, arrows bool) {
 	fmt.Fprintln(out)
 	fmt.Fprintf(out, "%s%s\n", indent, breadcrumb(out))
 	if arrows {
-		fprintf(out, "%s%sUse ↑↓ to choose and Enter to accept, or type the answer. Type q to quit at any time.%s\n",
+		fprintf(out, "%s%s↑↓ choose · Enter accept · Esc go back · q and Enter quit%s\n",
 			indent, colGray, colReset)
 	} else {
 		fprintf(out, "%s%sPress Enter to accept the value in [brackets]. Type q to quit at any time.%s\n",
 			indent, colGray, colReset)
 	}
-	printLanguageHint(out)
+	printLanguageHint(out, arrows)
 }
 
-// printLanguageHint says which language the setup speaks and how to switch: es or en, typed as the
-// answer to the first question, changes it (see chooseProvider). It is written in the current
+// printLanguageHint says which language the setup speaks and how to switch: an arrow sideways, or es
+// or en typed as the answer to the first question, changes it (see chooseProvider). It is written in the current
 // language and names the other one in its own words, so a reader of either can find it.
-func printLanguageHint(out io.Writer) {
+func printLanguageHint(out io.Writer, arrows bool) {
+	if arrows {
+		fprintf(out, "%s%sLanguage: English · → at the first question for Español.%s\n", // spanish-fixture: own name
+			indent, colGray, colReset)
+		return
+	}
 	fprintf(out, "%s%sLanguage: English · type es at the first question for Español.%s\n", // spanish-fixture: own name
 		indent, colGray, colReset)
 }
@@ -187,9 +193,34 @@ func printWarning(out io.Writer, format string, args ...any) {
 	fmt.Fprintf(out, "%s%s! %s%s\n", indent, colYellow, fmt.Sprintf(tr(out, format), args...), colReset)
 }
 
-// printInfo writes an informational line in dim.
+// printInfo writes an informational text in dim, broken between words where it is too long for a
+// line.
 func printInfo(out io.Writer, format string, args ...any) {
-	fmt.Fprintf(out, "%s%s%s%s\n", indent, colDim, fmt.Sprintf(tr(out, format), args...), colReset)
+	for _, line := range wrapWords(fmt.Sprintf(tr(out, format), args...), infoWidth) {
+		fmt.Fprintf(out, "%s%s%s%s\n", indent, colDim, line, colReset)
+	}
+}
+
+// infoWidth is how long a line of an informational text can be: what fits, indented, in the
+// narrowest terminal in common use.
+const infoWidth = 76
+
+// wrapWords breaks a text into lines of at most width characters, between words. A word longer than
+// that, such as a path, has a line of its own.
+func wrapWords(text string, width int) []string {
+	var lines []string
+	line := ""
+	for _, word := range strings.Split(text, " ") {
+		if line != "" && utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) > width {
+			lines, line = append(lines, line), word
+			continue
+		}
+		if line != "" {
+			line += " "
+		}
+		line += word
+	}
+	return append(lines, line)
 }
 
 // printLink writes a URL in cyan, so the user can see it is clickable in terminals that support

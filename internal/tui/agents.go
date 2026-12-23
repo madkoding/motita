@@ -264,6 +264,7 @@ var activityFixed = map[string]bool{
 	"planning...":                true,
 	"validating with anchor...":  true,
 	"synthesizing answer...":     true,
+	"waiting for your approval":  true,
 }
 
 // activityText shows an agent's latest phase line in the reader's language. Anything that is not

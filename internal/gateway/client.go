@@ -252,6 +252,16 @@ func (c *Client) SetApprover(fn agent.Approver) {
 	c.approver = fn
 }
 
+// AllowAllCommands turns "allow every command for the rest of the session" on or off in session sid
+// (this client's own when empty): the gateway answers that session's later questions itself, whichever
+// client is looking.
+func (c *Client) AllowAllCommands(ctx context.Context, sid string, on bool) error {
+	if sid == "" {
+		sid = c.Session()
+	}
+	return c.postJSON(ctx, scopedTo(sid, "/auto-approve"), map[string]any{"enabled": on}, nil)
+}
+
 // Config returns the configuration, from the cache.
 //
 // See the package comment: the repaint path must not reach the network. tui.Runner declares that
@@ -473,6 +483,15 @@ func (c *Client) RunModels(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return out.Text, nil
+}
+
+// ListModels names the models the session's provider publishes, for a list to choose from.
+func (c *Client) ListModels(ctx context.Context) ([]string, error) {
+	var out struct {
+		Models []string `json:"models"`
+	}
+	err := c.getJSON(ctx, c.scoped("/model-list"), &out)
+	return out.Models, err
 }
 
 // TakePendingQuestions returns the questions of the last turn and clears them on the gateway.
@@ -1104,7 +1123,8 @@ func (c *Client) answerApproval(ctx context.Context, sid string, ask approvalEve
 
 	approve := false
 	if fn != nil {
-		ok, err := fn(ctx, agent.ApprovalRequest{Command: ask.Command, Reason: ask.Reason, Rule: ask.Rule})
+		ok, err := fn(ctx, agent.ApprovalRequest{Command: ask.Command, Reason: ask.Reason, Rule: ask.Rule,
+			Session: sid})
 		// An approver that fails is a refusal, for the same reason a cancelled one is.
 		if err == nil {
 			approve = ok

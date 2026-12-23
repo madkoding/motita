@@ -73,6 +73,11 @@ func (t *TUI) editKey(b byte) bool {
 		t.setDraft(r, len(r))
 	case keyWordBack:
 		t.deleteBack(wordBefore(r, pos))
+		t.filterLive()
+	case keyOlder:
+		t.recall(+1)
+	case keyNewer:
+		t.recall(-1)
 	default:
 		return false
 	}
@@ -108,7 +113,7 @@ func (t *TUI) keepsDraft() bool {
 // draft they are acted on where they are pressed, and what was typed survives them.
 var draftKeepingKeys = map[string]bool{
 	keyUp: true, keyDown: true, keyPgUp: true, keyPgDn: true, keyHome: true, keyEnd: true,
-	keyHalfUp: true, keyHalfDown: true, "\t": true,
+	keyHalfUp: true, keyHalfDown: true, "\t": true, keyBackTab: true,
 }
 
 // keepDraftOn acts on a navigation key without leaving the line, and reports whether it did.

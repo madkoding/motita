@@ -31,7 +31,7 @@ func (t *TUI) runLocal(ctx context.Context, arg string) {
 	}
 	fields := strings.Fields(strings.ToLower(arg))
 	action := ""
-	if len(fields) > 0 {
+	if len(fields) > 0 && fields[0] != "status" {
 		action = fields[0]
 	}
 	if !localActions[action] {

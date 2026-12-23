@@ -154,7 +154,7 @@ func TestAControlKeyClearsTheDraftAndRedraws(t *testing.T) {
 // TestAnEscapeSequenceEndingAtTheTerminator: the sequence ends at the first byte in the final
 // position range, which is what makes "\x1b[B" two bytes and not a read that keeps waiting.
 func TestAnEscapeSequenceEndingAtTheTerminator(t *testing.T) {
-	tu, _ := liveTUI("\x1b[B\x1b[F")
+	tu, _ := liveTUI("\x1b[B\x1b[F", "a conversation")
 
 	first, ok := tu.readLine(context.Background())
 	if !ok {

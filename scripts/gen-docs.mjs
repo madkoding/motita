@@ -85,6 +85,8 @@ ${flow("How a task runs", [["You ask", "Type a task in Task mode"], ["It works",
 <ul>
 <li><kbd>Esc</kbd> stops the running task.</li>
 <li>A message typed while the agent works is queued and sent when it finishes.</li>
+<li><kbd>&uarr;</kbd> <kbd>&darr;</kbd> and <kbd>Enter</kbd> choose everything: commands, models, conversations, git hosts, the agent's questions and its approvals. Typing narrows a list and <kbd>Esc</kbd> goes back.</li>
+<li>Approve a command with <strong>allow every command in this session</strong> and motita stops asking until the session ends. <code>/approvals</code> takes it back.</li>
 <li><code>/</code> opens the command list. <code>?</code> shows every command and key. A plain word is always a message, so typing <code>new</code> never runs a command by accident.</li>
 <li>A failed turn shows the error as it happened plus a hint for the first things newcomers meet: Ollama not running, a refused key, an unknown model, a rate limit.</li>
 </ul>

@@ -437,8 +437,18 @@ func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
 // handled key with `dispatch=false` changed the screen and the loop continues; a handled key
 // with `dispatch=true` produced the line and the reader is done.
 func (t *TUI) handleLiveKey(b byte) (line string, dispatch, handled bool) {
+	if key, ok := menuBytes[b]; ok && t.menuOpen() {
+		t.menuKey(key)
+		return "", false, true
+	}
 	switch b {
 	case '\r', '\n':
+		if t.menuOpen() {
+			t.pickMenu()
+		}
+		if t.wantsWords() {
+			return "", false, true
+		}
 		return t.acceptLine(), true, true
 
 	case 0x03: // Ctrl+C, which cbreak still delivers as a signal; this is the read path
@@ -498,8 +508,30 @@ func (t *TUI) handleLiveKey(b byte) (line string, dispatch, handled bool) {
 		// never text, so there is nothing to add to the line.
 		return "", false, true
 	}
+	if ch == "?" && t.draft == "" && t.plainInput() {
+		// The footer offers it as a key, and no message starts with it.
+		return ch, true, true
+	}
 	t.appendDraft(ch)
 	return "", false, true
+}
+
+// menuBytes are the control keys an open menu reads as moves. Ctrl+F searches the conversation,
+// which a menu has no use for.
+var menuBytes = map[byte]string{'\t': keyDown, 0x15: keyPgUp, 0x04: keyPgDn, 0x06: ""}
+
+// wantsWords completes a command chosen from the popup that does nothing without the person's own
+// words, instead of running it: Enter used to answer /goal with how it should have been typed.
+func (t *TUI) wantsWords() bool {
+	if !t.completing() {
+		return false
+	}
+	cands := completions(t.draft)
+	c := cands[min(t.completingIdx, len(cands)-1)]
+	if !needsText[c.Name] || t.draft == c.Name+" " {
+		return false
+	}
+	return t.completeDraft()
 }
 
 // acceptLine sanitises the draft and finishes the line.
@@ -539,6 +571,7 @@ func (t *TUI) backspace() {
 	}
 	t.deleteBack(1)
 	t.completingIdx = 0
+	t.filterLive()
 	t.drawFrame()
 }
 
@@ -555,8 +588,25 @@ func (t *TUI) backspace() {
 // exactly the bug a test that pre-seeds the highlight expects to fix.
 func (t *TUI) appendDraft(ch string) {
 	t.completingIdx = 0
+	t.home = 0
 	t.insertDraft(ch)
+	t.filterLive()
 	t.drawFrame()
+}
+
+// moveCompletion moves the highlight of the command popup with ↑ and ↓, and reports whether it did.
+func (t *TUI) moveCompletion(s string) bool {
+	if !t.completing() || (s != keyUp && s != keyDown) {
+		return false
+	}
+	n := len(completions(t.draft)) // never none while the popup is open
+	step := 1
+	if s == keyUp {
+		step = n - 1
+	}
+	t.completingIdx = (t.completingIdx + step) % n
+	t.drawFrame()
+	return true
 }
 
 // handleEscapeLive answers everything that arrives as an escape sequence. It always uses the
@@ -569,6 +619,9 @@ func (t *TUI) handleEscapeLive() (seq string, dispatch bool) {
 	s := t.readEscapeLive()
 	if s == pasteStart {
 		t.readPaste()
+		return "", false
+	}
+	if t.windowKey(s) {
 		return "", false
 	}
 	if s == keyEsc {
@@ -592,20 +645,8 @@ func (t *TUI) handleEscapeLive() (seq string, dispatch bool) {
 	//
 	// Wrapping on the candidate list is the same shape every menu uses, and it is what lets the
 	// user land on a row without knowing how many candidates there are.
-	if t.completing() {
-		cands := completions(t.draft)
-		switch {
-		case s == keyUp && len(cands) > 0:
-			t.completingIdx = (t.completingIdx - 1 + len(cands)) % len(cands)
-			t.drawFrame()
-			return "", false
-		case s == keyDown && len(cands) > 0:
-			t.completingIdx = (t.completingIdx + 1) % len(cands)
-			t.drawFrame()
-			return "", false
-		default:
-			// Not a key that moves the highlight.
-		}
+	if t.moveCompletion(s) {
+		return "", false
 	}
 
 	// The right arrow accepts the completion the popup is showing: the popup exists to save
@@ -646,6 +687,35 @@ func (t *TUI) handleEscapeLive() (seq string, dispatch bool) {
 	// keep, the line is empty anyway.
 	t.draft = ""
 	return s, true
+}
+
+// windowKey answers a sequence that a list on screen owns: an open menu, the agent's questions, the
+// first screen. Acting in place is what keeps the text typed in the input box. It reports whether
+// it used the key.
+func (t *TUI) windowKey(s string) bool {
+	switch {
+	case isMouseReport(s):
+		return false
+	case t.menuOpen() && s == keyEsc:
+		if t.draft == "" {
+			return false // the menu closes
+		}
+		t.draft = ""
+		t.drawFrame()
+		return true
+	case t.menuOpen():
+		_ = t.menuKey(s) || t.moveCaret(s)
+		return true
+	case t.answeringConfirm():
+		return false
+	case t.asking():
+		return t.askMove(s)
+	case t.searching && (s == keyUp || s == keyDown || s == keyPgUp || s == keyPgDn):
+		t.handleRawKey(s)
+		return true
+	default:
+		return t.homeKey(s)
+	}
 }
 
 // Bracketed paste: the terminal wraps a paste in pasteStart and pasteEnd, so the live reader can

@@ -17,8 +17,10 @@ import (
 	"context"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -208,6 +210,17 @@ type TUI struct {
 	// a request and closes when the answers are sent.
 	ask *askState
 
+	// menu is the list the arrows are moving through, nil when none is open (see menu.go), and
+	// quitting says /quit was chosen from one.
+	menu     *menuState
+	quitting bool
+	// home is the highlighted row of the first screen, counted from one; zero is none.
+	home int
+	// homeRow is where that row was drawn, which a short window scrolls to.
+	homeRow int
+	// sent is what the person sent, for Ctrl+P and Ctrl+N (see history.go).
+	sent history
+
 	// confirm is the window a consequential command is approved in, and nil when nothing is
 	// being confirmed. Unlike the questions window it is answered DURING a run: the agent is
 	// blocked waiting for the answer while the run loop reads the keys.
@@ -234,6 +247,10 @@ type TUI struct {
 	// approvedLines are the exact lines said yes to in this session whose yes answers them again
 	// (see rememberLines). Read and written only by the run loop.
 	approvedLines map[string]bool
+	// allowAll is set while every command of this session runs without asking: the person said
+	// "always". A conversation without a gateway keeps it here; a gateway keeps its own, and this is
+	// what the top bar shows of it. Atomic: a background agent asks from its own goroutine.
+	allowAll atomic.Bool
 
 	// query filters the conversation; searching is true while the user is typing it.
 	//
@@ -473,11 +490,22 @@ func (t *TUI) dispatchLine(ctx context.Context, line string) bool {
 		return false
 	}
 
+	// A menu has the keys while it is open: Enter takes its highlighted row and Esc goes back.
+	if t.menu != nil {
+		t.handleMenuLine(ctx, line)
+		return t.leaveIfQuitting(ctx)
+	}
+
 	// While the agent's questions are open the input belongs to THEM, and it is checked
 	// before the shortcuts for the same reason the search is: a digit or an arrow typed
 	// here is an answer, not a task to run.
 	if t.asking() && t.handleAskKey(ctx, line) {
 		return false
+	}
+
+	// Enter with nothing typed takes the highlighted row of the first screen.
+	if line == keyEnter && t.home > 0 && t.onHome() {
+		return t.runHome(ctx)
 	}
 
 	// Global shortcuts are checked before interpreting the line as chat.
@@ -490,6 +518,7 @@ func (t *TUI) dispatchLine(ctx context.Context, line string) bool {
 
 	// A message typed while the agent works goes to it or waits for it, instead of being lost or
 	// starting a second turn over the first.
+	t.sent.add(strings.TrimSpace(line))
 	if (t.current != nil || t.followingRun()) && strings.TrimSpace(line) != "" {
 		t.queue(line)
 		return false
@@ -497,6 +526,14 @@ func (t *TUI) dispatchLine(ctx context.Context, line string) bool {
 
 	t.runLine(ctx, line)
 	return false
+}
+
+// leaveIfQuitting lets go of the turn in flight when /quit was chosen from a list, and reports it.
+func (t *TUI) leaveIfQuitting(ctx context.Context) bool {
+	if t.quitting {
+		t.leaveTurn(ctx)
+	}
+	return t.quitting
 }
 
 // runLine runs what was typed on the current screen. On the Models and Setup screens an empty
@@ -552,6 +589,9 @@ func (t *TUI) handleRawKey(line string) (bool, bool) {
 		// Tab is special: TrimSpace deletes it, so it can only be seen here. The
 		// "tab" spelling is matched in the typed switch below.
 		t.nextScreen()
+		return true, false
+	case keyBackTab:
+		t.prevScreen()
 		return true, false
 	case keyEsc:
 		t.pressEscape()
@@ -756,7 +796,18 @@ func (t *TUI) applyQuery(line string) {
 	}
 	t.query = strings.TrimSpace(line)
 	t.scroll = 0
+	// Where the filter follows what is typed, Enter has nothing left to apply: it closes the box,
+	// and the next line is a message again.
+	t.searching = !t.charMode
 	t.drawFrame()
+}
+
+// filterLive makes the filter follow what is typed in the search box.
+func (t *TUI) filterLive() {
+	if t.searching {
+		t.query = strings.TrimSpace(t.draft)
+		t.scroll = 0
+	}
 }
 
 // closeSearch leaves search mode and clears the filter, restoring the whole
@@ -882,6 +933,18 @@ func (t *TUI) nextScreen() {
 	}
 }
 
+// prevScreen is Shift+Tab: the same three modes, the other way round.
+func (t *TUI) prevScreen() {
+	switch t.screen {
+	case ScreenPlan:
+		t.setScreen(ScreenTask)
+	case ScreenTask:
+		t.setScreen(ScreenAuto)
+	default:
+		t.setScreen(ScreenPlan)
+	}
+}
+
 func (t *TUI) setScreen(s Screen) {
 	t.screen = s
 	t.drawFrame()
@@ -901,9 +964,23 @@ func (t *TUI) cycleReasoning() {
 		}
 	}
 	next := levels[nextIdx]
-	t.Runner.SetReasoning(next)
-	t.addMessage(AuthorSystem, t.trf("reasoning set to %s", next))
-	t.drawFrame()
+	t.setReasoning(next)
+}
+
+// reasoningCommand is /reasoning: with a level it sets it, without one it opens the list, or goes
+// to the next level where there is no list to move through.
+func (t *TUI) reasoningCommand(arg string) {
+	level := strings.ToLower(strings.TrimSpace(arg))
+	switch {
+	case level == "" && t.charMode:
+		t.reasoningMenu()
+	case level == "":
+		t.cycleReasoning()
+	case slices.ContainsFunc(reasoningLevels, func(l [2]string) bool { return l[0] == level }):
+		t.setReasoning(level)
+	default:
+		t.addMessage(AuthorSystem, t.trf("unknown level %q: use off, low, medium or high.", arg))
+	}
 }
 
 // addMessage appends a chat line and repaints.
@@ -1027,24 +1104,30 @@ var helpSections = [][2]string{
 	{"meta", "Help"},
 }
 
+// helpKeys are the keys that act when they are pressed, most used first.
+var helpKeys = [][2]string{
+	{"Enter", "send what you typed, or take the highlighted option"},
+	{"↑ ↓", "move through a list; with none open, scroll the conversation"},
+	{"Esc", "close / stop the running task / back to the newest"},
+	{"Tab", "switch mode: Task, Plan, Auto (Shift+Tab goes back)"},
+	{"/", "open the command list"},
+	{"?", "this help"},
+	{"PgUp PgDn", "scroll a page (also Ctrl+U/Ctrl+D)"},
+	{"Home / End", "oldest / newest"},
+	{"Ctrl+P / Ctrl+N", "bring back a message you sent"},
+	{"← → Ctrl+A/E", "move in what you typed (Ctrl+W deletes a word)"},
+	{"Ctrl+F", "search the conversation (or /find)"},
+	{"Ctrl+G", "show or hide the run's agents (or /agents)"},
+	{"Ctrl+C", "stop and quit"},
+}
+
 // buildHelp renders the reference: the keys first, because they are what a newcomer needs, then
 // every command under its topic, with the description the catalogue carries.
 func buildHelp(lang i18n.Lang) string {
 	tr := func(s string) string { return i18n.T(lang, s) }
 	var b strings.Builder
 	b.WriteString(tr("Keys (no Enter needed)") + "\n")
-	for _, h := range [][2]string{
-		{"Enter", "send what you typed"},
-		{"Tab", "switch mode: Task, Plan, Auto"},
-		{"/", "open the command list (↑↓ choose, → complete)"},
-		{"↑↓ PgUp PgDn", "scroll the conversation (also Ctrl+U/Ctrl+D)"},
-		{"Home / End", "oldest / newest"},
-		{"← → Ctrl+A/E", "move in what you typed (Ctrl+W deletes a word)"},
-		{"Ctrl+F", "search the conversation (or /find)"},
-		{"Ctrl+G", "show or hide the run's agents (or /agents)"},
-		{"Esc", "close / stop the running task / back to the newest"},
-		{"Ctrl+C", "stop and quit"},
-	} {
+	for _, h := range helpKeys {
 		b.WriteString("  " + pad(h[0], 16) + tr(h[1]) + "\n")
 	}
 	// The letter keys are read only as a whole line, so they are listed apart, with their Enter.
