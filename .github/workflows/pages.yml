@@ -134,13 +134,16 @@ jobs:
           if n != 1:
               raise SystemExit(f"expected exactly one version marker, found {n}")
           p.write_text(new, encoding="utf-8")
+          # The page asks for this file on load: the Vercel copy was built before the
+          # release and proxies it from here (vercel.json).
+          pathlib.Path("site/version.txt").write_text(v + "\n", encoding="utf-8")
           print("stamped:", v)
           PY
           grep -o 'data-motita-version>[^<]*' site/index.html
 
       - name: Verify the site is self-contained
-        # ONE implementation, two callers: scripts/verify-site.sh is what runs here
-        # and what `verify.sh` runs locally (step 8e). It checks every local
+        # ONE implementation, three callers: scripts/verify-site.sh is what runs here,
+        # in ci.yml on every pull request, and in `verify.sh` locally (step 8e). It checks every local
         # href/src and CSS url() against site/, and that the installer the page
         # advertises is actually shipped and byte-identical to scripts/install.sh.
         #

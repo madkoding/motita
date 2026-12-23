@@ -177,6 +177,12 @@ jobs:
         # to read the two files; scripts/verify.sh runs the same script locally.
         run: node scripts/check-release-node.mjs
 
+      - name: The site can be published
+        # The same check pages.yml runs before it publishes. It only ran there, after the merge
+        # and the release: v5.33.0 merged with stale documentation pages (gen-docs.mjs not run)
+        # and its site was never published.
+        run: ./scripts/verify-site.sh site
+
       - name: The POSIX installer works end to end
         run: ./scripts/verify-install-sh.sh
 
@@ -844,11 +850,14 @@ jobs:
   # installer it hands out changes with the release, not with the site's last build.
   # A stale copy is what refused every release after the v5.26.0 key rotation.
   # This job checks that, once this release is latest, the primary install URL
-  # serves an installer carrying this release's key.
+  # serves an installer carrying this release's key, and that the site shows this
+  # release's version: Vercel built it before the release existed, so the page reads
+  # /version.txt, which Vercel proxies from the GitHub Pages copy published by `pages`.
+  # It runs even when `pages` failed, because the installers do not depend on it.
   vercel:
-    name: check vercel install url
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: latest
+    name: check vercel install url and version
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.latest.result == 'success' }}
+    needs: [latest, pages]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -872,4 +881,21 @@ jobs:
             sleep 20
           done
           echo "::error::motita.kodingvibes.com/install.sh still embeds release key '$got', not '$want'; check the Vercel deployment"
+          exit 1
+
+      - name: The site shows this release's version
+        # GitHub Pages caches for ten minutes, so the query string asks past the cache.
+        if: ${{ needs.pages.result == 'success' }}
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for i in $(seq 1 30); do
+            got="$(curl -fsSL "https://motita.kodingvibes.com/version.txt?ci=$GITHUB_RUN_ID-$i" || true)"
+            if [ "$got" = "$TAG" ]; then
+              echo "motita.kodingvibes.com shows $TAG"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::motita.kodingvibes.com/version.txt answers '$got', not $TAG; check the Vercel deployment and the rewrite in vercel.json"
           exit 1

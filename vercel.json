@@ -24,6 +24,12 @@
       "permanent": false
     }
   ],
+  "rewrites": [
+    {
+      "source": "/version.txt",
+      "destination": "https://madkoding.github.io/motita/version.txt"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
