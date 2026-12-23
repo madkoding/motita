@@ -168,7 +168,7 @@ assets.
 | **windows**                        | PowerShell, policy and procedures on a Windows runner                                            |
 | **gateway**                        | HTTP E2E test of the gateway + binary size ceiling                                               |
 | **verify** (`fmt · vet · test`)    | The required check: green only when every quality job above is green                             |
-| **sast**                           | Semgrep and CodeQL (`sast.yml`); on a PR only new findings count                                 |
+| **sast**                           | Semgrep and CodeQL (`sast.yml`); on a PR only findings on the lines it changes count             |
 | **build** (10 platforms)           | Only on tags (`v*`) or by hand: cross-compiles, checks the binary format, smoke and E2E tests    |
 | **release**                        | Only on tags (`v*`): publishes binaries + SHA256SUMS to GitHub Releases                          |
 
