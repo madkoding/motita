@@ -121,7 +121,7 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	tc := &termConn{conn: conn}
+	tc := &termConn{conn: conn, pingEvery: terminalPing}
 	defer conn.Close()
 
 	// Refusals come after the upgrade, as a message: a browser is not shown the status of a
@@ -141,6 +141,8 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 	defer s.releaseAndDrain(c)
 
 	ctx, cancel := context.WithCancel(s.baseCtx)
+	var pings sync.WaitGroup
+	defer pings.Wait() // after the cancel: the handler leaves nothing writing to the connection
 	defer cancel()
 	hold := c.holdTerminal(cancel)
 	defer c.dropTerminal(hold)
@@ -165,7 +167,7 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		tc.pumpInput(term)
 		cancel()
 	}()
-	go tc.ping(ctx)
+	pings.Go(func() { tc.ping(ctx) })
 
 	code, _ := term.Wait()
 	select {
@@ -180,6 +182,8 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 type termConn struct {
 	conn    net.Conn
 	writeMu sync.Mutex
+	// pingEvery is terminalPing as it was when the terminal opened.
+	pingEvery time.Duration
 }
 
 // write sends one frame, and reports whether it went.
@@ -296,7 +300,7 @@ func resizeFrom(term sandbox.TerminalSession, payload []byte) {
 
 // ping keeps the connection proven alive while the terminal is open.
 func (tc *termConn) ping(ctx context.Context) {
-	ticker := time.NewTicker(terminalPing)
+	ticker := time.NewTicker(tc.pingEvery)
 	defer ticker.Stop()
 	for {
 		select {
