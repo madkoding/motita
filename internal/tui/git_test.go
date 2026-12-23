@@ -462,9 +462,9 @@ func TestGitReposEmptyAndFailing(t *testing.T) {
 func TestGitNudge(t *testing.T) {
 	r := newGitRig(t, nil)
 	r.tu.Notice = "Setup complete."
-	r.tu.announceGit()
-	r.tu.announceGit()
-	if got := r.tu.Notice; strings.Count(got, "No git host is connected.") != 1 ||
+	r.tu.announceGit(context.Background())
+	r.tu.announceGit(context.Background())
+	if got := r.tu.Notice; strings.Count(got, "Git has no login or SSH key") != 1 ||
 		!strings.Contains(got, "/git connects GitHub, GitLab or Bitbucket") || !strings.HasPrefix(got, "Setup complete.\n") {
 		t.Errorf("the nudge is said once, after the notice already there:\n%s", got)
 	}
@@ -474,9 +474,60 @@ func TestGitNudge(t *testing.T) {
 
 	r = newGitRig(t, nil)
 	r.connect("gitlab", "good")
-	r.tu.announceGit()
+	r.tu.announceGit(context.Background())
 	if r.tu.Notice != "" || len(r.tu.messages) != 0 {
 		t.Errorf("a connected host silences the nudge: %q %v", r.tu.Notice, r.say())
+	}
+}
+
+// machineGit gives the test a computer whose git has a login of github.com.
+func machineGit(t *testing.T) *gitforge.Machine {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for git is a shell script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ngrep -q '^host=github.com$' && printf 'username=ana\\npassword=good\\n'\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return gitforge.NewMachine()
+}
+
+// TestTheComputersOwnGitIsEnough: nobody has to connect a host the computer's git already signs in
+// to. The start says nothing, /git says whose login is used and /git repos lists with it.
+func TestTheComputersOwnGitIsEnough(t *testing.T) {
+	r := newGitRig(t, nil)
+	prev := gitReady
+	t.Cleanup(func() { gitReady = prev })
+	gitReady = func(context.Context) bool { return true }
+	r.tu.announceGit(context.Background())
+	if r.tu.Notice != "" {
+		t.Errorf("a computer with git set up is not told to connect: %q", r.tu.Notice)
+	}
+
+	machine, inner := machineGit(t), r.tu.gitStore
+	r.tu.gitStore = func() gitforge.Store {
+		st := inner()
+		st.Machine = machine
+		return st
+	}
+	r.http.repos = 1
+	r.tu.runGit(context.Background(), "")
+	r.tu.runGit(context.Background(), "repos")
+	mustContain(t, r.say(), "using this computer's git login", "not connected",
+		"motita uses this computer's git", "GitHub (ana)", "octo/r1")
+	r.tu.gitMenu(context.Background())
+	if got := r.tu.menu.items[0].note; got != "using this computer's git login: Enter signs in with another" {
+		t.Errorf("menu note = %q", got)
+	}
+}
+
+func TestGitReadyLooksAtThisComputer(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "/run/ssh")
+	if !realGitReady(context.Background()) {
+		t.Error("an SSH agent is git set up")
 	}
 }
 
@@ -484,9 +535,9 @@ func TestGitNudge(t *testing.T) {
 // stays under it.
 func TestTheGitNudgeKeepsTheWelcomeScreen(t *testing.T) {
 	r := newGitRig(t, nil)
-	r.tu.announceGit()
+	r.tu.announceGit(context.Background())
 	screen := strings.Join(r.tu.chatLines(100), "\n")
-	for _, want := range []string{"No git host is connected.", "What should motita do?"} {
+	for _, want := range []string{"Git has no login or SSH key", "What should motita do?"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the first screen must show %q:\n%s", want, screen)
 		}
@@ -515,7 +566,7 @@ func TestGitNudgeIsPartOfStartingTheInterface(t *testing.T) {
 	if code := r.tu.Run(context.Background()); code != ExitSuccess {
 		t.Fatalf("exit %d", code)
 	}
-	mustContain(t, r.tu.Notice, "No git host is connected.")
+	mustContain(t, r.tu.Notice, "Git has no login or SSH key")
 
 	quiet := newGitRig(t, nil)
 	quiet.tu.In = strings.NewReader("/quit\n")
@@ -733,7 +784,9 @@ func TestEveryGitStringHasASpanishTranslation(t *testing.T) {
 			keys[c.Help], keys[c.Arg] = true, true
 		}
 	}
-	keys["hint: git could not sign in to the host. Type /git connect to connect GitHub, GitLab or Bitbucket."] = true
+	keys["hint: git could not sign in to the host with the logins and keys of this computer. Sign in with git "+
+		"in your terminal, or type /git connect to connect GitHub, GitLab or Bitbucket."] = true
+	keys["using this computer's git login: Enter signs in with another"] = true
 	if len(keys) < 25 {
 		t.Fatalf("only %d strings found: the scan is broken", len(keys))
 	}

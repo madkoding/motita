@@ -140,12 +140,16 @@ func (t *TUI) sessionsMenu(ctx context.Context) {
 
 // gitMenu lists the hosts. One that is not connected connects; one that is opens what can be done
 // with it.
-func (t *TUI) gitMenu() {
+func (t *TUI) gitMenu(ctx context.Context) {
 	m := &menuState{title: t.tr("Your git hosts")}
-	for _, a := range t.forge().Accounts() {
+	for _, a := range t.forge().MachineAccounts(ctx) {
 		svc := a.Service
 		if !a.Connected {
-			m.items = append(m.items, menuItem{label: svc.Name, note: t.tr("not connected: Enter signs in"),
+			note := t.tr("not connected: Enter signs in")
+			if a.Machine {
+				note = t.tr("using this computer's git login: Enter signs in with another")
+			}
+			m.items = append(m.items, menuItem{label: svc.Name, note: note,
 				run: func(t *TUI, ctx context.Context) { t.gitConnect(ctx, svc.ID) }})
 			continue
 		}

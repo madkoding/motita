@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -419,7 +420,7 @@ func TestForgeChecksErrors(t *testing.T) {
 
 func TestForgeStatusAndUsage(t *testing.T) {
 	f := newForge(t, false)
-	if code := f.run("status"); code != Success || !strings.Contains(f.out.String(), "no git host is connected") {
+	if code := f.run("status"); code != Success || !strings.Contains(f.out.String(), "this computer's git has no login") {
 		t.Errorf("code %d out %q", code, f.out.String())
 	}
 	f = newForge(t, true)
@@ -433,6 +434,25 @@ func TestForgeStatusAndUsage(t *testing.T) {
 	}
 	if code := f.run("help"); code != Success || !strings.Contains(f.out.String(), "pr create") {
 		t.Errorf("code %d", code)
+	}
+}
+
+// A computer whose git already signs in to the host needs no connection.
+func TestForgeUsesTheComputersGitLogin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for git is a shell script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ngrep -q '^host=github.com$' && printf 'username=ana\\npassword=ghp_mine\\n'\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := newForge(t, false)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	forgeMachine = gitforge.NewMachine()
+	t.Cleanup(func() { forgeMachine = nil })
+	if code := f.run("status"); code != Success || f.out.String() != "GitHub: using the login of this computer's git\n" {
+		t.Errorf("code %d out %q", code, f.out.String())
 	}
 }
 

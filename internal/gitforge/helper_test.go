@@ -94,9 +94,12 @@ func TestGitEnv(t *testing.T) {
 	for _, want := range []string{
 		"MOTITA_AUTH_DIR=/auth",
 		"GIT_TERMINAL_PROMPT=0",
-		"GIT_CONFIG_COUNT=1",
-		"GIT_CONFIG_KEY_0=credential.helper",
-		"GIT_CONFIG_VALUE_0=!'/opt/my motita/motita' git-credential",
+		"MOTITA_GIT_HOME=" + home,
+		// The empty one forgets the user's helpers, which would run with the wrong HOME.
+		"GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=credential.helper\nGIT_CONFIG_VALUE_0=\n",
+		"GIT_CONFIG_KEY_1=credential.helper",
+		"GIT_CONFIG_VALUE_1=!'/opt/my motita/motita' git-credential",
 	} {
 		if !strings.Contains(env, want) {
 			t.Errorf("missing %q in\n%s", want, env)

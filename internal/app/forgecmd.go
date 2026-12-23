@@ -73,6 +73,8 @@ var (
 	}
 	// forgeHTTP is the transport of the host's API; nil is the package default.
 	forgeHTTP oauth.HTTPClient
+	// forgeMachine finds the logins this computer's git already has.
+	forgeMachine = gitforge.NewMachine()
 	// forgeSleep waits between polls of the CI.
 	forgeSleep = time.After
 	// forgePollEvery is how often --wait asks the host.
@@ -81,7 +83,7 @@ var (
 
 // forgeStore is the store the commands read the logins from.
 func forgeStore() gitforge.Store {
-	return gitforge.Store{Dir: config.AuthDir(), HTTP: forgeHTTP}
+	return gitforge.Store{Dir: config.AuthDir(), HTTP: forgeHTTP, Machine: forgeMachine}
 }
 
 // runGitCredential is `motita git-credential get|store|erase`: git's side of the
@@ -103,7 +105,7 @@ func (op Options) runForge(ctx context.Context, args []string) int {
 	}
 	switch args[0] {
 	case "status":
-		return op.forgeStatus()
+		return op.forgeStatus(ctx)
 	case "pr":
 		return op.runForgePR(ctx, args)
 	case "help", "-h", "--help":
@@ -140,17 +142,21 @@ func (op Options) unknownForgeCommand(args []string) int {
 	return ConfigError
 }
 
-func (op Options) forgeStatus() int {
+func (op Options) forgeStatus(ctx context.Context) int {
 	listed := false
-	for _, a := range forgeStore().Accounts() {
-		if !a.Connected {
+	for _, a := range forgeStore().MachineAccounts(ctx) {
+		switch {
+		case a.Connected:
+			fmt.Fprintf(op.Out, "%s: connected as %s\n", a.Service.Name, a.Username)
+		case a.Machine:
+			fmt.Fprintf(op.Out, "%s: using the login of this computer's git\n", a.Service.Name)
+		default:
 			continue
 		}
 		listed = true
-		fmt.Fprintf(op.Out, "%s: connected as %s\n", a.Service.Name, a.Username)
 	}
 	if !listed {
-		fmt.Fprintln(op.Out, "no git host is connected: "+
+		fmt.Fprintln(op.Out, "no git host is connected and this computer's git has no login for one: "+
 			"connect one in the motita settings (or with /git in the terminal interface)")
 	}
 	return Success
@@ -188,8 +194,8 @@ func (op Options) openRepo(ctx context.Context) (forgeRepo, gitforge.API, error)
 	}
 	api, err := store.Open(ctx, svc)
 	if gitforge.IsNotConnected(err) {
-		return forgeRepo{}, gitforge.API{}, fmt.Errorf("%s is not connected: connect it in the motita settings "+
-			"(or with /git in the terminal interface) and try again", svc.Name)
+		return forgeRepo{}, gitforge.API{}, fmt.Errorf("%s is not connected and this computer's git has no "+
+			"login for its API: connect it in the motita settings (or with /git in the terminal interface) and try again", svc.Name)
 	}
 	if err != nil {
 		return forgeRepo{}, gitforge.API{}, err

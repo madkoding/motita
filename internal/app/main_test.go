@@ -39,6 +39,8 @@ func TestMain(m *testing.M) {
 	// Nor does one ask the machine's container runtime for orphan boxes: that would create its
 	// storage inside the suite's home, and the sweep outlives the test that started the gateway.
 	gateway.SweepBoxes = func(context.Context) int { return 0 }
+	// Nor does one use the git logins of whoever runs the suite.
+	forgeMachine = nil
 	updateAPIURL = "http://127.0.0.1:1/releases/latest"
 	code := m.Run()
 	os.RemoveAll(home)

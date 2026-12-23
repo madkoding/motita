@@ -147,7 +147,7 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 	},
 	"/git": func(t *TUI, ctx context.Context, arg string) bool {
 		if t.charMode && (arg == "" || arg == "connect") {
-			t.gitMenu()
+			t.gitMenu(ctx)
 			return false
 		}
 		t.runGit(ctx, arg)

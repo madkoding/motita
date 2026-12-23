@@ -182,7 +182,7 @@ func neutralizeLocalConfig(ctx context.Context, dir string) []string {
 	for _, name := range names {
 		over = append(over, neutralize(name)...)
 	}
-	return over
+	return append(over, accessOverrides(ctx, dir, names)...)
 }
 
 // localConfigNames lists the names of dir's repository-controlled config variables (the local and

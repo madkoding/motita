@@ -90,6 +90,9 @@ type Options struct {
 	// GitAuthDir is where the git logins live (config.AuthDir()). Empty means this gateway has no
 	// place to keep them, and the /v1/git endpoints say so.
 	GitAuthDir string
+	// GitMachine finds the logins this computer's own git has, used for a host nobody connected.
+	// Nil leaves only the connected ones.
+	GitMachine *gitforge.Machine
 	// GitHTTP is the transport of the git hosts' APIs and OAuth servers. Nil means the default
 	// client; a test injects a fake.
 	GitHTTP oauth.HTTPClient

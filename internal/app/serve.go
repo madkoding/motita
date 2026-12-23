@@ -14,6 +14,7 @@ import (
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/curator"
 	"github.com/madkoding/motita/internal/gateway"
+	"github.com/madkoding/motita/internal/gitforge"
 	"github.com/madkoding/motita/internal/llm"
 	"github.com/madkoding/motita/internal/logx"
 	"github.com/madkoding/motita/internal/netrules"
@@ -262,6 +263,7 @@ func (op Options) startGateway(
 		// The git logins: the connection the user makes in the settings, which the
 		// credential helper then serves to every git a session runs.
 		GitAuthDir: config.AuthDir(),
+		GitMachine: gitforge.NewMachine(),
 		Restart:    life.restart,
 		Shutdown:   life.shutdown,
 		Log:        log,
