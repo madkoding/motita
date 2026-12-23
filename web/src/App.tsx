@@ -34,6 +34,7 @@ import {
 import type { Message, StepView } from "./appTypes";
 import { AuthModal } from "./AuthModal";
 import { ConnectionBanner } from "./ConnectionBanner";
+import { LoadNotice } from "./LoadNotice";
 import { Sidebar } from "./Sidebar";
 import { ChatHeader } from "./ChatHeader";
 import { AgentsDrawer, TermDrawer, ThinkDrawer } from "./Drawers";
@@ -958,6 +959,7 @@ function MachineApp({
               <ProjectModalsM />
               <DialogModalsM />
               <LibraryModalsM />
+              <LoadNotice />
               {machines.connecting && <ConnectMachineModalM />}
             </div>
           </EvidenceCtx.Provider>

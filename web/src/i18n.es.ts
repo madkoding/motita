@@ -850,6 +850,10 @@ const first: Record<string, string> = {
   "CI failed — Motita is fixing it ({n}/{max})":
     "El CI falló — Motita lo está arreglando ({n}/{max})",
   "Try again": "Reintentar",
+  "Motita was updated. Reload the page to keep using all of it.":
+    "Motita se actualizó. Recarga la página para seguir usándola completa.",
+  "A part of the page could not be loaded.":
+    "No se pudo cargar una parte de la página.",
   "Merge this pull request on the host": "Mergear este pull request en el host",
   "Click again to merge": "Clic de nuevo para mergear",
   Merge: "Mergear",

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { ModalBackdrop } from "./ModalBackdrop";
 import { useDialog } from "./useDialog";
@@ -25,7 +25,8 @@ import { AutopilotSettings } from "./AutopilotSettings";
 import { NetworkSettings } from "./NetworkSettings";
 import { SecuritySettings } from "./SecuritySettings";
 import { SecretsSettings } from "./SecretsSettings";
-import type { InferenceSettings } from "./InferenceSettings";
+import { lazyPart } from "./lazyPart";
+import { PartFailed } from "./LoadNotice";
 import { FrictionSettings } from "./FrictionSettings";
 import { GitConnections, type GitSettingsProps } from "./GitConnections";
 import {
@@ -168,15 +169,10 @@ function settingsTabs(p: Props): TabInfo[] {
 
 // InferenceSection loads the servers' section on demand: it is one tab among many, and every
 // visitor would download it otherwise.
-function InferenceSection(props: { api: Api }) {
-  const [Section, setSection] = useState<typeof InferenceSettings | null>(null);
-  useEffect(() => {
-    import("./InferenceSettings").then((m) =>
-      setSection(() => m.InferenceSettings),
-    );
-  }, []);
-  return Section && <Section {...props} />;
-}
+const InferenceSection = lazyPart(
+  () => import("./InferenceSettings").then((m) => m.InferenceSettings),
+  PartFailed,
+);
 
 // PANES draw the content of each tab.
 const PANES: Record<Tab, (p: Props) => ComponentChildren> = {
