@@ -306,7 +306,7 @@ func TestWhatCannotBePutBackIsSaid(t *testing.T) {
 		t.Errorf("restore = %q", got)
 	}
 	write(t, dir, "a/config/x", "")
-	if got := w.restore("a/config", file{}, true); strings.Contains(got, "could not") || read(dir, "a/config") != "" {
+	if got := w.restore("a/config", file{mode: 0o600}, true); strings.Contains(got, "could not") || read(dir, "a/config") != "" {
 		t.Errorf("restore = %q", got)
 	}
 	dirRoot, err := os.OpenRoot(dir)
