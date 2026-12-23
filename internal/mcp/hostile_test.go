@@ -167,7 +167,8 @@ func TestAServerThatDiesInACallIsNotAlive(t *testing.T) {
 		t.Fatal("a server that answered the handshake is alive")
 	}
 	within(t, "a call to a server that dies", func() {
-		if _, err := c.Call(context.Background(), "t", nil); err == nil || !strings.Contains(err.Error(), "closed the connection") {
+		_, err := c.Call(context.Background(), "t", nil)
+		if err == nil || !strings.Contains(err.Error(), "closed the connection") {
 			t.Errorf("err = %v", err)
 		}
 	})

@@ -11,9 +11,9 @@ import (
 )
 
 // SweepBoxes removes the service containers an earlier process left behind (a crash, a kill): a
-// run removes its own when it ends, so any that exist when the gateway starts are orphans. It is
-// a variable, exported, so the tests of any package never touch the machine's real containers.
-var SweepBoxes = devbox.Sweep
+// run removes its own when it ends, so those of a process that is gone are orphans. It is a
+// variable, exported, so the tests of any package never touch the machine's real containers.
+var SweepBoxes = devbox.SweepDead
 
 // loadPersistedSessions reads every conversation the store has on disk and
 // registers each one that is not already in memory. The default session is

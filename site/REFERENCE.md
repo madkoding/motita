@@ -1778,7 +1778,7 @@ How it stays private:
 - `get` and `shot` build the address from the box they started and accept only a path, so they cannot reach another host; the agent's own commands run without a network and cannot reach the port at all;
 - nothing of the host is mounted, nothing runs privileged, `no-new-privileges`, 512 processes and 1 GiB of memory;
 - starting one is **asked about** (rule `box-up`) unless the policy is off; reading, photographing and taking down are not, and a background agent or a read-only session cannot start one; at most 3 boxes per run;
-- every box (and the image built for it) is removed when the run ends, and the gateway removes leftovers of a crashed process when it starts (containers labelled `motita.box`).
+- every box (and the image built for it) is removed when the run ends, and the gateway removes leftovers of a crashed process when it starts: the containers labelled `motita.box` whose `motita.process` (machine, process id and a random part) no longer runs on this machine. The boxes of another motita that is running, a terminal's or a second gateway's, are left alone; "stop all" in Settings removes every one.
 
 In Settings → Security, *Sandbox* lists every container carrying the box label (`GET /v1/boxes`) and stops one (`DELETE /v1/boxes/{id}`, only a labelled container) or all of them (`DELETE /v1/boxes`); ending a box under a run that uses it makes that run's next `box_get` or `box_shot` fail with a message.
 

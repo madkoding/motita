@@ -14,8 +14,8 @@
 //   - nothing of the host is mounted into it and it is never privileged, so what runs inside
 //     (the project's code, its dependencies) cannot read the user's files;
 //   - it belongs to the run that started it and is removed when the run ends, and a box left by
-//     a process that died is swept at the next start (see Sweep); Active and Remove let a person
-//     see and stop the boxes that exist.
+//     a process that died is swept at the next start (see SweepDead); Active, Remove and Sweep let a
+//     person see and stop the boxes that exist.
 //
 // The model never writes the runtime's command line: it names an image, a folder or a compose
 // project and a port, and this package builds the argv. No shell is involved anywhere.
@@ -43,6 +43,8 @@ const (
 	Label = "motita.box"
 	// OwnerLabel names the run that started a container.
 	OwnerLabel = "motita.owner"
+	// ProcessLabel names the motita process the run belongs to: see owner.go.
+	ProcessLabel = "motita.process"
 
 	// MaxBoxes bounds how many boxes one run keeps up at once.
 	MaxBoxes = 3
@@ -195,9 +197,10 @@ func (s Spec) Validate() error {
 	}
 }
 
-// runFlags are the limits every container of ours starts with.
+// labels mark everything of ours: a container, an image, a network.
 func (m *Manager) labels() []string {
-	return []string{"--label", Label + "=1", "--label", OwnerLabel + "=" + m.owner}
+	return []string{"--label", Label + "=1", "--label", OwnerLabel + "=" + m.owner,
+		"--label", ProcessLabel + "=" + process}
 }
 
 // Up starts the service and waits until it answers over HTTP. A box that never answers is removed

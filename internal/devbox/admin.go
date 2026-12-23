@@ -70,22 +70,21 @@ func Remove(ctx context.Context, ref string) error {
 			if out, err := runCmd(ctx, bin, "rm", "-f", c.ID); err != nil {
 				return fmt.Errorf("%s could not remove it: %v\n%s", bin, err, tail(string(out), 500))
 			}
-			tidy(ctx, bin)
+			tidy(ctx, bin, labelTest)
 			return nil
 		}
 	}
 	return fmt.Errorf("%q: %w", ref, ErrNotOurs)
 }
 
-// tidy removes the networks and images of ours that no container uses any more.
-func tidy(ctx context.Context, bin string) {
-	_, _ = runCmd(ctx, bin, "network", "prune", "-f", filterFlag, labelTest)
-	_, _ = runCmd(ctx, bin, "image", "prune", "-a", "-f", filterFlag, labelTest)
+// tidy removes the networks and images that pass the label test and no container uses any more.
+func tidy(ctx context.Context, bin, test string) {
+	_, _ = runCmd(ctx, bin, "network", "prune", "-f", filterFlag, test)
+	_, _ = runCmd(ctx, bin, "image", "prune", "-a", "-f", filterFlag, test)
 }
 
-// Sweep removes every container of ours that exists, with its networks and images: what earlier
-// processes left behind (a crash, a kill) when the gateway starts, and "stop all" in Settings.
-// It returns how many containers it removed.
+// Sweep removes every container of ours that exists, with its networks and images, whichever process
+// they belong to: it is "stop all" in Settings. It returns how many containers it removed.
 func Sweep(ctx context.Context) int {
 	bin, list, err := Active(ctx)
 	if err != nil || len(list) == 0 {
@@ -97,6 +96,6 @@ func Sweep(ctx context.Context) int {
 			n++
 		}
 	}
-	tidy(ctx, bin)
+	tidy(ctx, bin, labelTest)
 	return n
 }
