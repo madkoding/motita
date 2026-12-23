@@ -1390,7 +1390,7 @@ div[role="log"]:not(.chat-loading) > * {
   min-height: 32px;
   padding: 0 0.875rem;
   font-size: 0.75rem;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--color-accent);
   border-radius: 0.5rem;
 }
@@ -2335,7 +2335,7 @@ button:disabled {
   color: var(--t1);
 }
 .reasoning-level.is-active {
-  background: #007cbd;
+  background: var(--color-accent);
   color: var(--on-accent);
   font-weight: 600;
 }
@@ -2375,9 +2375,9 @@ button:disabled {
   color: var(--t1);
 }
 .provider-choice.is-active {
-  border-color: #007cbd;
-  background: rgba(0, 124, 189, 0.22);
-  color: var(--on-accent);
+  border-color: var(--color-accent);
+  background: rgb(var(--accent-rgb) / 0.18);
+  color: var(--t1);
   font-weight: 600;
 }
 .provider-choice:focus-visible {
@@ -3892,7 +3892,7 @@ fieldset.approval-panel {
   padding: 0 14px;
   border-radius: 10px;
   font-weight: 600;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--color-accent);
   cursor: pointer;
   transition: filter var(--motion-fast) var(--ease-standard);

@@ -128,6 +128,8 @@ test("text, signal colours and the accent clear AA on every surface of every pal
         );
       }
     }
+    const onDanger = contrast(d["--on-accent"], d["--color-danger"]);
+    assert.ok(onDanger >= AA, `${name}: on the red ${onDanger.toFixed(2)}:1`);
     const onAccent = contrast(d["--on-accent"], d["--color-accent"]);
     if (name !== "dark/motita") {
       assert.ok(
@@ -135,6 +137,28 @@ test("text, signal colours and the accent clear AA on every surface of every pal
         `${name}: text on the accent is ${onAccent.toFixed(2)}:1`,
       );
     }
+  }
+});
+
+// Audit F186: a filled button wrote white on the bright accents of the dark palettes (2.5:1 and
+// less), and the chosen provider wrote the accent's near black on a dark tile.
+test("text on the accent takes the colour made for it, and only there", () => {
+  const rules = [...index.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    name: m[1].trim().split("\n").pop(),
+    accent: /background(-color)?:\s*var\(--color-accent\);/.test(m[2]),
+    color: /(?:^|[\s;])color:\s*([^;]+);/.exec(m[2])?.[1],
+  }));
+  assert.match(
+    themes,
+    /\.bg-danger\.text-white,\s*\.connection-banner,[^{]*\{\s*color: var\(--on-accent\)/,
+  );
+  const filled = rules.filter((r) => r.accent && r.color);
+  assert.ok(filled.length >= 4, "the scan finds the filled buttons");
+  for (const r of filled) {
+    assert.equal(r.color, "var(--on-accent)", r.name);
+  }
+  for (const r of rules.filter((x) => x.color === "var(--on-accent)")) {
+    assert.ok(r.accent, `${r.name}: --on-accent without the accent under it`);
   }
 });
 

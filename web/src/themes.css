@@ -828,8 +828,11 @@ html[data-wallpaper="on"] .app-bg {
 }
 
 /* Text on a filled accent button: white on the dark accent of the light palettes, and near black
- * on the bright accents of the dark ones (white on amber or graphite is unreadable). */
+ * on the bright accents of the dark ones (white on amber or graphite is unreadable). The red of the
+ * buttons that delete, and of the lost-connection bar, is dark and bright in the same palettes. */
 .bg-accent.text-white,
+.bg-danger.text-white,
+.connection-banner,
 .composer-send {
   color: var(--on-accent);
 }
