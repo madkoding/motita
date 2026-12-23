@@ -13,9 +13,10 @@ import (
 	"github.com/madkoding/motita/internal/gitforge"
 )
 
-// gitNudgeText is the one sentence shown when the interface opens with no git host connected.
-const gitNudgeText = "No git host is connected. /git connects GitHub, GitLab or Bitbucket so motita can clone, " +
-	"push and open pull requests for you."
+// gitNudgeText is the one sentence shown when the interface opens on a computer whose git has no
+// login or key of its own and no host is connected.
+const gitNudgeText = "Git has no login or SSH key on this computer. /git connects GitHub, GitLab or Bitbucket so " +
+	"motita can clone, push and open pull requests for you."
 
 // gitReposPageLimit bounds how many repositories /git repos prints per host: it is a list to see
 // what is reachable, not a browser, and a query narrows it.
@@ -26,15 +27,25 @@ func (t *TUI) forge() gitforge.Store {
 	if t.gitStore != nil {
 		return t.gitStore()
 	}
-	return gitforge.Store{Dir: config.AuthDir()}
+	return gitforge.Store{Dir: config.AuthDir(), Machine: machineLogins}
 }
 
-// announceGit is the startup nudge. It reads the credential files only (no network), says
-// nothing when any host is connected, and speaks once per interface.
+// machineLogins finds the logins this computer's own git has; its answers are kept between uses.
+var machineLogins = gitforge.NewMachine()
+
+// gitReady reports whether git works here without motita's help. A variable, so a test does not
+// depend on how the computer it runs on is set up.
+var gitReady = func(ctx context.Context) bool {
+	dir, _ := os.Getwd() // the folder motita was launched from; "" when it is gone
+	return gitforge.MachineReady(ctx, dir, config.HomeDir())
+}
+
+// announceGit is the startup nudge. It reads local files only (no network), says nothing when any
+// host is connected or the computer's own git is set up, and speaks once per interface.
 //
 // It is a line of the notice, not a message: a message would end the welcome screen, and with it
 // the guide, the missing-key fix and any other notice the user opened the interface to.
-func (t *TUI) announceGit() {
+func (t *TUI) announceGit(ctx context.Context) {
 	if t.gitNudged {
 		return
 	}
@@ -43,6 +54,9 @@ func (t *TUI) announceGit() {
 		if a.Connected {
 			return
 		}
+	}
+	if gitReady(ctx) {
+		return
 	}
 	nudge := t.tr(gitNudgeText)
 	t.draw.Lock()
@@ -63,7 +77,7 @@ func (t *TUI) runGit(ctx context.Context, arg string) {
 	}
 	switch sub {
 	case "status", "list":
-		t.gitStatus()
+		t.gitStatus(ctx)
 	case "connect", "login":
 		t.gitConnect(ctx, rest)
 	case "disconnect", "logout":
@@ -76,9 +90,9 @@ func (t *TUI) runGit(ctx context.Context, arg string) {
 }
 
 // gitStatus lists every host and who the user is on it.
-func (t *TUI) gitStatus() {
+func (t *TUI) gitStatus(ctx context.Context) {
 	var b strings.Builder
-	accounts := t.forge().Accounts()
+	accounts := t.forge().MachineAccounts(ctx)
 	width := 0
 	for _, a := range accounts {
 		if n := len(a.Service.Name); n > width {
@@ -89,10 +103,16 @@ func (t *TUI) gitStatus() {
 		state := t.tr("not connected")
 		if a.Connected {
 			state = t.trf("connected as %s", a.Username)
+		} else if a.Machine {
+			state = t.tr("using this computer's git login")
+		} else {
+			// Neither: it says "not connected".
 		}
 		fmt.Fprintf(&b, "%-*s  %s\n", width, a.Service.Name, state)
 	}
-	b.WriteString("\n" + t.tr("/git connect <host> signs in; self-hosted: /git connect gitlab:git.example.com"))
+	b.WriteString("\n" + t.tr("motita uses this computer's git: its settings, logins and SSH keys.") + "\n")
+	b.WriteString(t.tr("Connect a host only if git cannot sign in to it, or for another account.") + "\n")
+	b.WriteString(t.tr("/git connect <host> signs in; self-hosted: /git connect gitlab:git.example.com"))
 	t.addPreformatted(AuthorSystem, b.String())
 }
 
@@ -145,15 +165,15 @@ func (t *TUI) gitRepos(ctx context.Context, query string) {
 	st := t.forge()
 	var b strings.Builder
 	n, connected := 0, 0
-	for _, a := range st.Accounts() {
-		if !a.Connected {
+	for _, a := range st.MachineAccounts(ctx) {
+		if !a.Connected && !a.Machine {
 			continue
 		}
 		connected++
 		t.writeRepos(ctx, &b, st, a, query, &n)
 	}
 	if connected == 0 {
-		t.addMessage(AuthorSystem, t.tr("No git host is connected. Type /git connect first."))
+		t.addMessage(AuthorSystem, t.tr("No git host is connected and this computer's git has no login for one. Type /git connect first."))
 		return
 	}
 	t.addPreformatted(AuthorSystem, strings.TrimRight(b.String(), "\n"))

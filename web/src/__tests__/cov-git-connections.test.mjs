@@ -59,6 +59,20 @@ const ACCOUNTS = [
   },
 ];
 
+test("a host the gateway's own git signs in to needs no connection", async () => {
+  const { root } = await mount(
+    fakeApi({
+      "GET /v1/git/accounts": json(200, {
+        accounts: [{ ...ACCOUNTS[3], machine: true, username: "ana" }],
+      }),
+    }).api,
+  );
+  assert.match(text(root), /Using this computer's git login/);
+  assert.doesNotMatch(text(root), /Not connected/);
+  assert.match(text(root), /Motita uses the git of the computer it runs on/);
+  assert.ok(root.querySelector('[aria-label="Connect Bitbucket"]'));
+});
+
 async function mount(api, props = {}) {
   const root = document.createElement("div");
   document.body.appendChild(root);

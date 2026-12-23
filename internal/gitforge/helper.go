@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -16,10 +17,11 @@ const HelperCommand = "git-credential"
 
 // RunHelper implements git's credential protocol for the logins motita holds.
 //
-// `get` answers with the stored token for the host git is asking about, and says
-// nothing for a host that is not connected, which makes git fall through to the
-// next helper (the user's own). `store` and `erase` are accepted and ignored:
-// the logins are managed by the user in the settings, never rewritten by a git
+// `get` answers with the stored token for the host git is asking about. For a host
+// that is not connected it answers with what the user's own helpers have, when the
+// command runs with another HOME and so git could not reach them itself (see GitEnv),
+// and says nothing otherwise: git asks the next helper. `store` and `erase` are
+// accepted and ignored: the logins are managed by the user, never rewritten by a git
 // command that had a wrong password once.
 func (s Store) RunHelper(ctx context.Context, action string, in io.Reader, out io.Writer) {
 	if action != "get" {
@@ -39,18 +41,22 @@ func (s Store) RunHelper(ctx context.Context, action string, in io.Reader, out i
 			req[k] = v
 		}
 	}
-	if req["protocol"] != "https" || req["host"] == "" {
+	if req["host"] == "" {
 		return
 	}
-	svc, ok := s.ForHost(hostOnly(req["host"]))
-	if !ok {
+	if svc, ok := s.ForHost(hostOnly(req["host"])); ok && req["protocol"] == "https" {
+		if cred, err := s.stored(ctx, svc); err == nil && cred.AccessToken != "" {
+			fmt.Fprintf(out, "username=%s\npassword=%s\n", GitUser(svc, cred), cred.AccessToken)
+			return
+		}
+	}
+	// Any host and any protocol git asks about: which ones the user has a login for is theirs to say.
+	if os.Getenv(machineEnvPrefix+"HOME") == "" {
 		return
 	}
-	cred, err := s.Credential(ctx, svc)
-	if err != nil || cred.AccessToken == "" {
-		return
+	if user, pass := fillCredential(ctx, MachineEnv(os.Environ()), req); pass != "" {
+		fmt.Fprintf(out, "username=%s\npassword=%s\n", user, pass)
 	}
-	fmt.Fprintf(out, "username=%s\npassword=%s\n", GitUser(svc, cred), cred.AccessToken)
 }
 
 // hostOnly drops the port git appends to a host that is not on 443.
@@ -72,6 +78,11 @@ func hostOnly(h string) string {
 // exe is the motita binary and authDir the directory of the logins. realHome is
 // the user's real home; its .gitconfig, when there is one, is passed as the
 // global configuration.
+//
+// With both exe and realHome, motita is the only helper of the command and passes on to
+// the user's own the questions it has no login for. Left in the list they would run with
+// the wrong HOME: they find no login there, and git-credential-store would write the one
+// that worked into it, where every later command of the agent could read it.
 func GitEnv(exe, authDir, realHome string) []string {
 	var env []string
 	if authDir != "" {
@@ -87,12 +98,22 @@ func GitEnv(exe, authDir, realHome string) []string {
 			// No global git configuration: git runs with none.
 		}
 	}
-	if exe != "" {
-		env = append(env,
-			"GIT_CONFIG_COUNT=1",
-			"GIT_CONFIG_KEY_0=credential.helper",
-			"GIT_CONFIG_VALUE_0=!"+shellQuote(exe)+" "+HelperCommand,
-		)
+	if exe == "" {
+		return env
+	}
+	helpers := []string{"!" + shellQuote(exe) + " " + HelperCommand}
+	if realHome != "" {
+		helpers = append([]string{""}, helpers...) // an empty helper forgets the ones before it
+		env = append(env, carryMachine(realHome)...)
+		// The keys of an SSH remote, when they are in an agent. ssh finds the files by itself.
+		if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
+			env = append(env, "SSH_AUTH_SOCK="+sock)
+		}
+	}
+	env = append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(helpers)))
+	for i, h := range helpers {
+		n := strconv.Itoa(i)
+		env = append(env, "GIT_CONFIG_KEY_"+n+"=credential.helper", "GIT_CONFIG_VALUE_"+n+"="+h)
 	}
 	return env
 }

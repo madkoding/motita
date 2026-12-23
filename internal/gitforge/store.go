@@ -26,6 +26,9 @@ type Store struct {
 	Env Lookup
 	// Now is the clock the expiry is judged against; nil is time.Now.
 	Now func() time.Time
+	// Machine finds the logins this computer's git already has, used for a host nobody connected
+	// in motita. Nil looks at the stored logins only.
+	Machine *Machine
 }
 
 func (s Store) now() time.Time {
@@ -64,10 +67,20 @@ func (s Store) Remove(svc Service) error {
 	return oauth.DeleteCredential(s.Dir, s.key(svc))
 }
 
-// Credential returns the login of a service, renewed first when its token is
+// Credential returns the login of a service: the one connected in motita, or else the
+// one this computer's git has.
+func (s Store) Credential(ctx context.Context, svc Service) (oauth.Credential, error) {
+	cred, err := s.stored(ctx, svc)
+	if IsNotConnected(err) && s.Machine != nil {
+		return s.Machine.Login(ctx, svc)
+	}
+	return cred, err
+}
+
+// stored returns the login connected in motita, renewed first when its token is
 // about to expire. A login that cannot be renewed is returned as it is: the host
 // will refuse it, and that refusal is what the user needs to see.
-func (s Store) Credential(ctx context.Context, svc Service) (oauth.Credential, error) {
+func (s Store) stored(ctx context.Context, svc Service) (oauth.Credential, error) {
 	cred, err := oauth.LoadCredential(s.Dir, s.key(svc))
 	if err != nil {
 		return oauth.Credential{}, err
@@ -148,6 +161,9 @@ type Account struct {
 	Service   Service
 	Connected bool
 	Username  string
+	// Machine is true when the host is not connected in motita and this computer's git has a login
+	// for it, which motita then uses. MachineAccounts fills it.
+	Machine bool
 }
 
 // retiredServices are providers motita no longer offers. A login saved for one is a token
@@ -167,6 +183,24 @@ func (s Store) Accounts() []Account {
 			a.Connected, a.Username = true, cred.Username
 		}
 		out = append(out, a)
+	}
+	return out
+}
+
+// MachineAccounts is Accounts plus, for each host that is not connected, whether this computer's git
+// has a login for it. It asks the user's credential helpers, so it is for a screen somebody opened.
+func (s Store) MachineAccounts(ctx context.Context) []Account {
+	out := s.Accounts()
+	if s.Machine == nil {
+		return out
+	}
+	for i := range out {
+		if out[i].Connected {
+			continue
+		}
+		if cred, err := s.Machine.Login(ctx, out[i].Service); err == nil {
+			out[i].Machine, out[i].Username = true, cred.Username
+		}
 	}
 	return out
 }

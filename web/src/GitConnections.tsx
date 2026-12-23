@@ -63,6 +63,18 @@ function ForgeIcon({ kind }: { kind: string }) {
   );
 }
 
+// accountState says who motita is on a host: the account connected here, or else the login the
+// gateway's own git has.
+function accountState(a: GitAccount): string {
+  if (a.connected) {
+    return tf("Connected as {user}", { user: a.username || "…" });
+  }
+  if (a.machine) {
+    return t("Using this computer's git login");
+  }
+  return t("Not connected");
+}
+
 // GitConnections lists every git host with its state, and connects, disconnects or adds one.
 export function GitConnections({
   api,
@@ -124,7 +136,7 @@ export function GitConnections({
       </h3>
       <p class="text-xs text-[#7a7a8c] mb-3">
         {t(
-          "Connect a git host to pick your repositories and clone private ones.",
+          "Motita uses the git of the computer it runs on: its settings, logins and SSH keys. Connect a host only if git cannot sign in to it, or to use another account.",
         )}
       </p>
       {accounts === null && (
@@ -147,14 +159,14 @@ export function GitConnections({
                 <div
                   class={
                     "git-account-state text-xs " +
-                    choose(a.connected, "text-[#5fd08a]", "text-[#7a7a8c]")
+                    choose(
+                      a.connected || !!a.machine,
+                      "text-[#5fd08a]",
+                      "text-[#7a7a8c]",
+                    )
                   }
                 >
-                  {choose(
-                    a.connected,
-                    tf("Connected as {user}", { user: a.username || "…" }),
-                    t("Not connected"),
-                  )}
+                  {accountState(a)}
                 </div>
               </div>
               <div class="settings-row-control git-account-actions">
@@ -188,7 +200,7 @@ export function GitConnections({
                 )}
                 {confirm !== a.id && !a.connected && (
                   <button
-                    class={primaryBtn}
+                    class={choose(!!a.machine, smallBtn, primaryBtn)}
                     aria-label={tf("Connect {host}", { host: a.name })}
                     onClick={() => onConnect(a.id)}
                   >

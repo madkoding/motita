@@ -401,7 +401,7 @@ func (t *TUI) Run(ctx context.Context) int {
 
 	// The nudge to connect a git host: local files only, so it can be made before the loop.
 	if t.gitNudge {
-		t.announceGit()
+		t.announceGit(ctx)
 	}
 
 	// The offer to upgrade is made beside the loop, never before it: the check can wait on the

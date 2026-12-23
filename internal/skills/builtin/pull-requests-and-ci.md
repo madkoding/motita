@@ -27,7 +27,8 @@ title that is not; the refusal names the form. Put the detail in the body, not i
 1. The work is committed on a branch that is NOT the base branch, and the branch is pushed:
    `git push -u origin <branch>` (the user is asked, as for every push).
 2. Open it with the command motita gives you — never with curl, and never by asking the user for
-   a token. The login the user made in motita's settings is used for you:
+   a token. The login the user made in motita's settings, or else the one this computer's git already
+   has (its credential helper, `gh`), is used for you:
 
 ```sh
 motita forge pr create --title "feat(auth): connect to GitHub" --body-file - <<'BODY'
@@ -47,7 +48,7 @@ draft. The user is asked before it runs. 3. **Always give the user the link.** T
 line `Cite it as: [owner/repo#12](<url>)`. Repeat that markdown link in your answer, with the
 number inside the link text. A bare `#12` is not enough: the user must be able to click through.
 
-If it says the host is not connected, tell the user to connect it (Settings → Git connections in
+If it says the host is not connected, neither motita nor this computer's git has a login: tell the user to connect it (Settings → Git connections in
 the web interface, or `/git connect` in the terminal) and try again afterwards. Do not look for a
 token, do not try `gh`, and do not edit git configuration to get around it.
 

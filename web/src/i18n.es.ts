@@ -826,8 +826,9 @@ const first: Record<string, string> = {
   "Disconnected from {host}": "Desconectado de {host}",
   "Git connections": "Conexiones de git",
   Git: "Git",
-  "Connect a git host to pick your repositories and clone private ones.":
-    "Conecta un host de git para elegir tus repositorios y clonar los privados.",
+  "Motita uses the git of the computer it runs on: its settings, logins and SSH keys. Connect a host only if git cannot sign in to it, or to use another account.":
+    "Motita usa el git del equipo donde corre: su configuración, sus sesiones y sus llaves SSH. Conecta un host solo si git no puede entrar en él, o para usar otra cuenta.",
+  "Using this computer's git login": "Usa la sesión de git de este equipo",
   "Not connected": "No conectado",
   "Reconnect {host}": "Reconectar {host}",
   Reconnect: "Reconectar",

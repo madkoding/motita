@@ -136,11 +136,20 @@ var esTUI = map[string]string{
 	// /git and the git hosts.
 	"connect GitHub, GitLab or Bitbucket": "conecta GitHub, GitLab o Bitbucket",
 	"[connect]":                           "[connect]",
-	"No git host is connected. /git connects GitHub, GitLab or Bitbucket so motita can clone, push and open pull " +
-		"requests for you.": "No hay ningún host de git conectado. /git conecta GitHub, GitLab o Bitbucket para que " +
-		"motita pueda clonar, subir cambios y abrir pull requests por ti.",
-	"hint: git could not sign in to the host. Type /git connect to connect GitHub, GitLab or Bitbucket.": "pista: git " +
-		"no pudo iniciar sesión en el host. Escribe /git connect para conectar GitHub, GitLab o Bitbucket.",
+	"Git has no login or SSH key on this computer. /git connects GitHub, GitLab or Bitbucket so motita can clone, " +
+		"push and open pull requests for you.": "Git no tiene ninguna sesión ni llave SSH en este equipo. /git conecta " +
+		"GitHub, GitLab o Bitbucket para que motita pueda clonar, subir cambios y abrir pull requests por ti.",
+	"hint: git could not sign in to the host with the logins and keys of this computer. Sign in with git in your " +
+		"terminal, or type /git connect to connect GitHub, GitLab or Bitbucket.": "pista: git no pudo iniciar sesión en " +
+		"el host con las sesiones y llaves de este equipo. Inicia sesión con git en tu terminal, o escribe /git connect " +
+		"para conectar GitHub, GitLab o Bitbucket.",
+	"using this computer's git login": "usa la sesión de git de este equipo",
+	"using this computer's git login: Enter signs in with another": "usa la sesión de git de este equipo: Enter inicia " +
+		"sesión con otra",
+	"motita uses this computer's git: its settings, logins and SSH keys.": "motita usa el git de este equipo: su " +
+		"configuración, sus sesiones y sus llaves SSH.",
+	"Connect a host only if git cannot sign in to it, or for another account.": "Conecta un host solo si git no puede " +
+		"entrar en él, o para usar otra cuenta.",
 	"usage: /git [status | connect [host] [token] | disconnect <host> | repos [query]]": "uso: /git [status | connect " +
 		"[host] [token] | disconnect <host> | repos [consulta]]",
 	"not connected":   "sin conectar",
@@ -157,8 +166,8 @@ var esTUI = map[string]string{
 	"no repositories found":                           "no se encontraron repositorios",
 	"private":                                         "privado",
 	"… more: narrow the list with /git repos <query>": "… hay más: acota la lista con /git repos <consulta>",
-	"No git host is connected. Type /git connect first.": "No hay ningún host de git conectado. Escribe primero /git " +
-		"connect.",
+	"No git host is connected and this computer's git has no login for one. Type /git connect first.": "No hay ningún " +
+		"host de git conectado y el git de este equipo no tiene sesión en ninguno. Escribe primero /git connect.",
 	"One-click login for %s needs %s_CLIENT_ID; connecting with a token instead.": "El inicio de sesión con un clic en " +
 		"%s necesita %s_CLIENT_ID; se conecta con un token.",
 	"git connect cancelled: nothing was stored.": "conexión de git cancelada: " +

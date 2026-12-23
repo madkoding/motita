@@ -149,7 +149,7 @@ func (s *Server) prTargetAt(ctx context.Context, c *conversation, dir string) (p
 	api, err := st.Open(ctx, svc)
 	if gitforge.IsNotConnected(err) {
 		return prTarget{}, &prError{status: http.StatusConflict, code: errGitAuthRequired, service: svc.ID,
-			msg: svc.Name + " is not connected"}
+			msg: svc.Name + " is not connected and this computer's git has no login for its API"}
 	}
 	if err != nil {
 		return prTarget{}, &prError{status: http.StatusInternalServerError, msg: err.Error()}
@@ -164,7 +164,7 @@ func prHostError(svc gitforge.Service, err error) *prError {
 	var he *gitforge.HTTPError
 	if errors.As(err, &he) && he.Unauthorized() {
 		return &prError{status: http.StatusConflict, code: errGitAuthRequired, service: svc.ID,
-			msg: svc.Name + " refused the saved login: connect again"}
+			msg: svc.Name + " refused the login motita has: connect your account"}
 	}
 	return &prError{status: http.StatusBadGateway, msg: err.Error()}
 }

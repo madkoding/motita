@@ -56,7 +56,7 @@ func (s *Server) gitStore() *gitforge.Store {
 	if s.opts.GitAuthDir == "" {
 		return nil
 	}
-	return &gitforge.Store{Dir: s.opts.GitAuthDir, HTTP: s.opts.GitHTTP}
+	return &gitforge.Store{Dir: s.opts.GitAuthDir, HTTP: s.opts.GitHTTP, Machine: s.opts.GitMachine}
 }
 
 // gitStoreOr answers 501 when there is no store, and reports whether to go on.
@@ -105,12 +105,15 @@ func withoutInlineGitConfig(env []string) []string {
 
 // gitAccountView is one host as the settings screen and the project dialog draw it.
 type gitAccountView struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Kind       string   `json:"kind"`
-	Host       string   `json:"host"`
-	Connected  bool     `json:"connected"`
-	Username   string   `json:"username,omitempty"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Host      string `json:"host"`
+	Connected bool   `json:"connected"`
+	Username  string `json:"username,omitempty"`
+	// Machine is true when nobody connected the host and motita uses the login this computer's git
+	// has for it; Username is then that login's.
+	Machine    bool     `json:"machine,omitempty"`
 	Methods    []string `json:"methods"`
 	OAuthReady bool     `json:"oauth_ready"`
 	// TokenURL is the page where a token is created by hand.
@@ -122,7 +125,7 @@ type gitAccountView struct {
 func accountView(a gitforge.Account) gitAccountView {
 	v := gitAccountView{
 		ID: a.Service.ID, Name: a.Service.Name, Kind: string(a.Service.Kind), Host: a.Service.Host,
-		Connected: a.Connected, Username: a.Username, OAuthReady: a.Service.OAuthReady(),
+		Connected: a.Connected, Username: a.Username, Machine: a.Machine, OAuthReady: a.Service.OAuthReady(),
 		TokenURL: a.Service.TokenURL,
 	}
 	for _, m := range a.Service.Methods() {
@@ -135,12 +138,12 @@ func accountView(a gitforge.Account) gitAccountView {
 	return v
 }
 
-func (s *Server) handleGitAccounts(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleGitAccounts(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.gitStoreOr(w)
 	if !ok {
 		return
 	}
-	accounts := st.Accounts()
+	accounts := st.MachineAccounts(r.Context())
 	out := make([]gitAccountView, 0, len(accounts))
 	for _, a := range accounts {
 		out = append(out, accountView(a))
@@ -386,7 +389,7 @@ func (s *Server) handleGitRepos(w http.ResponseWriter, r *http.Request) {
 			// The token was revoked or expired for good: the same answer as no login,
 			// which is what makes the dialog offer to connect again.
 			writeJSON(w, http.StatusConflict, map[string]string{
-				"error": svc.Name + " refused the saved login: connect again", "code": errGitAuthRequired, "service": svc.ID,
+				"error": svc.Name + " refused the login motita has: connect your account", "code": errGitAuthRequired, "service": svc.ID,
 			})
 			return
 		}
@@ -408,8 +411,9 @@ const errGitAuthRequired = "git_auth_required"
 func (s *Server) writeCloneError(w http.ResponseWriter, gitURL string, err error) {
 	if isGitAuthFailure(err.Error()) {
 		resp := map[string]string{
-			"error": "git was not allowed to read this repository: connect your account and try again",
-			"code":  errGitAuthRequired,
+			"error": "git was not allowed to read this repository with the logins and keys of this computer: " +
+				"connect your account and try again",
+			"code": errGitAuthRequired,
 		}
 		if st := s.gitStore(); st != nil {
 			if svc, _, ferr := st.ForRemote(gitURL); ferr == nil {

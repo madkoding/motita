@@ -12,6 +12,8 @@ export interface GitAccount {
   host: string;
   connected: boolean;
   username?: string;
+  // Nobody connected the host and motita uses the login the gateway's own git has for it.
+  machine?: boolean;
   methods: GitMethod[];
   oauth_ready: boolean;
   token_url?: string;

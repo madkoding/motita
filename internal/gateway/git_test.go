@@ -7,11 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/madkoding/motita/internal/gitforge"
 	"github.com/madkoding/motita/internal/gitx"
 )
 
@@ -129,6 +132,32 @@ func TestGitEndpointsNeedAStore(t *testing.T) {
 	}
 	if w := get(t, srv, "/v1/git/accounts", ""); w.Code != http.StatusUnauthorized {
 		t.Errorf("the git endpoints are behind the token: %d", w.Code)
+	}
+}
+
+// A host nobody connected is listed with, and answers through, the login the computer's git has.
+func TestTheComputersGitLoginIsUsed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for git is a shell script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ngrep -q '^host=github.com$' && printf 'username=ana\\npassword=ghp_mine\\n'\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srv, host := gitServerWith(t, func(o *Options) { o.GitMachine = gitforge.NewMachine() })
+	host.routes["GET https://api.github.com/user/repos"] = `[{"full_name":"ana/r"}]`
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, a := range decode(t, get(t, srv, "/v1/git/accounts", testToken))["accounts"].([]any) {
+		m := a.(map[string]any)
+		if want := m["id"] == "github"; (m["machine"] == true) != want || m["connected"] != false ||
+			want && m["username"] != "ana" {
+			t.Errorf("account = %v", m)
+		}
+	}
+	w := get(t, srv, "/v1/git/repos?service=github", testToken)
+	if m := decode(t, w); w.Code != http.StatusOK || m["account"] != "ana" || len(m["repos"].([]any)) != 1 {
+		t.Errorf("repos = %d %v", w.Code, m)
 	}
 }
 
