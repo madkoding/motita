@@ -1,6 +1,9 @@
 package knowledge
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"strconv"
@@ -19,16 +22,56 @@ const maxLessons = 60
 // maxLessonsContext bounds how much of it is handed to the model.
 const maxLessonsContext = 3000
 
+// maxLessonRunes is how many characters of one lesson are kept.
+const maxLessonRunes = 120
+
+// lessonsLock is the file that says somebody is rewriting the lessons. It exists only while they
+// do: a lock kept by the system (flock, LockFileEx) would leave a file behind in the project.
+const lessonsLock = ".motita/.memory.md.lock"
+
+// A rewrite takes milliseconds, so a lock older than lockStale was left by a process that died, and
+// is taken over. lockWait bounds the wait of a writer that never gets its turn.
+var (
+	lockPoll  = 5 * time.Millisecond
+	lockStale = 5 * time.Second
+	lockWait  = 15 * time.Second
+)
+
 // lessonsHeading opens the file the first time it is written.
 const lessonsHeading = "# What earlier tasks learned about this project\n\n"
 
 // oneLine flattens s to a single bounded line, so one lesson stays one line in the file.
 func oneLine(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > 120 {
-		s = s[:120] + "…"
+	if r := []rune(s); len(r) > maxLessonRunes {
+		s = string(r[:maxLessonRunes]) + "…"
 	}
 	return s
+}
+
+// lockLessons waits for the turn to rewrite the lessons of the workspace root is open on, and
+// returns the function that gives it back. It holds against the other sessions of this process and
+// against other processes alike, on every system: creating the file fails while it exists.
+func lockLessons(root *os.Root) (unlock func(), err error) {
+	deadline := time.Now().Add(lockWait)
+	for {
+		f, err := root.OpenFile(lessonsLock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			_ = f.Close()
+			return func() { _ = root.Remove(lessonsLock) }, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("the project's lessons are being written by another process: %w", err)
+		}
+		if held, err := root.Lstat(lessonsLock); err == nil && time.Since(held.ModTime()) > lockStale {
+			_ = root.Remove(lessonsLock)
+			continue
+		}
+		time.Sleep(lockPoll)
+	}
 }
 
 // RecordLessons appends what a finished task learned, skipping what the file already says.
@@ -44,6 +87,16 @@ func RecordLessons(workspace string, lessons []string) error {
 		return err
 	}
 	defer root.Close()
+	if err := root.MkdirAll(path.Dir(LessonsFile), 0o750); err != nil {
+		return err
+	}
+	// The file is read, added to and replaced whole, so two writers at once lost what one of them
+	// added: the turns of several sessions, and a command line beside the gateway, share the file.
+	unlock, err := lockLessons(root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	known := Lessons(workspace)
 	have := map[string]bool{}
 	for _, l := range known {
@@ -58,9 +111,6 @@ func RecordLessons(workspace string, lessons []string) error {
 	}
 	if len(known) > maxLessons {
 		known = known[len(known)-maxLessons:]
-	}
-	if err := root.MkdirAll(path.Dir(LessonsFile), 0o750); err != nil {
-		return err
 	}
 	var b strings.Builder
 	b.WriteString(lessonsHeading)
@@ -138,10 +188,20 @@ func LessonsContext(workspace string) string {
 		return ""
 	}
 	text := "- " + strings.Join(lines, "\n- ")
-	if len(text) > maxLessonsContext {
-		text = text[len(text)-maxLessonsContext:]
+	return lessonsHeader + newest(text, maxLessonsContext)
+}
+
+// newest is the end of a list of lines that fits in max bytes, from the start of a line: the
+// oldest lines go whole. A single line longer than that is cut between two characters.
+func newest(text string, max int) string {
+	if len(text) <= max {
+		return text
 	}
-	return lessonsHeader + text
+	text = text[len(text)-max:]
+	if _, rest, ok := strings.Cut(text, "\n"); ok {
+		return rest
+	}
+	return strings.ToValidUTF8(text, "")
 }
 
 // nonBlank returns the entries that carry text, trimmed.
