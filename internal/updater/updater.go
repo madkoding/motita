@@ -788,7 +788,7 @@ func keepCopy(target, old string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(old, data, 0o755) // #nosec G306 -- a program must be executable.
+	return os.WriteFile(old, data, 0o755) // #nosec G306 G703 -- executable; old is <running binary>.old.
 }
 
 // isNewer compares two semver-ish version strings. Both may carry a leading
