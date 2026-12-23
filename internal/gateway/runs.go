@@ -849,8 +849,9 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ID      string `json:"id"`
 		Approve bool   `json:"approve"`
-		// Scope "session" approves this command AND every later one in this session; "project"
-		// approves it and every later command of the same shape in this project, for good.
+		// Scope "session" is what the interfaces call "always": it approves this command AND every
+		// later one in this session. "project" approves it and every later command of the same shape
+		// in this project, for good; the interfaces no longer offer it.
 		Scope string `json:"scope"`
 	}
 	if !s.decodeBody(w, r, &body) {

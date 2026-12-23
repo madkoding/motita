@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/madkoding/motita/internal/agent"
@@ -35,6 +36,72 @@ type askState struct {
 	// needed are the proposals auto mode accepted on its own (agent.SplitNeeded). They are not
 	// asked about; they ride in the same follow-up as whatever the user accepts.
 	needed []agent.AskItem
+	// sel is the highlighted row of the question on screen where the arrows choose: its options,
+	// then the person's own answer, then sending.
+	sel int
+}
+
+// ownRow and sendRow are the rows under the options of the question on screen.
+func (a *askState) ownRow() int  { return len(a.items[a.cur].Options) }
+func (a *askState) sendRow() int { return a.ownRow() + 1 }
+
+// land puts the highlight where the next Enter is wanted: on sending once every question has its
+// answer, or on the first option of the question on screen.
+func (a *askState) land() {
+	a.sel = 0
+	if a.allAnswered() {
+		a.sel = a.sendRow()
+	}
+}
+
+// askSel is the highlighted row now: what is being typed names an option by its number, or is the
+// person's own answer.
+func (t *TUI) askSel() int {
+	a := t.ask
+	if t.draft == "" || t.answeringConfirm() {
+		return a.sel
+	}
+	if i, ok := optionDigit(t.draft); ok && i < a.ownRow() {
+		return i
+	}
+	return a.ownRow()
+}
+
+// optionDigit is the option a one-digit line picks, counted from zero.
+func optionDigit(line string) (int, bool) {
+	if len(line) == 1 && line[0] >= '1' && line[0] <= '9' {
+		return int(line[0] - '1'), true
+	}
+	return 0, false
+}
+
+// askMove answers ↑ and ↓ in the questions window. With an answer being typed they are only taken,
+// so it is not lost. It reports whether it used the key.
+func (t *TUI) askMove(seq string) bool {
+	if seq != keyUp && seq != keyDown {
+		return false
+	}
+	if t.draft == "" {
+		t.ask.sel, _ = movePick(seq, t.ask.sel, t.ask.sendRow()+1)
+		t.drawFrame()
+	}
+	return true
+}
+
+// askEnter is Enter with nothing typed, where the arrows choose: it takes the highlighted option,
+// or sends. On the person's own answer it waits for the words.
+func (t *TUI) askEnter() {
+	a := t.ask
+	switch {
+	case a.sel == a.sendRow():
+		t.confirmAsk()
+		return
+	case a.pick(a.sel):
+		a.land()
+	default:
+		// The row of the person's own answer: typing is what fills it.
+	}
+	t.drawFrame()
 }
 
 // newAsk builds the window for a turn that asked questions.
@@ -149,7 +216,13 @@ func (t *TUI) fitAsk(head []string, blocks [][]string, room, width int) (kept, o
 	// Not even one row per option fits: the first ones are shown, and the last row says how many
 	// are not.
 	shown := room - 1
-	opts = t.askOptionRows(blocks[:shown], optionLimits(blocks[:shown], shown), width)
+	from := 0
+	if t.charMode {
+		// The rows follow the highlight, so every option can be reached and read.
+		from = min(max(t.askSel()-shown/2, 0), len(blocks)-shown)
+	}
+	some := blocks[from : from+shown]
+	opts = t.askOptionRows(some, optionLimits(some, shown), width)
 	return head, append(opts, t.askLine(t.trf("… and %d more", len(blocks)-shown), width))
 }
 
@@ -221,6 +294,10 @@ func (t *TUI) askOptionBlocks(it agent.AskItem, width int) [][]string {
 		if a.answers[a.cur] == opt {
 			mark = "*"
 		}
+		selected := t.charMode && t.askSel() == i
+		if t.charMode {
+			mark = pickMarker(selected) + mark
+		}
 		label := EscapeControls(opt)
 		if it.Proposal {
 			// The answers of a proposal are the interface's own, so they are in its language.
@@ -229,15 +306,15 @@ func (t *TUI) askOptionBlocks(it agent.AskItem, width int) [][]string {
 		// A long option wraps under its own text instead of being clipped at the edge: the end of
 		// an option is often what tells two of them apart.
 		lead := fmt.Sprintf("%s %d) ", mark, i+1)
-		indent := strings.Repeat(" ", len(lead))
+		indent := strings.Repeat(" ", visibleLen(lead))
 		wrapped := wordWrap(label, width-visibleLen("│ "+lead))
 		block := make([]string, 0, len(wrapped))
 		for j, line := range wrapped {
+			line = indent + line
 			if j == 0 {
-				block = append(block, lead+line)
-				continue
+				line = lead + strings.TrimPrefix(line, indent)
 			}
-			block = append(block, indent+line)
+			block = append(block, t.askPick(line, selected))
 		}
 		out = append(out, block)
 	}
@@ -248,6 +325,10 @@ func (t *TUI) askOptionBlocks(it agent.AskItem, width int) [][]string {
 // how many are left, or that Enter confirms the one answered question.
 func (t *TUI) askHintLines(width int) []string {
 	a := t.ask
+	if t.charMode {
+		selected := t.askSel() == a.sendRow()
+		return []string{t.askLine(t.askPick(pickMarker(selected)+"  "+t.askSendLabel(), selected), width)}
+	}
 	if len(a.items) > 1 {
 		hint := t.tr("← → switch question")
 		if a.allAnswered() {
@@ -269,7 +350,56 @@ func (t *TUI) askHintLines(width int) []string {
 // It is drawn from the answer the window holds, so a typed answer and a picked option are the
 // same thing by the time it is confirmed, and the user can see exactly what will be sent.
 func (t *TUI) askAnswerLine(width int) string {
+	if t.charMode {
+		a := t.ask
+		own := a.answers[a.cur]
+		if slices.Contains(a.items[a.cur].Options, own) {
+			own = "" // one of the options, which carries its own mark
+		}
+		selected := t.askSel() == a.ownRow()
+		row := t.tr("Answer in your own words: type it and press Enter")
+		if own != "" {
+			row = t.tr("Your answer:") + " " + EscapeControls(own)
+		}
+		return t.askLine(t.askPick(pickMarker(selected)+"  "+row, selected), width)
+	}
 	return t.askLine(t.muted(t.tr("answer:")+" ")+EscapeControls(t.ask.answers[t.ask.cur]), width)
+}
+
+// askSendLabel is the last row: what sending does with the questions that have no answer.
+func (t *TUI) askSendLabel() string {
+	a := t.ask
+	left := a.unanswered()
+	switch {
+	case a.items[0].Proposal && left == 1:
+		return t.tr("Finish: the one left without an answer is not applied")
+	case a.items[0].Proposal && left > 0:
+		return t.trf("Finish: %d left without an answer are not applied", left)
+	case a.items[0].Proposal:
+		return t.tr("Finish and apply what you accepted")
+	case left == 1:
+		return t.tr("Send: motita decides the one without an answer")
+	case left > 0:
+		return t.trf("Send: motita decides the %d without an answer", left)
+	default:
+		return t.tr("Send your answers")
+	}
+}
+
+// pickMarker is the mark at the head of a list's highlighted row, and the blank of the others.
+func pickMarker(selected bool) string {
+	if selected {
+		return glyphPrompt
+	}
+	return " "
+}
+
+// askPick draws a row of the window as the highlighted one, or as it is.
+func (t *TUI) askPick(row string, selected bool) string {
+	if !selected {
+		return row
+	}
+	return t.color(0, colAccent, row)
 }
 
 // askLine draws one window row with the interface margin and the window's colour.
@@ -335,31 +465,27 @@ func (a *askState) settleAfter(i int) {
 	}
 }
 
-// next moves to the next question, wrapping. It prefers an unanswered one, so after answering
-// the user lands on what still needs them rather than on a question already dealt with.
+// next moves to the next question without an answer, wrapping, so after answering the user lands on
+// what still needs them rather than on a question already dealt with.
 func (a *askState) next() {
-	a.move(+1)
-}
-
-// prev moves to the previous question, wrapping.
-func (a *askState) prev() {
-	a.move(-1)
-}
-
-func (a *askState) move(step int) {
-	n := len(a.items)
-	if n == 0 {
-		return
-	}
-	for k := 1; k <= n; k++ {
-		i := ((a.cur+step*k)%n + n) % n
-		if a.answers[i] == "" {
+	for k := 1; k <= len(a.items); k++ {
+		if i := (a.cur + k) % len(a.items); a.answers[i] == "" {
 			a.cur = i
 			return
 		}
 	}
-	// Every question is answered: plain movement, so the user can still review and change one.
-	a.cur = ((a.cur+step)%n + n) % n
+}
+
+// step moves one question back or forward, wrapping: the arrows go to every question, so an answer
+// already given can be looked at and changed. The highlight starts on that answer.
+func (a *askState) step(n int) {
+	a.cur = (a.cur + n + len(a.items)) % len(a.items)
+	a.sel = 0
+	if answer := a.answers[a.cur]; answer != "" {
+		if a.sel = slices.Index(a.items[a.cur].Options, answer); a.sel < 0 {
+			a.sel = a.ownRow()
+		}
+	}
 }
 
 // firstUnanswered returns the index of the first question without an answer, or -1.
@@ -401,24 +527,30 @@ func (a *askState) result() []agent.Answers {
 func (t *TUI) handleAskKey(ctx context.Context, line string) bool {
 	// A number picks the option at that position. Counting from one is for the user: the row is
 	// drawn as "1)", so the key has to be the same number.
-	if len(line) == 1 && line[0] >= '1' && line[0] <= '9' {
-		if t.ask.pick(int(line[0] - '1')) {
+	if i, ok := optionDigit(line); ok {
+		if t.ask.pick(i) {
+			t.ask.land()
 			t.drawFrame()
 		}
 		return true
 	}
 	switch line {
 	case keyLeft:
-		t.ask.prev()
+		t.ask.step(-1)
 		t.drawFrame()
 		return true
 	case keyRight:
-		t.ask.next()
+		t.ask.step(+1)
 		t.drawFrame()
 		return true
 	case keyEnter:
 		// An empty line is the confirmation: with a draft present the reader would have
-		// returned that draft instead, and this case would not be reached.
+		// returned that draft instead, and this case would not be reached. Where the arrows
+		// choose, sending is a row of the list and Enter takes whichever is highlighted.
+		if t.charMode {
+			t.askEnter()
+			return true
+		}
 		t.confirmAsk()
 		return true
 	case keyEsc:
@@ -430,12 +562,21 @@ func (t *TUI) handleAskKey(ctx context.Context, line string) bool {
 	default:
 		// Anything else is an answer, read below.
 	}
+	// A key that is not text (a page key, the wheel) is not an answer either: it goes on to the
+	// shortcuts, which scroll the conversation the question is about.
+	if strings.HasPrefix(line, "\x1b") || isStrayControlByte(line) || line == keyFind {
+		return false
+	}
 	// Anything else is an answer typed for the question being shown. It is recorded WITHOUT
 	// advancing: the reader collects the whole line, so the next Enter would otherwise submit
 	// it twice — once here and once as a new turn.
 	if text := strings.TrimSpace(line); text != "" {
 		t.ask.answers[t.ask.cur] = text
 		t.draft = ""
+		if t.charMode {
+			t.ask.next()
+			t.ask.land()
+		}
 		t.drawFrame()
 		return true
 	}

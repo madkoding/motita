@@ -7,6 +7,7 @@ import (
 
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/gateway"
+	"github.com/madkoding/motita/internal/i18n"
 	"github.com/madkoding/motita/internal/tui"
 )
 
@@ -96,7 +97,8 @@ func workHere(ui *tui.TUI, runner *tui.AppRunner, cfg config.Config) {
 
 // notHere says on the first screen that the conversation does not work where it was launched.
 func notHere(ui *tui.TUI, dir, why string) {
-	addNotice(ui, "Not working in "+dir+": "+why+". This conversation uses motita's own workspace instead.")
+	addNotice(ui, i18n.Tf(ui.Lang, "Not working in %s: %s. This conversation uses motita's own workspace instead.",
+		i18n.T(ui.Lang, dir), i18n.T(ui.Lang, why)))
 }
 
 // addNotice adds to what the interface says first.

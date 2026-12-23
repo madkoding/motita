@@ -183,3 +183,28 @@ func (r *AppRunner) claudeCodeModels(ctx context.Context, b *strings.Builder, cu
 	}
 	fmt.Fprintf(b, "\n  (* is the model this configuration uses)\n")
 }
+
+// ListModels names the models of the provider in use, for the list /models opens: the ids alone,
+// asked the way RunModels asks for them.
+func (r *AppRunner) ListModels(ctx context.Context) ([]string, error) {
+	cfg := r.Config().LLM
+	if strings.EqualFold(cfg.Provider, "claude-code") {
+		cat, err := r.claudeModels(ctx)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, 0, len(cat.Models))
+		for _, m := range cat.Models {
+			names = append(names, m.Value)
+		}
+		return names, nil
+	}
+	if r.listModels != nil {
+		return r.listModels(ctx, cfg.BaseURL, cfg.APIKey)
+	}
+	client, err := llm.New(cfg, r.Log)
+	if err != nil {
+		return nil, err
+	}
+	return client.ListModels(ctx)
+}

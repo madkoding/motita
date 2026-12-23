@@ -24,8 +24,8 @@ import {
   TASK_INPUT_ID,
 } from "./appConst";
 
-// The header a gateway answers an "always allow" with, whatever became of it. A gateway from before
-// the choice existed sends none: it took the yes and kept nothing.
+// The header a gateway answers a typed command's "always allow" with. A gateway from before the choice
+// existed sends none: it took the yes and kept nothing.
 const KEPT_HEADER = "Motita-Always-Allow";
 
 // keptNowhere says an "always allow" went to a gateway that does not keep it.
@@ -92,8 +92,13 @@ export function useShellApproval({
   // and the answer comes back through answerApproval with a "shell:" id. The question is kept with
   // the session it was asked in: a yes after a switch must not run the command somewhere else.
   const shellPendingRef = useRef<{ sid: string; command: string } | null>(null);
-  // `always` keeps commands of this shape allowed in the project, as the panel's second answer
-  // does for the agent's own commands.
+  // allowedAll shows that every command of the session now runs without asking, with the pill that
+  // takes it back.
+  const allowedAll = (sid: string) =>
+    setSessions((prev) => withSession(prev, sid, { auto_approve: true }));
+
+  // `always` allows every later command of the session, as the panel's second answer does for the
+  // agent's own commands.
   const runShellLine = useCallback(
     async (command: string, approved = false, always = false) => {
       const sid = sessionRef.current;
@@ -122,7 +127,7 @@ export function useShellApproval({
             body: JSON.stringify(
               choose(
                 always,
-                { command, approved, scope: "project" },
+                { command, approved, scope: "session" },
                 { command, approved },
               ),
             ),
@@ -145,6 +150,10 @@ export function useShellApproval({
         }
         if (keptNowhere(res, always)) {
           setToast({ message: t(NOT_KEPT), type: "warning" });
+        } else if (always) {
+          allowedAll(sid);
+        } else {
+          // A plain yes covers this command alone.
         }
         if (body.needs_approval) {
           // Nothing ran: the line leaves the terminal and waits for the person's yes.
@@ -195,8 +204,8 @@ export function useShellApproval({
 
   // answerApproval sends the approval response.
   //
-  // `always` is "always allow this here": the gateway keeps the shape of the command (its
-  // rule and program) allowed in the project, so later sessions are not asked about it either.
+  // `always` is "always allow in this session": the gateway answers every later command of this
+  // session with a yes, until the pill in the header takes it back.
   // An answer that did not reach the gateway leaves the question unanswered, so it comes back.
   const answerApproval = useCallback(
     async (id: string, approve: boolean, always = false) => {
@@ -213,7 +222,7 @@ export function useShellApproval({
           method: "POST",
           headers: JSON_HEADERS,
           body: JSON.stringify(
-            choose(always, { id, approve, scope: "project" }, { id, approve }),
+            choose(always, { id, approve, scope: "session" }, { id, approve }),
           ),
         });
         // Refused because that question is over (answered elsewhere, or its run is gone): the panel
@@ -225,8 +234,8 @@ export function useShellApproval({
         if (!res.ok) {
           throw new Error(String(res.status));
         }
-        if (approve && keptNowhere(res, always)) {
-          setToast({ message: t(NOT_KEPT), type: "warning" });
+        if (approve && always) {
+          allowedAll(sid);
         }
       } catch {
         answerFailed();

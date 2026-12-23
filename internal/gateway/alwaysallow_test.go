@@ -280,3 +280,25 @@ func TestTheApprovalFileIsNotLoadedAsASession(t *testing.T) {
 		t.Fatalf("the approvals file must stay as it is: %q", got)
 	}
 }
+
+// "Always" for a typed line covers the session, as it does for the agent's commands: any later line
+// runs without a yes, in this session and in no other.
+func TestAShellLineCanAllowTheWholeSession(t *testing.T) {
+	srv := newTestServer(t, &askingShell{})
+	path := sessionPath(srv, DefaultSession, "/shell")
+	// Without the yes there is nothing to keep.
+	w := post(t, srv, path, `{"command":"git push","scope":"session"}`, testToken)
+	if !strings.Contains(w.Body.String(), `"needs_approval":true`) || w.Header().Get(headerAlwaysAllow) != "" {
+		t.Fatalf("no yes: %s", w.Body.String())
+	}
+	w = post(t, srv, path, `{"command":"git push","approved":true,"scope":"session"}`, testToken)
+	if got := w.Header().Get(headerAlwaysAllow); got != "kept" || !strings.Contains(w.Body.String(), "ran git push") {
+		t.Fatalf("header %q, body %s", got, w.Body.String())
+	}
+	if w = post(t, srv, path, `{"command":"npm publish"}`, testToken); !strings.Contains(w.Body.String(), "ran npm publish") {
+		t.Errorf("another command of the session must run without a yes: %s", w.Body.String())
+	}
+	if !srv.sessions[DefaultSession].status().AutoApprove {
+		t.Error("the session status must say it")
+	}
+}

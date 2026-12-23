@@ -149,7 +149,6 @@ func (t *TUI) spinFrame() string {
 func (t *TUI) layout(w, h int) ([]string, string) {
 	top := t.statusLines(w)
 	body := t.chatLines(t.conversationWidth())
-	bar := t.bottomBar(w)
 	popup := t.popupRows()
 
 	// A terminal too small to hold the interface gets an explanation instead of a broken frame.
@@ -157,19 +156,21 @@ func (t *TUI) layout(w, h int) ([]string, string) {
 		return t.tooSmallLines(w, h), ""
 	}
 
-	lines, prompt := t.arrange(w, h, top, body, bar, popup)
+	lines, prompt := t.arrange(w, h, top, body, popup)
+	// The keys row comes last: what the approval window answers to depends on how much of the
+	// command the rows above have just shown.
+	lines = append(lines, t.bottomBar(w))
 	return guardRows(lines, w-1), prompt
 }
 
-// arrange puts the parts of the frame in order and fits them to h.
-func (t *TUI) arrange(w, h int, top, body []string, bar string, popup int) ([]string, string) {
+// arrange puts the parts of the frame above the keys row in order and fits them to h.
+func (t *TUI) arrange(w, h int, top, body []string, popup int) ([]string, string) {
 	const belowComposer = rowsBelowComposer
 	if h <= 0 {
 		lines := append([]string{}, top...)
 		lines = append(lines, t.rule(w))
 		lines = append(lines, body...)
 		lines = append(lines, t.composerLinesCapped(0)...)
-		lines = append(lines, bar)
 		return lines, t.composerPrompt(belowComposer + inputRows - 1)
 	}
 
@@ -199,7 +200,6 @@ func (t *TUI) arrange(w, h int, top, body []string, bar string, popup int) ([]st
 	lines = append(lines, t.rule(w))
 	lines = append(lines, body...)
 	lines = append(lines, t.composerLinesCapped(popup)...)
-	lines = append(lines, bar)
 
 	// The cursor is walked back up from the end of the frame to the row of the input field
 	// that holds the draft. composerPrompt refines the row inside the box from the wrap, so the
@@ -248,7 +248,8 @@ func (t *TUI) fitBody(body []string, room int) []string {
 	}
 	if len(body) > room {
 		if len(t.messages) == 0 {
-			body = body[:room]
+			from := max(min(t.homeRow+2, len(body))-room, 0)
+			body = body[from : from+room]
 		} else {
 			hidden := len(body) - room + 1
 			body = append([]string{t.plainLine(t.muted(t.trf("... %d earlier lines", hidden)))},
@@ -942,6 +943,10 @@ func (t *TUI) statusLines(w int) []string {
 	if cfg.LLM.APIKey == "" && config.LLMNeedsKey(cfg.LLM) {
 		parts = append(parts, t.color(colError, 0, t.tr("no API key"))+t.muted(" (/config)"))
 	}
+	// Commands that run without asking are said for as long as they do, with how to take it back.
+	if t.allowAll.Load() {
+		parts = append(parts, t.color(colWarning, 0, t.tr("every command allowed"))+t.muted(" (/approvals)"))
+	}
 	// Work going on in other sessions is said here, where the eye already goes for "what is
 	// running": leaving a session does not stop its run, and a run nobody can see is easy to forget.
 	if label := t.workingLabel(); label != "" {
@@ -1083,22 +1088,44 @@ func (t *TUI) contextLabel() string {
 // hintList is the keys that work right now, most important first.
 func (t *TUI) hintList() [][2]string {
 	switch {
+	case t.answeringConfirm() && t.charMode && !t.confirmShown():
+		return [][2]string{{"↓ PgDn", "read the rest"}, {"Esc", "don't"}}
 	case t.answeringConfirm() && !t.confirmShown():
 		return [][2]string{{"PgDn", "read the rest"}, {"n", "don't"}, {"Enter", "don't"}}
+	case t.answeringConfirm() && t.charMode:
+		return [][2]string{{"↑↓", "move"}, {"Enter", "answer"}, {"Esc", "don't"}, {"PgUp", "read it again"}}
 	case t.answeringConfirm():
 		return [][2]string{{"y", "run it"}, {"a", "always"}, {"n", "don't"}, {"Enter", "don't"}}
+	case t.menu != nil:
+		back := "close"
+		if t.menu.parent != nil {
+			back = "back"
+		}
+		return [][2]string{{"↑↓", "move"}, {"Enter", "pick"}, {"Esc", back}, {t.tr("letters"), "narrow the list"}}
+	case t.asking() && t.charMode:
+		hints := [][2]string{{"↑↓", "move"}, {"Enter", "pick"}, {"←→", "question"}, {"Esc", "close"}}
+		if len(t.ask.items) == 1 {
+			hints = append(hints[:2], hints[3])
+		}
+		return hints
 	case t.asking():
 		return [][2]string{{"1-9", "pick"}, {"←→", "question"}, {"Enter", "send answers"}, {"Esc", "close"}}
+	case t.searching && t.charMode:
+		return [][2]string{{"↑↓", "scroll"}, {"Enter", "keep the filter"}, {"Esc", "show everything"}}
 	case t.searching:
 		return [][2]string{{"Enter", "apply"}, {"Esc", "clear"}}
 	case t.completing():
-		return [][2]string{{"↑↓", "choose"}, {"Enter", "run"}, {"→", "complete"}, {"Esc", "close"}}
+		return [][2]string{{"↑↓", "move"}, {"Enter", "run"}, {"→", "complete"}, {"Esc", "close"}}
 	case t.busy:
-		return [][2]string{{"Esc", "stop"}, {"PgUp/PgDn", "scroll"}, {"^C", "quit"}}
+		return [][2]string{{"Esc", "stop"}, {"↑↓ PgUp/PgDn", "scroll"}, {"/", "commands"}, {"^C", "quit"}}
 	case t.scroll > 0:
-		return [][2]string{{"PgUp/PgDn", "scroll"}, {"End", "newest"}}
+		return [][2]string{{"↑↓ PgUp/PgDn", "scroll"}, {"End", "newest"}, {"/", "commands"}}
 	case t.query != "":
 		return [][2]string{{"Esc", "show everything"}, {"^F", "search again"}}
+	case t.onHome():
+		return [][2]string{
+			{"↑↓", "move"}, {"Enter", "open"}, {"Tab", t.nextModeHint()}, {"/", "commands"}, {"^C", "quit"},
+		}
 	default:
 		return [][2]string{{"Enter", "send"}, {"Tab", t.nextModeHint()}, {"/", "commands"}, {"?", "help"}, {"^C", "quit"}}
 	}

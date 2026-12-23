@@ -33,6 +33,8 @@ type SessionInfo struct {
 	Running bool
 	// Current marks the one this interface is on, so the list can point at it.
 	Current bool
+	// AllowAll is true while every command of that conversation runs without asking.
+	AllowAll bool
 	// Branch is the git branch the session's workspace is on, or empty when
 	// the workspace is not a git repository. It is drawn beside the session's
 	// id so a user can tell two sessions in one project apart by where each
@@ -176,6 +178,7 @@ func (t *TUI) attachTo(ctx context.Context, id string) error {
 	// move, and must not make /back point at the session the user is already in.
 	if left != "" && left != id {
 		t.prevSession = left
+		t.forgetApprovals()
 	}
 	// The run this interface was showing belongs to the session being left. It keeps going in the
 	// gateway; what ends here is this view of it, BEFORE the view is replaced, so none of its lines
@@ -192,8 +195,12 @@ func (t *TUI) attachTo(ctx context.Context, id string) error {
 	// lies about which conversation it is showing.
 	t.resetView()
 	t.draw.Lock()
+	t.sent = history{}
 	for _, turn := range turns {
 		if turn.User != "" {
+			if t.shownTurn(turn.User) == turn.User {
+				t.sent.add(turn.User) // written by the person, not built from their answers
+			}
 			t.messages = append(t.messages, Message{Author: AuthorUser, Text: t.shownTurn(turn.User)})
 		}
 		if turn.Agent != "" {
@@ -237,20 +244,22 @@ func (t *TUI) refreshWorking(ctx context.Context, sw SessionSwitcher) {
 	}
 }
 
-// noteWorking keeps how many sessions other than this one have a run in flight, and repaints when
-// that changed. Called from the poll beside the input loop too, so the field is under the painter's
-// lock.
+// noteWorking keeps how many sessions other than this one have a run in flight, and whether this one
+// runs every command without asking, and repaints when either changed. Called from the poll beside
+// the input loop too, so the field is under the painter's lock.
 func (t *TUI) noteWorking(all []SessionInfo) {
-	n := 0
+	n, allowAll := 0, false
 	for _, s := range all {
 		if s.Running && !s.Current {
 			n++
 		}
+		allowAll = allowAll || s.Current && s.AllowAll
 	}
 	t.draw.Lock()
 	changed := t.othersWorking != n
 	t.othersWorking = n
 	t.draw.Unlock()
+	changed = t.allowAll.Swap(allowAll) != allowAll || changed
 	if changed {
 		t.drawFrame()
 	}
@@ -616,30 +625,10 @@ func (t *TUI) printSessions(ctx context.Context) {
 // Everything comes from the gateway, including the order - a list kept locally would drift from the
 // one that is real.
 func (t *TUI) sessionsText(ctx context.Context) (string, error) {
-	sw, ok := t.Runner.(SessionSwitcher)
-	if !ok {
-		return "", errors.New(t.tr("this interface is not attached to a gateway that holds several sessions"))
-	}
-	all, err := sw.ListSessions(ctx)
+	all, current, err := t.sessionList(ctx)
 	if err != nil {
-		return "", fmt.Errorf(t.tr("the gateway could not be asked which sessions it holds: %w"), err)
+		return "", err
 	}
-	all = withCurrentSession(all, sw.CurrentSession())
-	if len(all) == 0 {
-		return "", errors.New(t.tr("the gateway reports no sessions, which should not be possible"))
-	}
-
-	// Sorted here rather than by the gateway: the ordering rule is a property of how THIS interface
-	// presents a list - most recent first, because that is the question the user is asking - and a
-	// gateway sorting for every front end's idea of a list is a gateway guessing.
-	sort.Slice(all, func(i, j int) bool {
-		// A session with a live run goes first whatever its clock says: it is the one with
-		// something happening in it.
-		if all[i].Running != all[j].Running {
-			return all[i].Running
-		}
-		return all[i].LastUsed.After(all[j].LastUsed)
-	})
 
 	var b strings.Builder
 	b.WriteString(t.tr("sessions (most recent first):") + "\n")
@@ -651,13 +640,61 @@ func (t *TUI) sessionsText(ctx context.Context) (string, error) {
 		marker := "  "
 		// The current one is marked by IDENTITY, so a runner that does not fill in Current still
 		// renders a list the user can read.
-		if s.ID == sw.CurrentSession() {
+		if s.ID == current {
 			marker = "* "
 		}
 		fmt.Fprintf(&b, "%s%s%s\n", marker, s.ID, t.sessionDetail(s, now))
 	}
 	b.WriteString("\n" + t.tr("/attach <id> to go back to one."))
 	return b.String(), nil
+}
+
+// sessionList is the conversations the gateway holds in the order they are shown, and the one this
+// interface is on.
+//
+// Sorted here rather than by the gateway: the ordering rule is a property of how THIS interface
+// presents a list - most recent first, because that is the question the user is asking - and a
+// gateway sorting for every front end's idea of a list is a gateway guessing.
+func (t *TUI) sessionList(ctx context.Context) ([]SessionInfo, string, error) {
+	sw, ok := t.Runner.(SessionSwitcher)
+	if !ok {
+		return nil, "", errors.New(t.tr("this interface is not attached to a gateway that holds several sessions"))
+	}
+	all, err := sw.ListSessions(ctx)
+	if err != nil {
+		return nil, "", fmt.Errorf(t.tr("the gateway could not be asked which sessions it holds: %w"), err)
+	}
+	all = withCurrentSession(all, sw.CurrentSession())
+	if len(all) == 0 {
+		return nil, "", errors.New(t.tr("the gateway reports no sessions, which should not be possible"))
+	}
+	sort.Slice(all, func(i, j int) bool {
+		// A session with a live run goes first whatever its clock says: it is the one with
+		// something happening in it.
+		if all[i].Running != all[j].Running {
+			return all[i].Running
+		}
+		return all[i].LastUsed.After(all[j].LastUsed)
+	})
+	return all, sw.CurrentSession(), nil
+}
+
+// attachCommand is /attach. Without an id it opens the list to choose from, or says how it is
+// typed where there is no list to move through.
+func (t *TUI) attachCommand(ctx context.Context, id string) {
+	if id == "" && t.charMode {
+		t.sessionsMenu(ctx)
+		return
+	}
+	if id == "" {
+		t.addMessage(AuthorSystem, t.tr("usage: /attach <session id> — /sessions lists them."))
+		return
+	}
+	if err := t.attachTo(ctx, id); err != nil {
+		// Reported in the chat rather than swallowed: silence here would leave the user
+		// typing into a conversation they did not choose.
+		t.addMessage(AuthorSystem, err.Error())
+	}
 }
 
 // withCurrentSession adds the session this interface is in to the gateway's list when the list

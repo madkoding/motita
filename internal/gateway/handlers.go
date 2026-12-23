@@ -249,11 +249,26 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 // to a transport of its own instead of the provider's real endpoint.
 var newModelClient = llm.New
 
+// modelLister is a session that can name its provider's models itself.
+type modelLister interface {
+	ListModels(ctx context.Context) ([]string, error)
+}
+
 // handleModelList queries the provider's own API for the list of available
 // models, rather than the static catalogue. A failure is a 502: the agent is
 // fine, the provider is what did not answer.
 func (s *Server) handleModelList(w http.ResponseWriter, r *http.Request) {
 	cfg := convOf(r).svc.Config()
+	// claude-code publishes no list over HTTP: the session asks the claude CLI for the account's.
+	if l, ok := convOf(r).svc.(modelLister); ok && strings.EqualFold(cfg.LLM.Provider, "claude-code") {
+		models, err := l.ListModels(r.Context())
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"models": models})
+		return
+	}
 	// The provider's own client lists the models, authenticated the way its requests are:
 	// a bare Bearer key was sent to every provider, which Anthropic and Gemini refuse and
 	// which cannot express a stored login.

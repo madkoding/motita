@@ -167,49 +167,41 @@ func TestPickOutOfRangeIsRefused(t *testing.T) {
 
 // --- navigation ------------------------------------------------------------
 
-// Next skips questions that are already answered, so a user who answered the first and third
-// does not land back on them while moving forward.
-func TestNavigationPrefersUnanswered(t *testing.T) {
+// Answering goes on to the next question without an answer, and stays put when none is left.
+func TestAnsweringGoesToTheNextWithoutAnAnswer(t *testing.T) {
 	tui := newAskTUI(t, askItems(), "x")
-	tui.ask.answers[1] = "ya respondida"
-	tui.ask.cur = 0
+	tui.ask.answers[1] = "already answered"
 	tui.ask.next()
 	if tui.ask.cur != 2 {
 		t.Fatalf("next should skip the answered one, cur = %d", tui.ask.cur)
 	}
-	tui.ask.prev()
-	if tui.ask.cur != 0 {
-		t.Fatalf("prev should skip the answered one going back, cur = %d", tui.ask.cur)
-	}
-}
-
-// Once everything is answered, movement is plain: the user is reviewing, and jumping around
-// their answers would be worse than walking through them in order.
-func TestNavigationWrapsWhenAllAnswered(t *testing.T) {
-	tui := newAskTUI(t, askItems(), "x")
-	for i := range tui.ask.answers {
-		tui.ask.answers[i] = "something"
-	}
-	tui.ask.cur = 0
 	tui.ask.next()
-	if tui.ask.cur != 1 {
-		t.Fatalf("with everything answered next moves by one, cur = %d", tui.ask.cur)
+	if tui.ask.cur != 0 {
+		t.Fatalf("next should wrap, cur = %d", tui.ask.cur)
 	}
-	tui.ask.cur = 0
-	tui.ask.prev()
-	if tui.ask.cur != 2 {
-		t.Fatalf("prev should wrap to the end, cur = %d", tui.ask.cur)
+	tui.ask.answers[0], tui.ask.answers[2] = "a", "b"
+	tui.ask.next()
+	if tui.ask.cur != 0 {
+		t.Fatalf("with everything answered there is nowhere to go, cur = %d", tui.ask.cur)
 	}
 }
 
-// An empty question list has nothing to move to. It is unreachable through the window, which
-// only opens with at least one question, but the guard is what keeps the modulo from dividing
-// by zero if the state is ever built another way.
-func TestNavigationWithNoQuestionsDoesNothing(t *testing.T) {
-	a := &askState{}
-	a.move(1)
-	if a.cur != 0 {
-		t.Fatalf("moving an empty list must not change the index, cur = %d", a.cur)
+// ← and → go through every question in order, answered or not: the one answered by mistake is the
+// one the user wants to go back to.
+func TestTheArrowsReachEveryQuestion(t *testing.T) {
+	tui := newAskTUI(t, askItems(), "x")
+	tui.ask.answers[1] = "already answered"
+	for i, want := range []int{1, 2, 0} {
+		tui.handleAskKey(context.Background(), keyRight)
+		if tui.ask.cur != want {
+			t.Errorf("right %d: on question %d, want %d", i+1, tui.ask.cur, want)
+		}
+	}
+	for i, want := range []int{2, 1, 0} {
+		tui.handleAskKey(context.Background(), keyLeft)
+		if tui.ask.cur != want {
+			t.Errorf("left %d: on question %d, want %d", i+1, tui.ask.cur, want)
+		}
 	}
 }
 

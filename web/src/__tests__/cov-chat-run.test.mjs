@@ -326,7 +326,7 @@ test("a command the policy asks about waits for a yes, then runs approved", asyn
     [
       [
         "/v1/sessions/s1/shell",
-        { command: "touch /y", approved: true, scope: "project" },
+        { command: "touch /y", approved: true, scope: "session" },
       ],
     ],
   );
@@ -387,11 +387,11 @@ test("the agent's questions are answered once, or for the whole session", async 
       ["/v1/sessions/s1/runs/approval", { id: "q2", approve: false }],
       [
         "/v1/sessions/s1/runs/approval",
-        { id: "q3", approve: true, scope: "project" },
+        { id: "q3", approve: true, scope: "session" },
       ],
     ],
   );
-  assert.equal(s.lists.sessions[0].auto_approve, false);
+  assert.equal(s.lists.sessions[0].auto_approve, true);
   fail = true;
   await s.c().answerApproval("q4", true);
   assert.deepEqual(s.states, [["could not answer the approval", true]]);
@@ -447,7 +447,7 @@ test("a question whose answer did not reach the gateway comes back, to be answer
   await s.hook.unmount();
 });
 
-test('an "always allow" a gateway did not keep is said, for the agent\'s questions and typed lines', async () => {
+test('"always allow" covers the session, and a gateway that did not keep it is said', async () => {
   const KEPT = { headers: { "Motita-Always-Allow": "kept" } };
   let kept = false;
   let asked = true;
@@ -457,40 +457,46 @@ test('an "always allow" a gateway did not keep is said, for the agent\'s questio
       asked = false;
       return new Response(JSON.stringify(res), kept ? KEPT : {});
     }
-    return new Response(null, { status: 204, ...(kept ? KEPT : {}) });
+    return new Response(null, { status: 204 });
   });
-  const warned = [
+  const allowed = () => s.lists.sessions[0].auto_approve;
+  // A plain yes, and a no, cover nothing else.
+  await s.c().answerApproval("q1", true);
+  await s.c().answerApproval("q2", false, true);
+  assert.equal(allowed(), false);
+  // "Always" for the agent's question: the session shows it, with the pill that takes it back.
+  await s.c().answerApproval("q3", true, true);
+  assert.equal(allowed(), true);
+  await s.c().stopAutoApprove();
+  assert.equal(allowed(), false);
+  // A typed line, on a gateway from before the choice: it ran, nothing was kept, and that is said.
+  const typed = async (line) => {
+    asked = true;
+    await s.c().runShellLine(line);
+    asked = false;
+    await s.c().answerApproval(s.rs.approval.id, true, true);
+    await tick();
+  };
+  await typed("touch /x");
+  assert.deepEqual(s.toasts, [
     {
       message:
         'That computer did not keep "Always allow": it runs an older Motita. Update it there.',
       type: "warning",
     },
-  ];
-  // A gateway from before the choice: the yes lands, nothing is kept, and the person is told.
-  await s.c().answerApproval("q1", true, true);
-  assert.deepEqual(s.toasts, warned);
-  // A plain yes, and a no, say nothing about it.
-  s.toasts.length = 0;
-  await s.c().answerApproval("q2", true);
-  await s.c().answerApproval("q3", false, true);
-  assert.deepEqual(s.toasts, []);
-  // The same for a typed line answered "always".
-  asked = true;
-  await s.c().runShellLine("touch /x");
-  asked = false;
-  await s.c().answerApproval(s.rs.approval.id, true, true);
-  await tick();
-  assert.deepEqual(s.toasts, warned);
-  // A gateway that keeps it says so, and nothing is shown.
+  ]);
+  assert.equal(allowed(), false);
+  // A gateway that keeps it: the session shows it, and nothing is said.
   kept = true;
   s.toasts.length = 0;
-  asked = true;
-  await s.c().runShellLine("touch /y");
-  asked = false;
-  await s.c().answerApproval(s.rs.approval.id, true, true);
-  await s.c().answerApproval("q4", true, true);
-  await tick();
+  await typed("touch /y");
   assert.deepEqual(s.toasts, []);
+  assert.equal(allowed(), true);
+  assert.deepEqual(s.api.calls.at(-1).body, {
+    command: "touch /y",
+    approved: true,
+    scope: "session",
+  });
   await s.hook.unmount();
 });
 
@@ -554,13 +560,13 @@ test("the approval panel takes focus, and the keyboard moves and answers it", as
     false,
     "any other key is the browser's",
   );
-  // Enter on "always allow this here" answers yes for the project.
+  // Enter on "always allow in this session" answers yes for the session.
   await press("Enter");
   await tick();
   assert.deepEqual(s.api.calls.at(-1).body, {
     id: "q1",
     approve: true,
-    scope: "project",
+    scope: "session",
   });
   // Enter on "no".
   s.rs.approval = { id: "q2", question: "?" };

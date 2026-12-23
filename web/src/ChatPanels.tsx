@@ -96,11 +96,11 @@ export function ApprovalPanel({ approval }: { approval: PendingApproval }) {
           aria-pressed={approvalSel === APPROVAL_ALL}
           onFocus={() => setApprovalSel(APPROVAL_ALL)}
           title={t(
-            "Run it, and from now on run commands of this kind in this project without asking. Commands the policy forbids stay forbidden.",
+            "Run it, and run every later command of this session without asking. Commands the policy forbids stay forbidden.",
           )}
           onClick={() => answerApproval(approval.id, true, true)}
         >
-          {t("Always allow this here")}
+          {t("Always allow in this session")}
         </button>
         <button
           class={NO_CLASS + picked(APPROVAL_NO)}

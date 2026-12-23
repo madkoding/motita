@@ -274,14 +274,14 @@ func TestHelpListsTheCommands(t *testing.T) {
 	// content.
 	//
 	// The screen is still checked below: that SOMETHING of the help is on it.
-	for _, want := range []string{"switch mode: Task, Plan, Auto", "→ complete", "task", "plan", "models", "config",
+	for _, want := range []string{"switch mode: Task, Plan, Auto", "open the command list", "task", "plan", "models", "config",
 		"reasoning", "quit"} {
 		if !strings.Contains(helpText, want) {
 			t.Errorf("the help must mention %q:\n%s", want, helpText)
 		}
 	}
 	// The help did reach the interface: a line well inside the window is on the screen.
-	if !strings.Contains(stripANSI(lastFrame(t, tui)), "/sessions") {
+	if !strings.Contains(stripANSI(lastFrame(t, tui)), "/models (/m)") {
 		t.Errorf("the help must be shown:\n%s", stripANSI(lastFrame(t, tui)))
 	}
 }

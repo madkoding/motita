@@ -52,7 +52,10 @@ var commands = []Command{
 		Group: "mode"},
 	{Name: "/git", Help: "connect GitHub, GitLab or Bitbucket", Arg: "[connect]", Group: "mode"},
 	{Name: "/reasoning", Aliases: []string{"/r", "/think"}, Help: "how hard the model thinks: off, low, medium, high",
+		Arg:   "[level]",
 		Group: "mode"},
+	{Name: "/approvals", Help: "ask before commands, or allow them all",
+		Arg: "[ask | all]", Group: "mode"},
 	{Name: "/language", Aliases: []string{"/lang"}, Help: "the interface's language: en, es or auto",
 		Arg: "[en|es|auto]", Group: "mode"},
 	{Name: "/find", Aliases: []string{"/f"}, Help: "filter the conversation", Arg: "text", Group: "action"},
@@ -91,6 +94,10 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 		t.runTaskAs(ctx, intent.InitPrompt, "/init")
 		return false
 	},
+	"/approvals": func(t *TUI, _ context.Context, arg string) bool {
+		t.approvalsCommand(arg)
+		return false
+	},
 	"/plan": func(t *TUI, _ context.Context, _ string) bool {
 		t.setScreen(ScreenPlan)
 		return false
@@ -115,40 +122,46 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 		// With an id it picks the model for this session, the way /reasoning picks the level:
 		// in memory, from the next turn on.
 		if model := strings.TrimSpace(arg); model != "" {
-			previous := t.Runner.Config().LLM.Model
-			t.Runner.SetLLM("", model)
-			t.addMessage(AuthorSystem, t.trf("model set to %s for this session", model))
-			if warning := t.modelSwitchWarning(previous, model); warning != "" {
-				t.addMessage(AuthorSystem, warning)
-			}
-			t.drawFrame()
+			t.setModel(model)
+			return false
+		}
+		if lister, ok := t.Runner.(modelLister); ok && t.charMode {
+			t.modelsMenu(ctx, lister)
 			return false
 		}
 		t.setScreen(ScreenModels)
 		t.runModels(ctx)
 		return false
 	},
-	// The setup is something done and finished, not a place to stay: once it has run, the next
-	// thing typed is a task with the new setup, so the interface goes back to Task.
 	"/config": func(t *TUI, ctx context.Context, _ string) bool {
-		t.setScreen(ScreenConfig)
-		t.runConfig(ctx)
-		t.setScreen(ScreenTask)
+		t.configCommand(ctx)
 		return false
 	},
 	"/local": func(t *TUI, ctx context.Context, arg string) bool {
+		if lm, ok := t.Runner.(localModelRunner); ok && arg == "" && t.charMode {
+			t.localMenu(ctx, lm)
+			return false
+		}
 		t.runLocal(ctx, arg)
 		return false
 	},
 	"/git": func(t *TUI, ctx context.Context, arg string) bool {
+		if t.charMode && (arg == "" || arg == "connect") {
+			t.gitMenu()
+			return false
+		}
 		t.runGit(ctx, arg)
 		return false
 	},
-	"/reasoning": func(t *TUI, _ context.Context, _ string) bool {
-		t.cycleReasoning()
+	"/reasoning": func(t *TUI, _ context.Context, arg string) bool {
+		t.reasoningCommand(arg)
 		return false
 	},
 	"/language": func(t *TUI, _ context.Context, arg string) bool {
+		if arg == "" && t.charMode {
+			t.languageMenu()
+			return false
+		}
 		t.runLanguage(arg)
 		t.drawFrame()
 		return false
@@ -173,6 +186,10 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 	// The list of conversations, and which one this interface is on. It is how a user discovers
 	// that the gateway holds more than one, and the ids the other command takes.
 	"/sessions": func(t *TUI, ctx context.Context, _ string) bool {
+		if t.charMode {
+			t.sessionsMenu(ctx)
+			return false
+		}
 		t.printSessions(ctx)
 		return false
 	},
@@ -189,16 +206,7 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 	// place says what entering a session means, and a second message here would be a second
 	// version of it.
 	"/attach": func(t *TUI, ctx context.Context, arg string) bool {
-		id := strings.TrimSpace(arg)
-		if id == "" {
-			t.addMessage(AuthorSystem, t.tr("usage: /attach <session id> — /sessions lists them."))
-			return false
-		}
-		if err := t.attachTo(ctx, id); err != nil {
-			// Reported in the chat rather than swallowed: silence here would leave the user
-			// typing into a conversation they did not choose.
-			t.addMessage(AuthorSystem, err.Error())
-		}
+		t.attachCommand(ctx, strings.TrimSpace(arg))
 		return false
 	},
 	"/back": func(t *TUI, ctx context.Context, _ string) bool {
@@ -217,6 +225,7 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 			return false
 		}
 		t.Runner.ResetConversation()
+		t.forgetApprovals()
 		t.messages = nil
 		t.scroll = 0
 		t.Notice = t.tr("Started a new conversation: the next message begins fresh.")
@@ -230,6 +239,10 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 		return false
 	},
 	"/help": func(t *TUI, _ context.Context, _ string) bool {
+		if t.charMode {
+			t.helpMenu()
+			return false
+		}
 		t.addPreformatted(AuthorSystem, buildHelp(t.Lang))
 		return false
 	},
@@ -322,6 +335,9 @@ func (t *TUI) completionLinesCapped(w, max int) []string {
 		}
 	}
 
+	if t.charMode {
+		return t.paletteLines(cands, max)
+	}
 	shown, hidden, showMore := capCompletions(cands, max)
 
 	lines := make([]string, 0, len(shown)+2)
@@ -359,6 +375,20 @@ func (t *TUI) completionLinesCapped(w, max int) []string {
 	return lines
 }
 
+// paletteLines is the popup where the arrows move through it: the rows follow the highlight, so
+// every command can be reached and seen, and a description that does not fit is shortened instead
+// of left out.
+func (t *TUI) paletteLines(cands []Command, limit int) []string {
+	entries := make([]pickEntry, len(cands))
+	for i, c := range cands {
+		entries[i] = pickEntry{label: t.commandLabel(c), note: t.tr(c.Help)}
+	}
+	if limit <= 0 {
+		limit = len(entries)
+	}
+	return t.pickLines(entries, min(t.completingIdx, len(cands)-1), limit)
+}
+
 // commandLabel is a command's name with its argument, as the popup shows it.
 func (t *TUI) commandLabel(c Command) string {
 	if c.Arg != "" {
@@ -391,8 +421,5 @@ func capCompletions(cands []Command, max int) (shown []Command, hidden int, show
 // completing reports whether the popup should be drawn: the user is typing a command and
 // there is at least one candidate.
 func (t *TUI) completing() bool {
-	if t.searching || t.prompting {
-		return false
-	}
-	return len(completions(t.draft)) > 0
+	return t.plainInput() && len(completions(t.draft)) > 0
 }

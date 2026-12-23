@@ -27,15 +27,18 @@ type confirmState struct {
 	// reply carries the answer back to the agent. It is buffered, so the interface never
 	// blocks on a reader that has already been cancelled.
 	reply chan bool
-	// allowed marks a command whose shape the person already said "always" to here: the loop
-	// answers yes and records it, and no window opens.
-	allowed bool
+	// standing is the earlier decision that already answers yes, verdictRejected when there is none:
+	// the loop records it and no window opens.
+	standing verdict
 
 	// The window scrolls when the command is taller than the room it has. offset is the first
 	// row shown, page how many rows the last frame showed, width the width they were wrapped to,
 	// and seen how far down the rows have been shown so far. A yes is refused until seen covers
 	// every row: what is approved is the whole text, never the part that happened to fit.
 	offset, page, seen, width int
+
+	// choice is the highlighted answer (see confirmAnswers): the first, no, until the arrows move it.
+	choice int
 
 	// typedAt is the last key that went on with the message being written when the window opened,
 	// and answering says the keys are the window's from now on (see typingOn).
@@ -110,7 +113,87 @@ func (t *TUI) confirmRows() int {
 	if !t.answeringConfirm() {
 		return 0
 	}
-	return len(t.confirmBody()) + 2
+	return len(t.confirmBody()) + 1 + len(t.confirmAnswerRows(0, true))
+}
+
+// The answers of the window, in the order they are listed. No is first and highlighted when the
+// window opens: a stray Enter is far more likely than a considered one, and it must run nothing.
+const (
+	answerNo = iota
+	answerYes
+	answerAlways
+)
+
+var confirmAnswers = [][2]string{
+	{"No, don't run it", "n"},
+	{"Yes, run it this once", "y"},
+	{"Yes, and allow every command in this session", "a"},
+}
+
+// answers are the ones this question takes: "always" is about commands, and a question that is not
+// about one has only yes and no.
+func (t *TUI) answers() [][2]string {
+	if notACommand(t.confirm.req) {
+		return confirmAnswers[:answerAlways]
+	}
+	return confirmAnswers
+}
+
+// answerWord is the answer a typed word gives, and whether it is one.
+//
+// The Spanish spellings are tolerated as well as the advertised keys: a Spanish typist reaches for
+// them, and accepting an answer the hint did not name costs nothing.
+func answerWord(line string) (int, bool) {
+	switch strings.ToLower(line) {
+	case "s", "y", "si", "sí", "yes": // spanish-fixture: accepted input, a Spanish typist reaches for these
+		return answerYes, true
+	case "a", "always":
+		return answerAlways, true
+	case "n", "no":
+		return answerNo, true
+	default:
+		return answerNo, false
+	}
+}
+
+// confirmChoice is the answer Enter gives now: the one the typed word names, or the highlighted one.
+func (t *TUI) confirmChoice() int {
+	if !t.confirm.answering || t.draft == "" {
+		return t.confirm.choice
+	}
+	choice, _ := answerWord(t.draft)
+	return choice
+}
+
+// confirmListRows is the smallest window that lists the answers beside a command it cannot show
+// whole; a shorter one shows only the highlighted answer, so the command keeps the room.
+const confirmListRows = 8
+
+// confirmAnswerRows is the foot of the window: the answers as a list the arrows move through, or
+// the keys to type where whole lines are read. limit is the rows the window has, zero for no limit.
+func (t *TUI) confirmAnswerRows(limit int, seenAll bool) []string {
+	width := t.bodyWidth()
+	if !t.charMode {
+		return []string{t.confirmLine(t.muted(t.confirmKeys(seenAll)), width)}
+	}
+	chosen := t.confirmChoice()
+	short := limit > 0 && limit < min(confirmListRows, len(t.confirmBody())+1+len(t.answers()))
+	var out []string
+	for i, a := range t.answers() {
+		note := a[1]
+		if i != answerNo && !seenAll {
+			note = t.tr("read the whole command first: ↓")
+		}
+		row := t.pickRow(pickEntry{label: t.tr(a[0]), note: note}, i == chosen, 0, width-2)
+		if short {
+			if i == chosen {
+				return []string{t.confirmLine(row, width)}
+			}
+			continue
+		}
+		out = append(out, t.confirmLine(row, width))
+	}
+	return out
 }
 
 // confirmBody is the window's scrollable part: the command, then the reason it is asked about.
@@ -151,9 +234,10 @@ func (t *TUI) confirmLines(limit int) []string {
 		c.width, c.offset, c.seen = width, 0, 0
 	}
 	page := len(body)
-	if limit > 0 && len(body)+2 > limit {
-		// The header, the row that counts what is hidden, and the keys take three rows.
-		page = min(max(limit-3, 0), len(body))
+	foot := len(t.confirmAnswerRows(limit, true))
+	if limit > 0 && len(body)+1+foot > limit {
+		// The header and the row that counts what is hidden take two rows more than the answers.
+		page = min(max(limit-2-foot, 0), len(body))
 	}
 	c.page = page
 	c.offset = min(c.offset, len(body)-page)
@@ -165,7 +249,7 @@ func (t *TUI) confirmLines(limit int) []string {
 		out = append(out, t.confirmLine(t.color(colWarning, 0, t.trf(
 			"… %d rows above, %d below · PgUp/PgDn scroll", c.offset, len(body)-c.offset-page)), width))
 	}
-	out = append(out, t.confirmLine(t.muted(t.confirmKeys(c.seen >= len(body))), width))
+	out = append(out, t.confirmAnswerRows(limit, c.seen >= len(body))...)
 	if limit > 0 && len(out) > limit {
 		// Too short even for a page: the header goes first, and the keys are always kept, so the
 		// user can see how to get out of the window.
@@ -180,7 +264,10 @@ func (t *TUI) confirmKeys(seenAll bool) string {
 	if !seenAll {
 		return t.tr("PgDn = read the rest (y needs the whole command) · Enter or n = no")
 	}
-	return t.tr("y = yes, run it · a = always allow here · Enter or n = no")
+	if notACommand(t.confirm.req) {
+		return t.tr("y = yes · Enter or n = no")
+	}
+	return t.tr("y = yes, run it · a = allow every command in this session · Enter or n = no")
 }
 
 // confirmSeen reports whether every row of the window has been shown. It is read under the lock
@@ -218,14 +305,25 @@ func (t *TUI) confirmLine(s string, width int) string {
 // The context is watched on both sides of the handoff, so a cancelled run (Ctrl+C, a closed
 // input, a shutdown) does not leave a goroutine parked forever on a window nobody will answer.
 func (t *TUI) askConfirm(ctx context.Context, req agent.ApprovalRequest) (bool, error) {
+	if req.Background && t.allowedNow(req) {
+		return true, nil // "always" covers the whole session, its background agents included
+	}
 	if req.Background {
 		// The window is the main agent's: a background agent's question would queue behind it, or
 		// cover it, about a run the user is not looking at. It is refused, and the refusal says so.
 		return false, errors.New("a background agent cannot ask for approval here; leave this step to the main agent")
 	}
-	// A shape the person already said "always" to is still handed to the loop: the loop owns the
+	// A command the person already said "always" to is still handed to the loop: the loop owns the
 	// transcript, so the note that it ran without asking is written there and not from here.
-	c := &confirmState{req: req, reply: make(chan bool, 1), allowed: t.alwaysAllowed(req)}
+	c := &confirmState{req: req, reply: make(chan bool, 1)}
+	switch {
+	case t.allowedNow(req):
+		c.standing = verdictAllowedInSession
+	case t.alwaysAllowed(req):
+		c.standing = verdictAllowedEarlier
+	default:
+		// Nothing answers it: the window opens.
+	}
 
 	select {
 	case t.approvalChannel() <- c:
@@ -291,8 +389,8 @@ func (t *TUI) answerConfirm(ctx context.Context, c *confirmState) {
 // openConfirm shows the window for a command the agent is waiting on. A command the person
 // already said "always" to here is answered on the spot, with a note, and no window opens.
 func (t *TUI) openConfirm(c *confirmState) {
-	if c.allowed {
-		t.recordConfirm(c.req, verdictAllowedEarlier)
+	if c.standing != verdictRejected {
+		t.recordConfirm(c.req, c.standing)
 		c.reply <- true
 		return
 	}
@@ -310,29 +408,42 @@ func (t *TUI) openConfirm(c *confirmState) {
 // as an answer, whether the window is answered where the turn is awaited (answerConfirm) or by the
 // input loop while the turn runs beside it.
 func (t *TUI) handleConfirmLine(line string) {
+	// The arrows read the command until all of it has been on screen, and then choose the answer.
+	if t.charMode && (line == keyUp || line == keyDown) && t.confirmSeen() {
+		t.confirm.choice, _ = movePick(line, t.confirm.choice, len(t.answers()))
+		t.drawFrame()
+		return
+	}
 	switch line {
-	// The Spanish spellings are tolerated as well as the advertised keys: a Spanish typist
-	// reaches for them, and accepting an answer the hint did not name costs nothing.
-	//
-	// A yes is only taken once the whole command has been on screen; before that it is redrawn
-	// away like any other key, and the keys row says why.
-	case "s", "S", "y", "Y", "si", "sí", "yes": // spanish-fixture: accepted input, a Spanish typist reaches for these
-		t.decideIfSeen(t.decideConfirm)
-	case "a", "A", "always":
-		t.decideIfSeen(func(bool) { t.decideAlways() })
 	case keyPgDn, keyDown:
 		t.scrollConfirm(t.confirmStep(line))
 	case keyPgUp, keyUp:
 		t.scrollConfirm(-t.confirmStep(line))
-	case "n", "N", "no", keyEsc, keyEnter:
-		// Enter is the CAUTIOUS answer, not the eager one. A stray Enter is far more likely
-		// than a considered one, and the action behind this window is the one the user
-		// should have to say yes to on purpose.
+	case keyEsc:
 		t.decideConfirm(false)
+	case keyEnter:
+		t.answerWith(t.confirm.choice)
 	default:
+		if choice, ok := answerWord(line); ok {
+			t.answerWith(choice)
+			return
+		}
 		// Anything else is not an answer: it is redrawn away so the window stays on screen and
 		// the keys hint stays visible.
 		t.drawFrame()
+	}
+}
+
+// answerWith gives one of the window's answers. A yes is only taken once the whole command has
+// been on screen; before that it is redrawn away like any other key, and the window says why.
+func (t *TUI) answerWith(choice int) {
+	switch choice {
+	case answerYes:
+		t.decideIfSeen(t.decideConfirm)
+	case answerAlways:
+		t.decideIfSeen(func(bool) { t.decideAlways() })
+	default:
+		t.decideConfirm(false)
 	}
 }
 
@@ -369,12 +480,11 @@ func (t *TUI) decideConfirm(approved bool) {
 	t.closeConfirm(approved, v)
 }
 
-// decideAlways answers yes and keeps this shape of command allowed here, so the next time, in
-// this session or a later one in this folder, it runs without asking. A line with no shape to
-// remember is a plain yes.
+// decideAlways answers yes, and yes to every later command of the session. For a question that is
+// not about a command, or when the gateway did not take it, it is a plain yes.
 func (t *TUI) decideAlways() {
 	v := verdictApproved
-	if t.rememberApproval(t.confirm.req) {
+	if req := t.confirm.req; !notACommand(req) && t.setAllowAll(req.Session, true) {
 		v = verdictAlways
 	}
 	t.closeConfirm(true, v)
@@ -399,9 +509,10 @@ type verdict int
 const (
 	verdictRejected          verdict = iota
 	verdictApproved                  // yes, this once
-	verdictAlways                    // yes, and this shape of command from now on here
+	verdictAlways                    // yes, and every command of this session from now on
 	verdictAllowedEarlier            // not asked: the person said "always" to this shape before
 	verdictApprovedInSession         // not asked: the person said yes to this exact line in this session
+	verdictAllowedInSession          // not asked: the person allowed every command in this session
 )
 
 // verdictText is the sentence the conversation keeps after a decision, so the transcript records
@@ -412,9 +523,11 @@ func verdictText(lang i18n.Lang, req agent.ApprovalRequest, v verdict) string {
 	case verdictApproved:
 		format = "[approved by the user] %s"
 	case verdictAlways:
-		format = "[approved by the user, always allowed here from now on] %s"
+		format = "[approved by the user, every command allowed for the rest of this session] %s"
 	case verdictAllowedEarlier:
 		format = "[allowed earlier in this folder, ran without asking] %s"
+	case verdictAllowedInSession:
+		format = "[every command allowed in this session, ran without asking] %s"
 	case verdictApprovedInSession:
 		format = "[approved earlier in this session, ran without asking] %s"
 	default:
