@@ -100,8 +100,10 @@ func TestAlwaysAllowWithNothingToRememberIsAPlainYes(t *testing.T) {
 	if got := lastMessage(tui); got != "[approved by the user] rm -rf build" {
 		t.Errorf("recorded %q, want a plain yes", got)
 	}
-	if tui.alwaysAllowed(agent.ApprovalRequest{Command: "rm -rf build", Rule: "shell"}) {
-		t.Error("nothing was remembered")
+	for _, line := range []string{"rm -rf build", "git push"} {
+		if tui.alwaysAllowed(agent.ApprovalRequest{Command: line, Rule: "shell"}) {
+			t.Errorf("%s: nothing was remembered", line)
+		}
 	}
 }
 
