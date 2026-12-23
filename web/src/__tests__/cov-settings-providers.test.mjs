@@ -127,6 +127,10 @@ test("failureText names the refusals the gateway codes, and passes anything else
     /environment variable on the gateway's machine/,
   );
   assert.match(
+    failureText(new LLMError("x", 409, "config_key")),
+    /llm\.api_key/,
+  );
+  assert.match(
     failureText(new LLMError("x", 400, "cleartext")),
     /plain http outside your network/,
   );

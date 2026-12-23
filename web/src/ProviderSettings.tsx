@@ -64,6 +64,11 @@ export function failureText(e: unknown): string {
         "The key comes from an environment variable on the gateway's machine, which wins over one saved here.",
       );
     }
+    if (e.code === "config_key") {
+      return t(
+        "The key is written in the configuration file (llm.api_key): remove it from there to manage keys and providers here.",
+      );
+    }
     if (e.code === "cleartext") {
       return t(
         "That address is plain http outside your network: the key would travel unencrypted. Use https.",
