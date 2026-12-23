@@ -1,0 +1,52 @@
+name: blood
+
+# The migration to Blood (blood/README.md). It is apart from ci.yml because nothing here ships: the
+# Go version is the product until the port can replace it.
+on:
+  pull_request:
+    paths: ["blood/**", ".github/workflows/blood.yml"]
+  push:
+    branches: [main]
+    paths: ["blood/**", ".github/workflows/blood.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The same version package.blood pins, and the checksum its release publishes.
+  BLOOD_VERSION: 0.0.19
+  BLOOD_SHA256: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+
+jobs:
+  test:
+    name: blood · check and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the pinned compiler
+        run: |
+          archive="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          echo "$BLOOD_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/blood"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+
+      - name: Fetch the packages package.lock pins
+        working-directory: blood
+        run: blood pkg fetch
+
+      - name: Check
+        working-directory: blood
+        run: blood check
+
+      - name: Test against the vectors of the Go version
+        working-directory: blood
+        run: blood test
