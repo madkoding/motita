@@ -100,6 +100,8 @@ type directRun struct {
 	cuts    int
 	// broke counts the replies in a row that broke off half way (see reconnect).
 	broke int
+	// trail is what each round did, one line each, kept with the turn (see noteTrail).
+	trail []string
 }
 
 // direct runs a task in direct mode.
@@ -113,12 +115,14 @@ func (a *Agent) direct(ctx context.Context, t task.Task) TaskResult {
 	defer a.steer.End()
 	r.msgs = []llm.Message{
 		{Role: "system", Content: a.directSystem(ctx, t)},
-		{Role: "user", Content: t.Description, Images: llm.AttachedImages(a.cfg.Agent.WorkspaceDir, t.Description)},
+		{Role: "user", Content: t.Description + r.resumed(),
+			Images: llm.AttachedImages(a.cfg.Agent.WorkspaceDir, t.Description)},
 	}
 	a.report("working directly...")
 	defer func() { r.res.DurationMS = time.Since(start).Milliseconds() }()
 	for round := 1; round <= a.maxSteps()*maxBudgetExtensions; round++ {
 		r.res.Attempts = round
+		a.noteRound(round)
 		if done := r.step(); done {
 			return r.res
 		}
@@ -184,6 +188,7 @@ func (r *directRun) step() bool {
 		for i, out := range r.a.directRunAll(r.ctx, reply.Calls, r.mem, r.res.Attempts) {
 			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: out, ToolCallID: reply.Calls[i].ID})
 		}
+		r.noteTrail(reply)
 		r.shrinkOutputs()
 		// A change is noted when it happens: one put back later is still judged by the gate.
 		r.a.unchanged(r.ctx, r.from)

@@ -529,11 +529,16 @@ func (r *taskRun) resume() {
 	r.trail = []string{prior}
 	r.journal = append(r.journal, roundRecord{
 		round: 0, kind: roundProgress, commands: "(before the interruption)",
-		detail: "This task was already being worked on when the run was interrupted. What " +
-			"it had done, oldest first:\n" + prior + "\nThe changes are in the working " +
-			"directory. Check it with `git status` and `git diff` FIRST, then continue " +
-			"with what is left: do not start over.",
+		detail: resumedNote(prior),
 	})
+}
+
+// resumedNote is what a run that resumes is told of the work its earlier life recorded.
+func resumedNote(prior string) string {
+	return "This task was already being worked on when the run was interrupted. What " +
+		"it had done, oldest first:\n" + prior + "\nThe changes are in the working " +
+		"directory. Check it with `git status` and `git diff` FIRST, then continue " +
+		"with what is left: do not start over."
 }
 
 // step runs one round. done reports that the run ended, with res as its result.
