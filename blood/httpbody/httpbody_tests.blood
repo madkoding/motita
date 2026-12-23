@@ -1,0 +1,10 @@
+namespace motita.httpbody
+
+test "notes what the Go version notes" {
+    provide { std.sys.Host } {
+        for c in motita.parity.load("httpbody")? {
+            let got = if c.call == "Note" { note(c.s[0], c.n) } else { "${is_page(c.s[0])}" }
+            std.test.assert_eq("${c.call} ${c.s[0]}", got, c.want[0])
+        }
+    }
+}

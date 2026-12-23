@@ -1,0 +1,102 @@
+/// Masks secrets (API keys, tokens, passwords, private keys) in free text before it is written to
+/// a log or sent to a model provider. Port of `internal/redact`.
+///
+/// It is a best-effort pattern scrubber: it recognizes the well-known shapes of credentials, not
+/// every secret a program can print.
+namespace motita.redact
+
+/// Replaces every secret that is found.
+pub const MASK: str = "[REDACTED]"
+
+/// One pattern and what goes around the mask: `keep` holds the first capture group (a header name,
+/// a URL scheme) in front of it, so the text stays readable.
+priv struct Rule {
+    engine: regex.Pike,
+    keep: bool,
+    tail: str,
+}
+
+/// The compiled patterns. Blood has no package-level state to compile them into once, so whoever
+/// masks keeps one of these: a logger, a prompt builder.
+pub struct Masker {
+    priv rules: Vec<Rule>,
+}
+
+/// `(?i)` in Go folds by Unicode, so the patterns are compiled against the Unicode tables; `\s`
+/// and `\b` in Go are ASCII only, so spaces are spelled out and boundaries turned to ASCII.
+priv fn rule(pattern: str, keep: bool, tail: str) -> Rule fails { regex.Refused } {
+    Rule { engine: regex.pike_unicode(pattern)?, keep, tail: tail.clone() }
+}
+
+pub fn Masker.new() -> Masker fails { regex.Refused } {
+    let rules: Vec<Rule> = []
+    // PEM private key blocks, whole.
+    rules.push(rule(r"-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END[A-Z0-9 ]*PRIVATE KEY-----", false, "")?)
+    // Authorization headers: "Authorization: Bearer x", "Authorization: Basic x", and a long bare
+    // value. A value made of "$", "{" or "(" is a placeholder (${TOKEN}, {{.Key}}, $(cat file)),
+    // not a secret, so the value classes stop there.
+    rules.push(rule(r#"(?i)((?-u:\b)authorization["']?[\t\n\f\r ]*[:=][\t\n\f\r ]*["']?(?:bearer|basic|token|bot)[\t\n\f\r ]+)[^\t\n\f\r "'\\,;$(){}<>`]+"#, true, "")?)
+    rules.push(rule(r#"(?i)((?-u:\b)authorization["']?[\t\n\f\r ]*[:=][\t\n\f\r ]*["']?)[^\t\n\f\r "'\\,;$(){}<>`\[]{16,}"#, true, "")?)
+    // A bearer token outside a header ("Bearer x" in a command or a message).
+    rules.push(rule(r"(?i)((?-u:\b)bearer[\t\n\f\r ]+)[A-Za-z0-9._~+/=\-]{8,}", true, "")?)
+    // Anthropic, OpenAI and similar keys: sk-..., sk-ant-..., sk-proj-...
+    rules.push(rule(r"(?-u:\b)sk-[A-Za-z0-9_\-]{16,}", false, "")?)
+    // GitHub tokens: ghp_, gho_, ghu_, ghs_, ghr_ and fine-grained github_pat_.
+    rules.push(rule(r"(?-u:\b)(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})", false, "")?)
+    // AWS access key ids.
+    rules.push(rule(r"(?-u:\b)(?:AKIA|ASIA)[0-9A-Z]{16}(?-u:\b)", false, "")?)
+    // Google API keys.
+    rules.push(rule(r"(?-u:\b)AIza[0-9A-Za-z_\-]{35}", false, "")?)
+    // Slack tokens: xoxb-, xoxp-, xoxa-, xoxo-, xoxr-, xoxs-.
+    rules.push(rule(r"(?-u:\b)xox[abposr]-[A-Za-z0-9\-]{10,}", false, "")?)
+    // Credentials in a URL: scheme://user:password@host.
+    rules.push(rule(r#"([A-Za-z][A-Za-z0-9+.\-]*://)[^/\t\n\f\r :@"'\\]+:[^/\t\n\f\r @"'\\]+@"#, true, "@")?)
+    // Secret assignments: query parameters (?token=, &api_key=), a line that starts with one
+    // (api_key=x), flags (--password=x) and upper-case variables anywhere (export DB_PASSWORD='x').
+    // A lower-case name after a space is code, not a secret (Python's key=len).
+    rules.push(rule(r#"((?:(?i:(?:^|[?&;\n]|[\t\n\f\r ]-)(?:[a-z0-9_.\-]*[_\-])?(?:token|key|apikey|secret|password|passwd))|[\t\n\f\r ](?:[A-Z0-9_]*_)?(?:TOKEN|KEY|APIKEY|SECRET|PASSWORD|PASSWD))=["']?)[^&;\t\n\f\r "'\\#<>$(){}`]+"#, true, "")?)
+    // Secret string fields in JSON: "access_token": "x", "client_secret": "x", "apiKey": "x". The
+    // value ends with its line, and one that starts with ` is Go source building the JSON.
+    rules.push(rule(r#"(?i)("[a-z0-9_\-]*(?:token|secret|password|passwd|api_?key)"[\t\n\f\r ]*:[\t\n\f\r ]*")[^"\\$({<`][^"\\\n]*"#, true, "")?)
+    Masker { rules }
+}
+
+/// `s` with every recognized secret replaced by [[MASK]].
+pub fn Masker.mask(m: Masker, s: str) -> str {
+    let text = s.clone()
+    for r in m.rules {
+        text = r.replace_all(text)
+    }
+    text
+}
+
+priv fn Rule.replace_all(r: Rule, s: str) -> str {
+    let work = r.engine.work()
+    let found = regex.captures_all_bytes(r.engine, mut work, s)
+    if found.len() == 0 { return s.clone() }
+    let out = ""
+    let at: u64 = 0
+    for i in 0..found.len() {
+        let c = found.get(i)
+        let .Some((lo, hi)) = c.group(0) else { continue }
+        out.push(s[at..lo])
+        if r.keep && c.group(1) is .Some((from, to)) { out.push(s[from..to]) }
+        out.push(MASK)
+        out.push(r.tail)
+        at = hi
+    }
+    out.push(s[at..])
+    out
+}
+
+/// `s` with each of `values` replaced by [[MASK]], the longest first so a value that holds another
+/// is masked whole. An empty value is skipped.
+pub fn values(s: str, values: Vec<str>) -> str {
+    let sorted = values.clone()
+    sorted.sort_by({ (a: str, b: str) -> Ordering => b.len().cmp(a.len()) })
+    let out = s.clone()
+    for v in sorted {
+        if !v.is_empty() { out = out.replace(v, MASK) }
+    }
+    out
+}

@@ -1,0 +1,93 @@
+/// Substitutes `{{name}}` variables in prompts. Port of `internal/template`.
+///
+/// It is deliberately minimal: no logic, no conditionals and no evaluation. A prompt is text with
+/// holes, and this only fills the holes with what the agent knows at that moment. That way the
+/// reasoning engine never invents context: either the variable exists and is substituted, or a
+/// warning is issued.
+namespace motita.template
+
+/// A rendered prompt, and the variables it named that nobody gave, sorted, so the caller can log
+/// them instead of handing the model a prompt with silent holes.
+pub struct Rendered {
+    pub text: str,
+    pub missing: Vec<str>,
+}
+
+/// Where one `{{ name }}` is: the whole hole, and the name inside it.
+@derive(Copy)
+priv struct Hole {
+    lo: u64,
+    hi: u64,
+    name_lo: u64,
+    name_hi: u64,
+}
+
+priv fn is_gap(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 12 }
+
+priv fn is_name(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
+
+/// The hole that starts exactly at `at`, if there is one.
+priv fn hole_at(s: str, at: u64) -> Option<Hole> {
+    if !s.matches_at(at, "{{") { return .None }
+    let name_lo = s.skip_bytes(at + 2, { b => is_gap(b) })
+    let name_hi = s.skip_bytes(name_lo, { b => is_name(b) })
+    if name_hi == name_lo { return .None }
+    let close = s.skip_bytes(name_hi, { b => is_gap(b) })
+    if !s.matches_at(close, "}}") { return .None }
+    .Some(Hole { lo: at, hi: close + 2, name_lo, name_hi })
+}
+
+/// The first hole at or after `from`.
+priv fn next_hole(s: str, from: u64) -> Option<Hole> {
+    let at = from
+    while at < s.len() {
+        if hole_at(s, at) is .Some(h) { return .Some(h) }
+        at = at + 1
+    }
+    .None
+}
+
+/// Fills in the variables. Unknown ones are left as they are and returned in `missing`.
+pub fn render(text: str, variables: Map<str, str>) -> Rendered {
+    let out = ""
+    let missing: Vec<str> = []
+    let at: u64 = 0
+    while next_hole(text, at) is .Some(h) {
+        out.push(text[at..h.lo])
+        let name = text[h.name_lo..h.name_hi].clone()
+        if variables.get_view(name) is .Some(value) {
+            out.push(value)
+        } else {
+            out.push(text[h.lo..h.hi])
+            if !missing.contains(name) { missing.push(name) }
+        }
+        at = h.hi
+    }
+    out.push(text[at..])
+    missing.sort()
+    Rendered { text: out, missing }
+}
+
+/// A history of failed attempts, for the prompt.
+pub fn history(attempts: Vec<str>) -> str {
+    if attempts.is_empty() { return "## PREVIOUS ATTEMPTS\n(none: this is the first attempt)" }
+    let out = "## PREVIOUS ATTEMPTS THAT FAILED\n"
+    for i in 0..attempts.len() {
+        out.push("### Failed attempt ${i + 1}\n")
+        out.push(attempts[i])
+        out.push("\n")
+    }
+    out
+}
+
+/// The part of `text` before its first variable that is not in `stable`: the part of a prompt that
+/// renders the same on every call made with the same stable values, which is what a provider's
+/// prompt cache can keep between calls. Empty when the first variable already varies.
+pub fn stable_prefix(text: str, stable: Set<str>) -> view str {
+    let at: u64 = 0
+    while next_hole(text, at) is .Some(h) {
+        if !stable.contains(text[h.name_lo..h.name_hi].clone()) { return text[0..h.lo] }
+        at = h.hi
+    }
+    text[0..]
+}

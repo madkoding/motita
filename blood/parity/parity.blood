@@ -1,0 +1,22 @@
+/// Reads the parity vectors: what the Go version of each package answers for a fixed set of inputs,
+/// written by `tools/bloodvectors`. A port is right when it answers the same.
+namespace motita.parity
+
+/// One call and what Go answered: strings in `s`, lists of strings in `l`, a number in `n`.
+@derive(std.Json)
+pub struct Case {
+    pub call: str,
+    pub s: Vec<str>,
+    pub l: Vec<Vec<str>>,
+    pub n: u64,
+    pub want: Vec<str>,
+}
+
+/// The cases of one module. Traps when the file is missing or malformed: a test that reads no
+/// vectors must not pass.
+pub fn load(module: str) -> Vec<Case> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let text = std.sys.Fs.read_text("testdata/${module}.json")?
+    let cases = std.json.decode<Vec<Case>>(text)?
+    assert !cases.is_empty()
+    cases
+}

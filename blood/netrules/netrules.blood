@@ -1,0 +1,197 @@
+/// Decides which origins may reach the gateway. Port of `internal/netrules`.
+///
+/// The model is a firewall's, which is what an operator already knows how to reason about:
+///
+///   - the DEFAULT POLICY IS ACCEPT: a gateway with no rules serves everyone;
+///   - rules are ORDERED and the FIRST ONE THAT MATCHES decides;
+///   - loopback is ALWAYS allowed, whatever the rules say: a rule set that locked it out would
+///     leave the operator unable to use, or repair, the program they just configured.
+namespace motita.netrules
+
+/// One network: an address with its low bits cleared, and how many of its high bits count.
+@derive(Copy)
+priv struct Network {
+    addr: std.sys.IpAddr,
+    bits: u64,
+}
+
+/// What a rule matches. `Lan` is a named set rather than a list the operator has to look up,
+/// because "let my phone in" should not require knowing what a /16 is.
+@derive(Copy)
+priv enum Kind {
+    Any,
+    Lan,
+    Net(Network),
+}
+
+/// One entry of the ordered rule set. `text` is the rule as the operator wrote it, without the
+/// leading "!", so that every message about it names back what the person typed.
+priv struct Rule {
+    deny: bool,
+    kind: Kind,
+    text: str,
+}
+
+/// An ordered set of rules. With none it is open: every origin may connect.
+pub struct Policy {
+    priv rules: Vec<Rule>,
+}
+
+/// A rule that cannot be read. `message` names it and says what to write instead.
+@derive(Show)
+pub struct BadRule {
+    pub message: str,
+}
+
+/// Whether this policy lets every origin in because it has no rules.
+pub fn Policy.is_open(p: Policy) -> bool { p.rules.is_empty() }
+
+/// The policy for a person: "every origin", or the rules joined with commas.
+pub fn Policy.describe(p: Policy) -> str {
+    if p.is_open() { return "every origin" }
+    let parts = [if r.deny { "!${r.text}" } else { r.text.clone() } for r in p.rules]
+    std.text.join(parts, ", ")
+}
+
+/// Reads the rule set out of the configuration, in order. An empty list is an open policy and not
+/// an error. Every failure names the offending rule: a typo here fails silently at request time,
+/// and this is the only moment it can be caught and explained.
+pub fn parse(specs: Vec<str>) -> Policy fails { BadRule } {
+    let rules: Vec<Rule> = []
+    for spec in specs {
+        let text = motita.gotext.trim_space(spec)
+        if text.is_empty() {
+            // A blank entry is refused rather than skipped: dropping it would apply a rule set the
+            // operator never wrote.
+            fail BadRule { message: "an origin rule is empty: write one of any, lan, an address like 192.168.1.10, or a network like 192.168.0.0/16" }
+        }
+        let deny = text.starts_with("!")
+        let body = motita.gotext.trim_space(if deny { text[1..] } else { text[0..] })
+        if body.is_empty() {
+            let named = motita.gotext.quote(text)
+            fail BadRule { message: "the origin rule $named has nothing after the \"!\": write !any, !lan, !192.168.1.10 or !192.168.0.0/16" }
+        }
+        rules.push(parse_one(deny, body)?)
+    }
+    Policy { rules }
+}
+
+priv fn parse_one(deny: bool, body: view str) -> Rule fails { BadRule } {
+    match std.text.lower(body) {
+        "any" | "all" | "everyone" => { return Rule { deny, kind: .Any, text: "any" } }
+        "lan" | "local_network" => { return Rule { deny, kind: .Lan, text: "lan" } }
+        _ => {}
+    }
+    let named = motita.gotext.quote(body)
+    if body.contains("/") {
+        let net = parse_network(body) ?? fail BadRule { message: "the origin rule $named is not a network" }
+        return Rule { deny, kind: .Net(net), text: body.to_owned() }
+    }
+    let bare = motita.gotext.trim_space(if body.starts_with("ip:") { body[3..] } else { body[0..] })
+    let addr = parse_addr(bare) ?? fail BadRule { message: "the origin rule $named is not an address, a network, \"lan\" or \"any\"" }
+    // A single address is carried as a host network so that one matching path serves both.
+    Rule { deny, kind: .Net(Network { addr, bits: width(addr) }), text: body.to_owned() }
+}
+
+/// An address as `netip.ParseAddr` reads it, without its zone: `fe80::1%eth0` is a link-local
+/// address plus the interface it was seen on, and a rule is written against the address.
+pub fn parse_addr(s: str) -> std.sys.IpAddr fails { std.Malformed } {
+    let zone = s.find("%") ?? s.len()
+    let addr = std.sys.IpAddr.parse(s[0..zone].clone())?
+    if zone < s.len() && (addr is .V4(_) || zone + 1 == s.len()) { fail std.Malformed { at: zone } }
+    addr
+}
+
+priv fn parse_network(s: str) -> Network fails { std.Malformed } {
+    let slash = std.text.rfind(s, "/") ?? fail std.Malformed { at: 0 }
+    let addr = std.sys.IpAddr.parse(s[0..slash].clone())?
+    let digits: view str = s[slash + 1..]
+    let bad = digits.is_empty() || digits.len() > 3 || (digits.len() > 1 && digits.starts_with("0"))
+    if bad || digits.skip_bytes(0, { b => std.text.is_ascii_digit(b) }) < digits.len() {
+        fail std.Malformed { at: slash + 1 }
+    }
+    let bits = std.num.parse_u64(digits) ?? 999
+    if bits > width(addr) { fail std.Malformed { at: slash + 1 } }
+    Network { addr, bits }
+}
+
+priv fn width(a: std.sys.IpAddr) -> u64 { if a is .V4(_) { 32 } else { 128 } }
+
+/// The bytes of an address, 4 or 16 of them.
+priv fn octets(a: std.sys.IpAddr) -> Vec<u8> {
+    match a {
+        .V4(ip) => {
+            let bytes = ip.octets()
+            bytes.to_vec()
+        }
+        .V6(ip) => {
+            let bytes = ip.octets()
+            bytes.to_vec()
+        }
+    }
+}
+
+/// Whether the first `bits` bits of `origin` are those of `addr`. Addresses of different families
+/// never match.
+priv fn covers(net: Network, origin: std.sys.IpAddr) -> bool {
+    let want = octets(net.addr)
+    let got = octets(origin)
+    if want.len() != got.len() { return false }
+    for i in 0..net.bits {
+        let mask: u8 = 128u8 >> (i % 8).to_u8()
+        if (want[i / 8] ^ got[i / 8]) & mask != 0 { return false }
+    }
+    true
+}
+
+/// An IPv4 client of a dual-stack listener arrives as `::ffff:192.168.1.10`, a form no IPv4 rule
+/// matches: it is read as the IPv4 address it is.
+priv fn unmap(a: std.sys.IpAddr) -> std.sys.IpAddr {
+    let b = octets(a)
+    if b.len() == 4 || b[10] != 255 || b[11] != 255 { return a }
+    for i in 0..10u64 {
+        if b[i] != 0 { return a }
+    }
+    .V4(std.sys.Ipv4Addr.from_octets([b[12], b[13], b[14], b[15]]))
+}
+
+/// Private and link-local ranges, of both families.
+priv fn is_local(a: std.sys.IpAddr) -> bool {
+    let b = octets(a)
+    if b.len() == 16 { return b[0] & 254 == 252 || (b[0] == 254 && b[1] & 192 == 128) }
+    b[0] == 10 || (b[0] == 172 && b[1] & 240 == 16) || (b[0] == 192 && b[1] == 168)
+        || (b[0] == 169 && b[1] == 254)
+}
+
+/// Whether an address is in 100.64.0.0/10, the shared space Tailscale's IPv4 addresses come from.
+pub fn in_tailnet_range(a: std.sys.IpAddr) -> bool {
+    let b = octets(a)
+    b.len() == 4 && b[0] == 100 && b[1] & 192 == 64
+}
+
+priv fn is_loopback(a: std.sys.IpAddr) -> bool {
+    match a {
+        .V4(_) => octets(a)[0] == 127
+        .V6(ip) => ip == std.sys.Ipv6Addr.LOCALHOST
+    }
+}
+
+/// Whether an origin may connect: the first rule that matches decides, and one no rule matches is
+/// allowed.
+///
+/// `on_tailnet` says this machine is itself on a tailnet. Only there is 100.64/10 part of the
+/// local network: elsewhere it is the space an operator's ISP shares among its customers. Go reads
+/// the interfaces for it; here the gateway will, and this stays free of the host.
+pub fn Policy.allows(p: Policy, addr: std.sys.IpAddr, on_tailnet: bool) -> bool {
+    let origin = unmap(addr)
+    if is_loopback(origin) { return true }
+    for r in p.rules {
+        let hit = match r.kind {
+            .Any => true
+            .Lan => is_local(origin) || (on_tailnet && in_tailnet_range(origin))
+            .Net(net) => covers(net, origin)
+        }
+        if hit { return !r.deny }
+    }
+    true
+}

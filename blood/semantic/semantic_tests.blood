@@ -1,0 +1,21 @@
+namespace motita.semantic
+
+test "judges titles as the Go version does" {
+    provide { std.sys.Host } {
+        for c in motita.parity.load("semantic")? {
+            match c.call {
+                "LintSubject" => {
+                    let got = try { lint_subject(c.s[0])?; "" } catch { e => e.message.clone() }
+                    std.test.assert_eq("lint ${c.s[0]}", got, c.want[0])
+                }
+                "CommitSubject" => {
+                    let got = commit_subject(c.l[0])
+                    let label = "commit ${std.text.join(c.l[0], " ")}"
+                    std.test.assert_eq(label, "${got.is_some()}", c.want[1])
+                    std.test.assert_eq(label, got ?? "", c.want[0])
+                }
+                _ => std.test.assert_eq("coerce ${c.s[0]}", coerce(c.s[0], c.s[1]), c.want[0])
+            }
+        }
+    }
+}

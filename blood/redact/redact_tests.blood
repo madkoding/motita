@@ -1,0 +1,18 @@
+namespace motita.redact
+
+test "masks what the Go version masks" {
+    provide { std.sys.Host } {
+        let m = Masker.new()?
+        for c in motita.parity.load("redact")? {
+            let got = if c.call == "String" { m.mask(c.s[0]) } else { values(c.s[0], c.l[0]) }
+            std.test.assert_eq(c.s[0], got, c.want[0])
+        }
+    }
+}
+
+test "a masked text stays as it is when it is masked again" {
+    let m = Masker.new()?
+    let once = m.mask("export DB_PASSWORD='x' && git push https://a:b@host/r")
+    assert once == "export DB_PASSWORD='[REDACTED]' && git push https://[REDACTED]@host/r"
+    assert m.mask(once) == once
+}

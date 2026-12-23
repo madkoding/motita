@@ -1,0 +1,18 @@
+namespace motita.repeats
+
+test "finds the procedures the Go version finds" {
+    provide { std.sys.Host } {
+        for c in motita.parity.load("repeats")? {
+            let turns: Vec<Turn> = []
+            for i in 0..c.s.len() { turns.push(Turn { ask: c.s[i].clone(), steps: c.l[i].clone() }) }
+            std.test.assert_eq("Summary of ${turns.len()} turns", summary(detect(turns)), c.want[0])
+        }
+    }
+}
+
+test "a command is compared by its program, its argument and its script" {
+    assert shape("npm run build ./x") != shape("npm run test")
+    assert shape("go test ./a") == shape("GO  test ./b")
+    assert shape("") == ""
+    assert shape("ls") == "ls"
+}

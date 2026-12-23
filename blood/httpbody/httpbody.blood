@@ -1,0 +1,32 @@
+/// Turns the body of a failed HTTP response into something fit to show a person. Port of
+/// `internal/httpbody`.
+namespace motita.httpbody
+
+/// How much of a body is looked at to decide whether it is a page, in bytes.
+priv const HEAD: u64 = 512
+
+/// The body as one short line, or empty when it is a web page. A page (a firewall challenge, an
+/// error page, a login wall) is markup and scripts, never a message for the user: the status
+/// already says what happened, so a page is dropped, not quoted. `max` bounds the characters
+/// kept; 0 keeps them all.
+pub fn note(body: str, max: u64) -> str {
+    if is_page(body) { return "" }
+    let line = std.text.join(motita.gotext.fields(body), " ")
+    if max == 0 { return line }
+    let kept = motita.gotext.first_chars(line, max)
+    if kept.len() == line.len() { return line }
+    "${kept}..."
+}
+
+/// Whether text looks like HTML or XML rather than a plain message or JSON.
+pub fn is_page(s: str) -> bool {
+    let lowered = std.text.lower(motita.gotext.trim_space(s))
+    if lowered.starts_with("<") { return true }
+    starts_within(lowered, "<html") || starts_within(lowered, "<!doctype")
+}
+
+/// Whether the whole of `mark` is in the first [[HEAD]] bytes of `s`.
+priv fn starts_within(s: str, mark: str) -> bool {
+    let at = s.find(mark) ?? s.len()
+    at + mark.len() <= std.num.min(s.len(), HEAD)
+}

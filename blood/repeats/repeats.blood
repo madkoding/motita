@@ -1,0 +1,158 @@
+/// Finds the procedures a session repeated: the same run of commands, in more than one turn. Port
+/// of `internal/repeats`.
+///
+/// It reads what the session DID (the commands, as the checkpoints keep them) and never what it
+/// said, so it needs no model and costs nothing; only when it finds something does the skill review
+/// get asked to write it down.
+namespace motita.repeats
+
+/// A run of commands is a procedure when it has at least this many of them,
+pub const MIN_STEPS: u64 = 2
+
+/// and at most this many: a longer run that repeats exactly is a script, and its prefix is found
+/// already.
+pub const MAX_STEPS: u64 = 5
+
+/// It must show up in at least this many different turns.
+pub const MIN_TURNS: u64 = 2
+
+/// How many of the requests a pattern served are kept as context for the review.
+priv const MAX_ASKS: u64 = 3
+
+/// How many characters of a line a summary keeps, so a pasted log does not flood it.
+priv const MAX_LINE: u64 = 200
+
+/// One turn of a session: what was asked, and the command lines it ran, in order.
+pub struct Turn {
+    pub ask: str,
+    pub steps: Vec<str>,
+}
+
+/// A run of commands that came up in several turns.
+pub struct Pattern {
+    /// The commands as they were first seen.
+    pub steps: Vec<str>,
+    /// In how many different turns the run came up.
+    pub turns: u64,
+    /// Some of the requests those turns were answering.
+    pub asks: Vec<str>,
+}
+
+/// One run of commands while the turns are read. Turns arrive in order, so remembering the last
+/// one that counted is enough not to count a turn twice.
+priv struct Seen {
+    pattern: Pattern,
+    last_turn: u64,
+}
+
+/// Finds the repeated runs of commands, the most repeated and then the longest first. A run that is
+/// only part of a longer one found in as many turns is left out, so one procedure is reported once
+/// and not as each of its pieces.
+pub fn detect(turns: Vec<Turn>) -> Vec<Pattern> {
+    let index: Map<str, u64> = Map.new()
+    let seen: Vec<Seen> = []
+    for ti in 0..turns.len() {
+        collect(turns[ti], ti, mut index, mut seen)
+    }
+    let found: Vec<Pattern> = []
+    for s in move seen {
+        if s.pattern.turns >= MIN_TURNS && !one_command(s.pattern.steps) { found.push(s.pattern) }
+    }
+    let out = drop_pieces(found)
+    out.sort_by({ (a: Pattern, b: Pattern) -> Ordering =>
+        if a.turns != b.turns { b.turns.cmp(a.turns) } else { b.steps.len().cmp(a.steps.len()) }
+    })
+    out
+}
+
+/// Adds every run of [[MIN_STEPS]] to [[MAX_STEPS]] commands of one turn.
+priv fn collect(t: Turn, ti: u64, mut index: Map<str, u64>, mut seen: Vec<Seen>) {
+    let shapes = [shape(s) for s in t.steps]
+    for n in MIN_STEPS..=MAX_STEPS {
+        let i: u64 = 0
+        while i + n <= shapes.len() {
+            let key = std.text.join(shapes.slice(i, i + n), "\n")
+            let at = index.lookup(key) ?? seen.len()
+            if at == seen.len() {
+                index.insert(move key, at)
+                let first = Pattern { steps: t.steps.slice(i, i + n), turns: 0, asks: [] }
+                seen.push(Seen { pattern: first, last_turn: ti })
+            }
+            count(mut seen[at], t.ask, ti)
+            i = i + 1
+        }
+    }
+}
+
+priv fn count(mut s: Seen, ask: str, ti: u64) {
+    if s.pattern.turns > 0 && s.last_turn == ti { return }
+    s.last_turn = ti
+    s.pattern.turns = s.pattern.turns + 1
+    if s.pattern.asks.len() < MAX_ASKS { s.pattern.asks.push(ask.clone()) }
+}
+
+/// Whether a run is one command over and over: a loop, not a procedure.
+priv fn one_command(steps: Vec<str>) -> bool {
+    let first = shape(steps[0])
+    for s in steps {
+        if shape(s) != first { return false }
+    }
+    true
+}
+
+/// The patterns that are not a stretch of a longer one found in as many turns.
+priv fn drop_pieces(ps: Vec<Pattern>) -> Vec<Pattern> {
+    let out: Vec<Pattern> = []
+    for p in ps {
+        let piece = false
+        for q in ps {
+            if q.turns == p.turns && q.steps.len() > p.steps.len() && holds(q.steps, p.steps) { piece = true }
+        }
+        if !piece { out.push(p.clone()) }
+    }
+    out
+}
+
+/// Whether `inner` is a run of consecutive steps of `outer`, compared by shape.
+priv fn holds(outer: Vec<str>, inner: Vec<str>) -> bool {
+    let i: u64 = 0
+    while i + inner.len() <= outer.len() {
+        let k: u64 = 0
+        while k < inner.len() && shape(outer[i + k]) == shape(inner[k]) { k = k + 1 }
+        if k == inner.len() { return true }
+        i = i + 1
+    }
+    false
+}
+
+/// A command with what changes between two runs of the same step taken out: it keeps the program
+/// and its first argument (and the script's name after "run"), so "go test ./a" and "go test ./b"
+/// are one step and "git status" and "git commit" are not.
+pub fn shape(cmd: str) -> str {
+    let words = motita.gotext.fields(std.text.lower(cmd))
+    let keep: u64 = if words.len() > 2 && words[1] == "run" { 3 } else { 2 }
+    words.truncate(keep)
+    std.text.join(words, " ")
+}
+
+/// The patterns as the text the review reads: the steps of each, how often they came up and what
+/// they were for. Empty when there is none.
+pub fn summary(ps: Vec<Pattern>) -> str {
+    let out = ""
+    for i in 0..ps.len() {
+        out.push("### Pattern ${i + 1} (repeated in ${ps[i].turns} turns)\n")
+        for s in ps[i].steps { out.push("- ${first_line(s)}\n") }
+        for a in ps[i].asks { out.push("  asked: ${first_line(a)}\n") }
+        out.push("\n")
+    }
+    out
+}
+
+priv fn first_line(s: str) -> str {
+    let text = motita.gotext.trim_space(s)
+    let end = text.find("\n") ?? text.len()
+    let line: view str = text[0..end]
+    let kept = motita.gotext.first_chars(line, MAX_LINE)
+    if kept.len() == line.len() { return line.to_owned() }
+    "${kept}…"
+}

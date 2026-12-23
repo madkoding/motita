@@ -1,0 +1,104 @@
+/// The text rules of Go's `strings` package where Blood's `std.text` differs. Motita's outputs
+/// must stay byte for byte the same while both versions exist, so the ports call these.
+namespace motita.gotext
+
+/// `strings.TrimSpace`.
+pub fn trim_space(s: str) -> view str {
+    let from: u64 = 0
+    let to: u64 = 0
+    let seen = false
+    let at: u64 = 0
+    while at < s.len() {
+        let d = std.text.decode_char(s, at)
+        let next = at + d.len
+        if !std.text.is_whitespace(d.c) {
+            if !seen { from = at }
+            seen = true
+            to = next
+        }
+        at = next
+    }
+    s[from..to]
+}
+
+/// `strings.Fields`: the words of `s`, split around runs of spaces.
+pub fn fields(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let inside = false
+    let at: u64 = 0
+    while at < s.len() {
+        let d = std.text.decode_char(s, at)
+        if std.text.is_whitespace(d.c) {
+            if inside { out.push(s[start..at].clone()) }
+            inside = false
+        } else if !inside {
+            start = at
+            inside = true
+        }
+        at = at + d.len
+    }
+    if inside { out.push(s[start..].clone()) }
+    out
+}
+
+/// `strconv.Quote`, Go's `%q`. A character with no visible shape is escaped; the ones Unicode has
+/// not assigned yet are the one difference from Go, which escapes them too.
+pub fn quote(s: str) -> str {
+    let out = "\""
+    for c in s.chars() {
+        let code = c
+        match code {
+            34 => out.push("\\\"")
+            92 => out.push("\\\\")
+            7 => out.push("\\a")
+            8 => out.push("\\b")
+            12 => out.push("\\f")
+            10 => out.push("\\n")
+            13 => out.push("\\r")
+            9 => out.push("\\t")
+            11 => out.push("\\v")
+            _ => push_quoted_char(mut out, code)
+        }
+    }
+    out.push("\"")
+    out
+}
+
+priv fn push_quoted_char(mut out: str, code: std.text.Char) {
+    if code < 32 || code == 127 {
+        out.push("\\x")
+        out.push(std.text.fmt_hex_u64(code.to_u64(), 2))
+    } else if !hidden(code) {
+        out.push_scalar(code)
+    } else if code < 65536 {
+        out.push("\\u")
+        out.push(std.text.fmt_hex_u64(code.to_u64(), 4))
+    } else {
+        out.push("\\U")
+        out.push(std.text.fmt_hex_u64(code.to_u64(), 8))
+    }
+}
+
+/// Spaces other than the ASCII one, controls, format characters and private use.
+priv fn hidden(c: std.text.Char) -> bool {
+    if c == 32 { return false }
+    if std.text.is_whitespace(c) || (c >= 128 && c < 160) { return true }
+    match c {
+        173 | 1564 | 1757 | 1807 | 6158 | 65279 => true
+        _ => (c >= 8203 && c <= 8207) || (c >= 8234 && c <= 8238) || (c >= 8288 && c <= 8303)
+            || (c >= 57344 && c <= 63743) || (c >= 65529 && c <= 65531) || c >= 917504
+    }
+}
+
+/// The first `max` characters of `s`, or all of it when it has no more than that.
+pub fn first_chars(s: str, max: u64) -> view str {
+    let at: u64 = 0
+    let n: u64 = 0
+    while at < s.len() {
+        if n == max { return s[0..at] }
+        at = at + std.text.decode_char(s, at).len
+        n = n + 1
+    }
+    s[0..]
+}

@@ -1,0 +1,10 @@
+/// Motita in Blood. One package, one namespace per Go package it replaces: `internal/redact`
+/// is `motita.redact`. See README.md for what is ported, what is not, and in which order.
+Package {
+    name: "motita"
+    version: "0.1.0"
+    toolchain: "0.0.19"
+    deps: [
+        Dep { name: "regex", source: .Blood, caps: [] }
+    ]
+}

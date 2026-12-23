@@ -1,0 +1,145 @@
+/// Checks commit subjects and pull request titles against Conventional Commits, the form the
+/// repository's release tooling reads. Port of `internal/semantic`.
+namespace motita.semantic
+
+/// The types a semantic commit may carry, as a list and as the messages print it.
+priv const TYPES: [str; 11] = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"]
+priv const TYPE_LIST: str = "feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert"
+
+/// The longest subject line accepted, in bytes: long enough for a real description, short enough
+/// to read in `git log --oneline`.
+priv const MAX_SUBJECT: u64 = 100
+
+/// A title that is not semantic. `message` says what to do, because the reader is an agent or a
+/// person who has to fix the line.
+@derive(Show)
+pub struct NotSemantic {
+    pub message: str,
+}
+
+/// Checks a commit subject or a pull request title: `type(scope)!: description`.
+pub fn lint_subject(line: str) fails { NotSemantic } {
+    let subject = motita.gotext.trim_space(line)
+    if subject.is_empty() {
+        fail NotSemantic { message: "the title is empty: write it as \"type(scope): description\", with type one of $TYPE_LIST" }
+    }
+    if subject.contains("\n") || subject.contains("\r") {
+        fail NotSemantic { message: "the title must be one line" }
+    }
+    if !is_semantic(subject) {
+        let named = motita.gotext.quote(subject)
+        fail NotSemantic { message: "$named is not a semantic title: write it as \"type(scope): description\", with type one of $TYPE_LIST (for example \"fix(auth): refresh the token before it expires\")" }
+    }
+    if subject.len() > MAX_SUBJECT {
+        fail NotSemantic { message: "the title is ${subject.len()} characters long: keep it under $MAX_SUBJECT" }
+    }
+}
+
+/// `^(type)(\([a-z0-9][a-z0-9._/-]*\))?(!)?: \S`, on one line.
+priv fn is_semantic(s: str) -> bool {
+    let at = s.skip_bytes(0, { b => std.text.is_ascii_lower(b) })
+    let known = false
+    for t in TYPES {
+        if t == s[0..at] { known = true }
+    }
+    if !known { return false }
+    if s.matches_at(at, "(") {
+        let first = at + 1
+        let end = s.skip_bytes(first, { b => is_scope_start(b) || b == '.' || b == '_' || b == '/' || b == '-' })
+        if end == first || !is_scope_start(s.byte(first)) || !s.matches_at(end, ")") { return false }
+        at = end + 1
+    }
+    if s.matches_at(at, "!") { at = at + 1 }
+    if !s.matches_at(at, ": ") || at + 2 >= s.len() { return false }
+    let b = s.byte(at + 2)
+    b != ' ' && b != '\t' && b != 12
+}
+
+priv fn is_scope_start(b: u8) -> bool { std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) }
+
+/// The subject a `git commit` is being given, read from its arguments (everything after the word
+/// commit), so a policy can check it BEFORE the commit is made.
+///
+/// `.None` when it cannot be known from the command line: the message comes from a file (-F), from
+/// an earlier commit (-C, -c, --fixup, --squash), or from an editor (no -m at all). Only the first
+/// -m counts: it is the subject, the later ones are paragraphs.
+pub fn commit_subject(args: Vec<str>) -> Option<str> {
+    let message: Option<str> = .None
+    let i: u64 = 0
+    while i < args.len() {
+        if message_from_elsewhere(args[i]) { return .None }
+        let given: Option<str> = .None
+        match message_arg(args[i]) {
+            .Nothing => {}
+            .Inline(text) => given = .Some(text.clone())
+            .Next => {
+                i = i + 1
+                if i < args.len() { given = .Some(args[i].clone()) }
+            }
+        }
+        if message.is_none() { message = given }
+        i = i + 1
+    }
+    let .Some(text) = message else { return .None }
+    let end = text.find("\n") ?? text.len()
+    .Some(motita.gotext.trim_space(text[0..end]).to_owned())
+}
+
+/// Whether an argument makes git read the message from somewhere other than the command line.
+priv fn message_from_elsewhere(a: str) -> bool {
+    match a {
+        "--file" | "-C" | "-c" | "--reuse-message" | "--reedit-message" => true
+        _ => a.starts_with("-F") || a.starts_with("--file=") || a.starts_with("--fixup") || a.starts_with("--squash")
+    }
+}
+
+/// What one argument of git commit says about the message.
+priv enum MessageArg {
+    /// It does not carry it.
+    Nothing,
+    /// It is in the argument itself.
+    Inline(str),
+    /// It is the following argument.
+    Next,
+}
+
+priv fn message_arg(a: str) -> MessageArg {
+    if a == "--message" || cluster_takes_message(a) { return .Next }
+    if a.starts_with("--message=") { return .Inline(a["--message=".len()..].clone()) }
+    if a.starts_with("-m") { return .Inline(a[2..].clone()) }
+    .Nothing
+}
+
+/// Whether an argument is a cluster of short flags ending in m: `-m`, `-am`, `-sam`.
+priv fn cluster_takes_message(a: str) -> bool {
+    a.len() > 1 && a.starts_with("-") && a.ends_with("m")
+        && a.skip_bytes(1, { b => std.text.is_ascii_lower(b) }) == a.len()
+}
+
+/// Makes a message that is going to be committed by a program, not typed by a person, into a
+/// valid subject: whitespace is collapsed to one line, a message that is not already semantic gets
+/// the "chore(scope): " prefix, and a subject over the limit is cut at a word. The result always
+/// passes [[lint_subject]].
+pub fn coerce(message: str, scope: str) -> str {
+    let prefix = "chore(${scope}): "
+    let words = std.text.join(motita.gotext.fields(message), " ")
+    if !words.is_empty() {
+        let own = shorten(words)
+        if passes(own) { return own }
+        let prefixed = shorten("${prefix}${own}")
+        if passes(prefixed) { return prefixed }
+    }
+    "${prefix}validated changes"
+}
+
+priv fn passes(s: str) -> bool { (try lint_subject(s)).is_ok() }
+
+/// Shortens a subject to the limit, at a word when there is one.
+priv fn shorten(subject: str) -> str {
+    if subject.len() <= MAX_SUBJECT { return subject.clone() }
+    let kept = subject[0..subject.floor_char_boundary(MAX_SUBJECT)].clone()
+    let space = std.text.rfind(kept, " ") ?? 0
+    let end = if space > 0 { space } else { kept.len() }
+    let stop = kept.rskip_bytes(end, { b => b == ' ' || b == '.' || b == ',' || b == ';' || b == ':' || b == '-' })
+    kept[0..stop].clone()
+}

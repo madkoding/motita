@@ -1,0 +1,33 @@
+namespace motita.netrules
+
+test "reads and applies rules as the Go version does" {
+    provide { std.sys.Host } {
+        for c in motita.parity.load("netrules")? {
+            let label = "${c.call} ${std.text.join(c.l[0], " | ")}"
+            let read = try parse(c.l[0])
+            if read is .Err(e) {
+                std.test.assert_eq(label, "error: ${e.message}", "${c.want[0]}: ${std.text.join(c.want.slice(1, c.want.len()), "")}")
+            }
+            if read is .Ok(p) {
+                if c.call == "Parse" {
+                    std.test.assert_eq(label, "ok ${p.describe()} ${p.is_open()}", std.text.join(c.want, " "))
+                } else {
+                    for i in 0..c.want.len() {
+                        let origin = c.l[1][i].clone()
+                        std.test.assert_eq("$label from $origin", "${p.allows(parse_addr(origin)?, false)}", c.want[i])
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "the carrier-grade range is the local network only on a tailnet machine" {
+    let p = parse(["!lan"])?
+    let origin = parse_addr("100.101.102.103")?
+    assert p.allows(origin, false)
+    assert !p.allows(origin, true)
+    assert p.allows(parse_addr("100.128.0.1")?, true)
+    assert in_tailnet_range(parse_addr("100.64.0.0")?)
+    assert !in_tailnet_range(parse_addr("100.63.255.255")?)
+}

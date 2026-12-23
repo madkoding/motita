@@ -1,0 +1,19 @@
+namespace motita.brief
+
+test "composes what the Go version composes" {
+    provide { std.sys.Host } {
+        for c in motita.parity.load("brief")? {
+            if c.call == "Cut" {
+                std.test.assert_eq("Cut ${c.n}", cut(c.s[0], c.n), c.want[0])
+            } else {
+                let parts: Vec<Part> = []
+                for i in 0..c.l[0].len() { parts.push(Part { title: c.l[0][i].clone(), body: c.l[1][i].clone() }) }
+                std.test.assert_eq("Compose ${c.n}", compose(c.n, parts), c.want[0])
+            }
+        }
+    }
+}
+
+test "a cut smaller than its own mark leaves only the mark" {
+    assert cut("a long enough text to cut", 3) == "\n[…cut to fit the brief]"
+}

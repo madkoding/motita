@@ -1,0 +1,24 @@
+namespace motita.template
+
+test "renders what the Go version renders" {
+    provide { std.sys.Host } {
+        for c in motita.parity.load("template")? {
+            let label = if c.s.is_empty() { c.call.clone() } else { "${c.call} ${c.s[0]}" }
+            match c.call {
+                "Render" => {
+                    let vars: Map<str, str> = Map.new()
+                    for i in 0..c.l[0].len() { vars.insert(c.l[0][i].clone(), c.l[1][i].clone()) }
+                    let got = render(c.s[0], vars)
+                    std.test.assert_eq(label, got.text, c.want[0])
+                    std.test.assert_eq(label, std.text.join(got.missing, ","), std.text.join(c.want.slice(1, c.want.len()), ","))
+                }
+                "StablePrefix" => {
+                    let stable: Set<str> = Set.new()
+                    for name in c.l[0] { let _ = stable.insert(name.clone()) }
+                    std.test.assert_eq(label, stable_prefix(c.s[0], stable).to_owned(), c.want[0])
+                }
+                _ => std.test.assert_eq(label, history(c.l[0]), c.want[0])
+            }
+        }
+    }
+}
