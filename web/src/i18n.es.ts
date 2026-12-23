@@ -560,6 +560,42 @@ const first: Record<string, string> = {
   steps: "pasos",
   "subtask {a}/{b}: {x}": "subtarea {a}/{b}: {x}",
   "switch to another conversation": "cambia a otra conversación",
+  "working directly...": "trabajando directamente...",
+  "you: {x}": "tú: {x}",
+  "carrying out the approved plan": "ejecutando el plan aprobado",
+  "the reply broke off half way ({x}); asking again ({a}/{b})":
+    "la respuesta se cortó a la mitad ({x}); se pide otra vez ({a}/{b})",
+  "the conversation was close to the model's limit: its older rounds were summarised":
+    "la conversación estaba cerca del límite del modelo: se resumieron sus rondas más antiguas",
+  "continuing with another {n} rounds...": "sigue con otras {n} rondas...",
+  "the project's checks failed; handing them back ({a}/{b})":
+    "las comprobaciones del proyecto fallaron; se le devuelven ({a}/{b})",
+  "done claimed but nothing has been changed yet; asking the model to confirm":
+    "dice que terminó, pero no ha cambiado nada; se le pide que lo confirme",
+  "done claimed while a check is still failing; sending the run back to it ({a}/{b})":
+    "dice que terminó, pero una comprobación sigue fallando; se le devuelve ({a}/{b})",
+  "done claimed with {n} criteria not shown; sending the run back ({a}/{b})":
+    "dice que terminó, pero no mostró {n} criterio(s); se le devuelve ({a}/{b})",
+  "done claimed while {n} background agent(s) are still running; asking the model first":
+    "dice que terminó, pero {n} agente(s) en segundo plano siguen trabajando; se le pregunta antes",
+  "cancelling {n} background agent(s): the run is finishing without them":
+    "se cancelan {n} agente(s) en segundo plano: la ejecución termina sin ellos",
+  "checking the result against what was asked...":
+    "comparando el resultado con lo que se pidió...",
+  "goal: checking every part of the request before finishing ({a}/{b})":
+    "objetivo: revisando cada parte del pedido antes de terminar ({a}/{b})",
+  "goal: the subtasks ran; checking the whole goal and finishing what is left":
+    "objetivo: las subtareas se ejecutaron; se revisa el objetivo completo y se termina lo que falta",
+  "no file changed, so the project's checks were not run: they judge a change, and there is none":
+    "no cambió ningún archivo, así que no se ejecutaron las comprobaciones del proyecto: juzgan un cambio, y no hay ninguno",
+  "attempt failed: {x}": "el intento falló: {x}",
+  "the run was cancelled": "se canceló la ejecución",
+  "approved earlier in this turn: {x}": "aprobado antes en este turno: {x}",
+  "declined with the rest of the round: {x}":
+    "rechazado junto con el resto de la ronda: {x}",
+  "asking you to approve {n} commands of this round together":
+    "se te pide aprobar juntos {n} comandos de esta ronda",
+  "task finished: {x}": "tarea terminada: {x}",
   "synthesizing answer...": "sintetizando la respuesta...",
   "waiting for {n} background agent(s)...":
     "esperando a {n} agente(s) en segundo plano...",
