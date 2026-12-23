@@ -460,6 +460,8 @@ function onDone({ rs, finish }: StreamContext, payload: StreamPayload) {
 function onApprovalDenied({ rs }: StreamContext, payload: StreamPayload) {
   const what = payload.command || payload.reason || "";
   const note = tf("Refused, nobody was there to approve it: {what}", { what });
+  // One that was on screen is over: nobody answered in time, or what asked it stopped.
+  rs.setApproval(typedCommandOnly);
   rs.setMessages((prev) => [
     ...prev,
     {

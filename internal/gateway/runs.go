@@ -686,35 +686,13 @@ func (r *run) progress() func(string, ...any) {
 //
 // It records the question on the CONVERSATION before announcing it, so a client that attaches while
 // the run is blocked is told about it in its preamble - and it blocks until the answer arrives on
-// POST /v1/sessions/{id}/runs/approval. Every path that cannot get an answer returns false: a run
-// that was cancelled, and a question that cannot be formed. Silence is not consent for an action
-// the policy deliberately refused to decide on its own.
+// POST /v1/sessions/{id}/runs/approval. A question asked while another is open waits for its turn
+// first. Every path that cannot get an answer returns false: a run that was cancelled, and a
+// question that cannot be formed. Silence is not consent for an action the policy deliberately
+// refused to decide on its own.
 func (s *Server) approverFor(c *conversation, rn *run) agent.Approver {
 	return func(ctx context.Context, req agent.ApprovalRequest) (bool, error) {
-		// "Allow all commands for this session". Said once, it answers every later command
-		// question - announced in the run, so what ran on that answer is still visible. The
-		// questions of spending another step budget and of accepting a PASS from a gate the run
-		// rewrote are not commands and are still asked.
-		notCommand := req.Rule == agent.BudgetRule || req.Rule == agent.GateRule
-		if !notCommand && c.autoApproving() {
-			who := ""
-			if req.Background {
-				who = "background agent " + req.Agent + ": "
-			}
-			rn.append(EventProgress,
-				progressEvent{Text: "approved (all commands allowed in this session): " + who + req.Command})
-			return true, nil
-		}
-		// "Always allow this here", said in an earlier session of the project: answered the same
-		// way, and announced the same way.
-		if !notCommand && s.allAlwaysAllowed(c, req.Items()) {
-			rn.append(EventProgress, progressEvent{Text: "approved (always allowed in this project): " + req.Command})
-			return true, nil
-		}
-		// The same line, said yes to earlier in this session, under a rule whose yes answers it
-		// again: a build or test run where nothing confines it, a shell line.
-		if !notCommand && c.linesApproved(req.Items()) {
-			rn.append(EventProgress, progressEvent{Text: "approved (already approved in this session): " + req.Command})
+		if s.alreadyAnswered(c, rn, req) {
 			return true, nil
 		}
 		if req.Background {
@@ -731,15 +709,57 @@ func (s *Server) approverFor(c *conversation, rn *run) agent.Approver {
 		}
 		p := &pendingApproval{id: id, ch: make(chan bool, 1), command: req.Command, reason: req.Reason, rule: req.Rule,
 			items: req.Items()}
-		c.setPendingApproval(p)
+		waits := c.setPendingApproval(p)
 		// Cleared on the way out whatever happened, so a late answer cannot land on the next one.
-		defer c.clearPendingApproval()
+		defer c.clearPendingApproval(p)
+		if waits {
+			select {
+			case <-p.turn:
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+			// The answer to the question before may have been "allow all", which answers this one too.
+			if s.alreadyAnswered(c, rn, req) {
+				return true, nil
+			}
+		}
 
 		rn.append(EventApproval, approvalEvent{ID: id, Command: req.Command, Reason: req.Reason, Rule: req.Rule})
 		s.pushUnwatched(c, rn, "approval", req.Command)
 
 		return s.awaitAnswer(ctx, rn, p, req, s.approvalTimeout(c))
 	}
+}
+
+// alreadyAnswered says a yes the person gave before answers the question too, and announces it in the
+// run, so what ran on that answer is still visible.
+func (s *Server) alreadyAnswered(c *conversation, rn *run, req agent.ApprovalRequest) bool {
+	// "Allow all commands for this session". Said once, it answers every later command question. The
+	// questions of spending another step budget and of accepting a PASS from a gate the run
+	// rewrote are not commands and are still asked.
+	notCommand := req.Rule == agent.BudgetRule || req.Rule == agent.GateRule
+	if !notCommand && c.autoApproving() {
+		who := ""
+		if req.Background {
+			who = "background agent " + req.Agent + ": "
+		}
+		rn.append(EventProgress,
+			progressEvent{Text: "approved (all commands allowed in this session): " + who + req.Command})
+		return true
+	}
+	// "Always allow this here", said in an earlier session of the project: answered the same
+	// way, and announced the same way.
+	if !notCommand && s.allAlwaysAllowed(c, req.Items()) {
+		rn.append(EventProgress, progressEvent{Text: "approved (always allowed in this project): " + req.Command})
+		return true
+	}
+	// The same line, said yes to earlier in this session, under a rule whose yes answers it
+	// again: a build or test run where nothing confines it, a shell line.
+	if !notCommand && c.linesApproved(req.Items()) {
+		rn.append(EventProgress, progressEvent{Text: "approved (already approved in this session): " + req.Command})
+		return true
+	}
+	return false
 }
 
 // awaitAnswer blocks until the open question is answered, the run is cancelled, or wait has passed
@@ -763,7 +783,12 @@ func (s *Server) awaitAnswer(
 		rn.deny(req, err)
 		return false, err
 	case <-ctx.Done():
-		// The run was cancelled while the question was open.
+		if rn.ctx.Err() == nil {
+			// Not the run but what asked is gone (an MCP server that stopped): the run goes on, and
+			// whoever is looking at the question must know it is over.
+			rn.append(EventApprovalDenied, approvalDeniedEvent{Command: req.Command, Reason: req.Reason, Rule: req.Rule,
+				Error: "the question was withdrawn: what asked it has stopped"})
+		}
 		return false, ctx.Err()
 	}
 }

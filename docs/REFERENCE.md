@@ -1412,7 +1412,7 @@ four seconds is worse than telling it four seconds are gone.
 | `GET /v1/sessions/{id}/events?from=N`  | Attach, from event `N` onwards.                                                                                                             |
 | `GET /v1/sessions/{id}/agents`         | The agents of the run in flight, or of the last run: `{"agents":[...]}`, `[]` when there were none.                                         |
 | `POST /v1/sessions/{id}/cancel`        | Stop the run in this conversation.                                                                                                          |
-| `POST /v1/sessions/{id}/runs/approval` | Answer the pending question, by `id`.                                                                                                       |
+| `POST /v1/sessions/{id}/runs/approval` | Answer the pending question, by `id`. One is asked at a time: the next is announced once the first is answered or over.                     |
 | `GET /v1/events`                       | What other pages changed: `event: sessions` (a turn started or ended, a session renamed or created) and `event: projects`; read them again. |
 
 **The run's agents.** A run can start agents of its own in the background. Their list

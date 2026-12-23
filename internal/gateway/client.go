@@ -84,11 +84,10 @@ type Client struct {
 	// answered remembers the approval questions this client already sent a verdict for.
 	//
 	// It exists because ONE question can arrive TWICE, and the gateway refuses the second answer
-	// with a 409 that kills the stream. A client that has just attached gets the pending question
+	// with a 409. A client that has just attached gets the pending question
 	// in its PREAMBLE, while the same run's log - written a moment later - also carries the
-	// approval event; whichever of the two arrives second is a duplicate. Answering it again is
-	// not merely wasteful: the 409 is a VERDICT on the stream, so the `done` behind it is never
-	// read and the client concludes the connection dropped.
+	// approval event; whichever of the two arrives second is a duplicate, and the person must not
+	// be asked it again.
 	//
 	// It records only what has been DELIVERED, not what has been seen. A reattaching client may
 	// legitimately need to send the same id again, because its previous answer can have been lost
@@ -1057,9 +1056,7 @@ func (c *Client) streamFollowing(ctx context.Context, sid, path string, progress
 // With NO approver installed the answer is no. It is the same rule the agent already follows: a
 // consequential command with nobody to ask is refused, and silence is not consent.
 func (c *Client) answerApproval(ctx context.Context, sid string, ask approvalEvent) error {
-	// A question that arrives twice is answered once. See the `answered` field for why this is not
-	// an optimisation: the gateway's 409 on a duplicate answer ends the STREAM, taking the run's
-	// last event - the `done` behind it - with it.
+	// A question that arrives twice is asked and answered once. See the `answered` field.
 	c.approverMu.Lock()
 	if c.answered != nil && c.answered[ask.ID] {
 		c.approverMu.Unlock()
@@ -1078,7 +1075,10 @@ func (c *Client) answerApproval(ctx context.Context, sid string, ask approvalEve
 	}
 
 	answer := map[string]any{"id": ask.ID, "approve": approve}
-	if err := c.do(ctx, http.MethodPost, scopedTo(sid, "/runs/approval"), answer, nil); err != nil {
+	err := c.do(ctx, http.MethodPost, scopedTo(sid, "/runs/approval"), answer, nil)
+	// A conflict is a question that is over: withdrawn, timed out or answered on another screen while
+	// this person read it. The run goes on without this answer, so its stream must too.
+	if err != nil && !statusIs(err, http.StatusConflict) {
 		return fmt.Errorf("the approval could not be sent back: %w", err)
 	}
 	// Recorded only AFTER it was delivered, so a verdict that never reached the gateway can be

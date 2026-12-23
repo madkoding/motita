@@ -535,6 +535,15 @@ test("an approval refused with nobody to ask is a warning in the conversation; t
   await hook.unmount();
 });
 
+test("a question that is over leaves the screen", async () => {
+  const { hook, rs, send } = await run();
+  await send("approval", { id: "q1", command: "make deploy" });
+  assert.equal(rs().approval?.id, "q1");
+  await send("approval_denied", { command: "make deploy", error: "withdrawn" });
+  assert.equal(rs().approval, null);
+  await hook.unmount();
+});
+
 test("withoutDraft drops only a trailing draft", () => {
   const list = [{ id: 1 }, { id: 2, draft: true }];
   assert.deepEqual(withoutDraft(list), [{ id: 1 }]);
