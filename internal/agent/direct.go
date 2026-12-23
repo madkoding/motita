@@ -102,6 +102,7 @@ type directRun struct {
 	broke int
 	// trail is what each round did, one line each, kept with the turn (see noteTrail).
 	trail []string
+	stallWatch
 }
 
 // direct runs a task in direct mode.
@@ -120,19 +121,24 @@ func (a *Agent) direct(ctx context.Context, t task.Task) TaskResult {
 	}
 	a.report("working directly...")
 	defer func() { r.res.DurationMS = time.Since(start).Milliseconds() }()
-	for round := 1; round <= a.maxSteps()*maxBudgetExtensions; round++ {
-		r.res.Attempts = round
-		a.noteRound(round)
+	for {
+		if why := a.spendBudget(ctx, r.res.Attempts, a.maxSteps(), ""); why != "" {
+			return r.end(why)
+		}
+		r.res.Attempts++
+		a.noteRound(r.res.Attempts)
 		if done := r.step(); done {
 			return r.res
 		}
 	}
-	return r.end(fmt.Sprintf("the task is not finished after %d rounds of tool calls", r.res.Attempts))
 }
 
 // end closes a run that did not pass, and fires the escalation the configuration states for one. A
 // person who cancelled knows already.
 func (r *directRun) end(reason string) TaskResult {
+	if r.ctx.Err() != nil {
+		reason = "the run was cancelled"
+	}
 	r.res.Reason = reason
 	r.a.report("%s", reason)
 	if r.ctx.Err() == nil {
@@ -185,15 +191,21 @@ func (r *directRun) step() bool {
 	if reply.WantsTools() {
 		r.used, r.workedSinceCheck = true, true
 		r.again, r.partial = 0, ""
-		for i, out := range r.a.directRunAll(r.ctx, reply.Calls, r.mem, r.res.Attempts) {
+		outs := r.a.directRunAll(r.ctx, reply.Calls, r.mem, r.res.Attempts)
+		stalled := r.stalled(reply.Calls, outs)
+		for i, out := range outs {
 			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: out, ToolCallID: reply.Calls[i].ID})
 		}
 		r.noteTrail(reply)
 		r.shrinkOutputs()
 		// A change is noted when it happens: one put back later is still judged by the gate.
 		r.a.unchanged(r.ctx, r.from)
-		return false
+		if stalled {
+			r.end(r.stallReason())
+		}
+		return stalled
 	}
+	r.stallWatch = stallWatch{}
 	return r.answer(strings.TrimSpace(r.partial + reply.Content))
 }
 
@@ -216,16 +228,30 @@ func (r *directRun) reconnect(err error) bool {
 	}
 }
 
-// failed ends the run on an error of the engine, or on the person's cancel, which reads as one.
+// directStallNote is what a round that repeats an earlier one is answered with.
+const directStallNote = "\n\n[These calls repeated an earlier turn exactly: the same calls, the same output. " +
+	"Repeating them again will not change anything. Do something different, or, if the request is done or " +
+	"cannot go on, stop calling tools and answer.]"
+
+// stalled notes a round that repeats an earlier one, tells the model when it keeps doing so, and
+// reports whether the run has to end on it.
+func (r *directRun) stalled(calls []llm.ToolCall, outs []string) bool {
+	var signature strings.Builder
+	for i, tc := range calls {
+		fmt.Fprintf(&signature, "%s %s\x00%s\x00", tc.Function.Name, tc.Function.Arguments, stallOutput(outs[i]))
+	}
+	r.note(signature.String(), false)
+	if r.repeats >= stallWarnAt {
+		outs[len(outs)-1] += directStallNote
+	}
+	return r.repeats >= stallStopAt
+}
+
+// failed ends the run on an error of the engine.
 func (r *directRun) failed(err error) bool {
 	reason := "could not reach the reasoning engine: " + err.Error()
-	switch {
-	case r.ctx.Err() != nil:
-		reason = "the run was cancelled"
-	case errors.Is(err, llm.ErrRefused):
+	if errors.Is(err, llm.ErrRefused) {
 		reason = err.Error()
-	default:
-		// The engine: said above.
 	}
 	r.end(reason)
 	return true

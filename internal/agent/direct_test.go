@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -200,25 +201,71 @@ func TestDirectModeSteeringAndEngineError(t *testing.T) {
 	}
 }
 
-// The real engine is used when none was set, and a run that never stops calling tools ends.
-func TestDirectModeBudgetAndDefaultEngine(t *testing.T) {
-	e, s := directAgent(t)
-	loop := []llm.StreamChunk{call("c", "shell", map[string]string{"command": "true"})}
-	e.agent.cfg.Agent.MaxSteps = 1
-	for i := 0; i < e.agent.maxSteps()*maxBudgetExtensions; i++ {
-		s.turns = append(s.turns, loop)
-	}
-	r := runDirect(e, "spin")
-	if r.Pass || !strings.Contains(r.Reason, "not finished") {
-		t.Fatalf("result: %+v", r)
-	}
-	if r.Attempts != e.agent.maxSteps()*maxBudgetExtensions {
-		t.Errorf("attempts = %d", r.Attempts)
-	}
-
+// The real engine is used when none was set.
+func TestDirectModeUsesTheAgentsEngine(t *testing.T) {
+	e, _ := directAgent(t)
 	e.agent.toolEngine = nil
 	if _, err := e.agent.directReply(context.Background(), nil); err == nil {
 		t.Error("the default engine (no server behind it) answered")
+	}
+}
+
+// numbered are n turns that each run a command of their own.
+func numbered(n int) [][]llm.StreamChunk {
+	turns := make([][]llm.StreamChunk, n)
+	for i := range turns {
+		turns[i] = []llm.StreamChunk{call("c", "shell", map[string]string{"command": fmt.Sprintf("echo r%c", 'a'+i)})}
+	}
+	return turns
+}
+
+// A run that used its rounds asks before it takes as many again, and one nobody can answer ends there.
+func TestDirectModeAsksForMoreRounds(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		approver        Approver
+		attempts, asked int
+		pass            bool
+	}{
+		{"nobody to ask", nil, 2, 0, false},
+		{"no", func(context.Context, ApprovalRequest) (bool, error) { return false, nil }, 2, 1, false},
+		{"yes", func(context.Context, ApprovalRequest) (bool, error) { return true, nil }, 6, 2, true},
+	} {
+		e, _ := directAgent(t, append(append(numbered(4),
+			[]llm.StreamChunk{call("w", "write_file", map[string]string{"path": "ok.txt", "content": "x"})}),
+			[]llm.StreamChunk{text("done")})...)
+		e.agent.cfg.Agent.MaxSteps = 2
+		asked := 0
+		e.agent.approver = nil
+		if c.approver != nil {
+			e.agent.approver = func(ctx context.Context, req ApprovalRequest) (bool, error) {
+				if req.Rule == BudgetRule {
+					asked++
+				}
+				return c.approver(ctx, req)
+			}
+		}
+		r := runDirect(e, "count")
+		if r.Attempts != c.attempts || asked != c.asked || r.Pass != c.pass {
+			t.Errorf("%s: asked %d times: %+v", c.name, asked, r)
+		}
+		if !c.pass && !strings.Contains(r.Reason, "2 rounds were used") {
+			t.Errorf("%s: %q", c.name, r.Reason)
+		}
+	}
+}
+
+// Calls repeated with the same result are pointed out to the model, then end the run.
+func TestDirectModeStopsARunThatRepeatsItself(t *testing.T) {
+	same := []llm.StreamChunk{call("c", "shell", map[string]string{"command": "echo same"})}
+	e, s := directAgent(t, same, same, same, same, same, same)
+	r := runDirect(e, "spin")
+	if r.Pass || r.Attempts != stallStopAt+1 || !strings.Contains(r.Reason, "the run stalled") {
+		t.Fatalf("result: %+v", r)
+	}
+	last := func(n int) string { return s.sent[n][len(s.sent[n])-1].Content }
+	if strings.Contains(last(stallWarnAt), directStallNote) || !strings.HasSuffix(last(stallWarnAt+1), directStallNote) {
+		t.Errorf("the model read %q, then %q", last(stallWarnAt), last(stallWarnAt+1))
 	}
 }
 

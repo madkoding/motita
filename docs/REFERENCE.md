@@ -253,7 +253,12 @@ the phases above. The sandbox, the policy and the approvals are the same, and so
   (except `git_commit`, which would have nothing to commit). `agent.on_failure` runs when the task
   does not pass, unless a person cancelled it.
 - An answer cut by the output limit is continued, and an empty reply is asked again, at most three
-  times in a row. A refusal ends the run with the provider's explanation.
+  times in a row. A refusal ends the run with the provider's explanation. A reply whose connection
+  drops half way is asked again, at most five times in a row.
+- After `agent.max_steps` rounds the run asks whether to go on, as above; with nobody to ask it ends
+  there. Rounds that repeat the same calls with the same output are pointed out to the model, and
+  end the run if it goes on repeating them.
+- What each round did is kept with the turn, so a run started again after a restart goes on from it.
 
 Direct mode does not read `agent.subtask_depth`, `agent.subtask_retries`, `agent.criteria_audit`,
 `agent.assume_first`, `agent.quick_plan` or `prompts`: they belong to the phases. A configuration that
