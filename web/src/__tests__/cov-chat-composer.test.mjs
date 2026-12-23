@@ -27,13 +27,6 @@ async function composer({
   const rs = {
     runningRef: { current: running },
     sessionRef: { current: session },
-    messages: [
-      { id: 1, kind: "kind", text: "placeholder" },
-      { id: 2, text: "kept" },
-    ],
-    setMessages(fn) {
-      rs.messages = fn(rs.messages);
-    },
   };
   const deps = {
     rs,
@@ -292,19 +285,15 @@ test("a message whose conversation could not be opened goes back to the field", 
 });
 
 test("Enter sends what the composer holds: a run, a shell line, the agents, or nothing", async () => {
-  const { c, run, hook, calls, rs } = await composer();
+  const { c, run, hook, calls } = await composer();
   // Nothing typed: nothing sent.
   await run((x) => x.handleKeydown(key("Enter")));
   assert.deepEqual(calls, []);
-  // Plain text starts a run and drops the placeholder.
+  // Plain text starts a run.
   await run((x) => x.onInput("  hello  "));
   assert.equal(c().shellMode, false);
   await run((x) => x.handleKeydown(key("Enter")));
   assert.deepEqual(calls.pop(), ["submit", "hello"]);
-  assert.deepEqual(
-    rs.messages.map((m) => m.id),
-    [2],
-  );
   assert.equal(c().input, "");
   // Tags go first; tags alone are sent alone.
   await run((x) => x.onInput("/plan the thing"));

@@ -214,8 +214,6 @@ export function useComposer({
       void sendInNewSession(text);
       return;
     }
-    // Remove placeholder messages (.kind) before the first real turn.
-    rs.setMessages((prev) => prev.filter((m) => m.kind !== "kind"));
     clear();
     stream.submit(text);
   };

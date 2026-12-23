@@ -207,7 +207,6 @@ export function useAppStore(api: Api, machine = "") {
       if (rs.runningRef.current) {
         return;
       }
-      rs.setMessages((prev) => prev.filter((m) => m.kind !== "kind"));
       void stream.submit(text);
     },
     [rs, stream],

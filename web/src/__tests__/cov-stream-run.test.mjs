@@ -102,6 +102,12 @@ test("a task is sent and its stream is drawn until the answer", async () => {
   const { h, cur, conv, states } = m;
   assert.equal(conv.followRef.current, cur().stream.followReconnect);
   assert.equal(conv.detachRef.current, cur().stream.detach);
+  // The notice of an empty conversation goes with its first message, whoever sends it.
+  await h.act(() =>
+    cur().rs.setMessages([
+      { id: 90, role: "agent", kind: "kind", text: "Nothing yet." },
+    ]),
+  );
   let done;
   await h.act(async () => {
     done = cur().stream.submit("hello", undefined, "shown text");

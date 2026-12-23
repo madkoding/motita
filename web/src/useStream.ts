@@ -436,8 +436,10 @@ export function useStream({ api, rs, lists, conv, setState, setToast }: Deps) {
     async (text: string, endpoint?: string, shown?: string) => {
       const sid = sessionRef.current;
       const link = openLink(linkRef, sid);
+      // The notes of a conversation with nothing in it yet go with its first message, whoever
+      // sends it.
       rs.setMessages((prev) => [
-        ...prev,
+        ...prev.filter((m) => m.kind !== "kind"),
         { id: rs.nextId(), role: "user", text, shown },
       ]);
       rs.setLiveThought(null);
