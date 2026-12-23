@@ -184,3 +184,60 @@ test("the settings, open during a run, are not drawn by its steps", async () => 
     ),
   );
 });
+
+test("a session that changed draws its own row of the sidebar", async () => {
+  const before = gateway.sessions;
+  gateway.sessions = before.map((s) =>
+    s.id === "s6" ? { ...s, title: "Renamed" } : { ...s },
+  );
+  const list = await drawsOf(() => feed.send("sessions", {}));
+  assert.match(root.querySelector(".sidebar, body").textContent, /Renamed/);
+  assert.equal(list.SessionRow, 1);
+  gateway.projects = [{ ...gateway.projects[0] }];
+  const same = await drawsOf(() => feed.send("projects", {}));
+  notDrawn(same, "ProjectGroup");
+});
+
+test("a row's menu and its rename draw that row alone", async () => {
+  const more = () => root.querySelectorAll("[data-row-menu-trigger]");
+  const open = await drawsOf(() => more()[1].click());
+  assert.ok(document.querySelector(".row-menu"));
+  assert.equal(open.SessionActions, 1);
+  notDrawn(open, "ProjectActions", "SessionRow");
+  const rename = await drawsOf(() =>
+    document.querySelector(".row-menu-item").click(),
+  );
+  assert.ok(root.querySelector(".session-row input"));
+  assert.equal(rename.SessionRow, 1);
+});
+
+test("the spinner of a session goes with its answer, whatever the list says meanwhile", async () => {
+  const spinning = () => root.querySelectorAll(".session-spinner.is-running");
+  assert.equal(spinning().length, 1);
+  const done = await drawsOf(() => run.send("done", { result: "It works." }));
+  assert.equal(spinning().length, 0);
+  assert.equal(done.SessionRow, 1);
+  // The gateway still holds the run for a moment: the list says so, and the row does not.
+  gateway.sessions = gateway.sessions.map((s) => ({ ...s, queued: 0 }));
+  await drawsOf(() => feed.send("sessions", {}));
+  assert.equal(spinning().length, 0);
+  gateway.sessions = gateway.sessions.map((s) => ({ ...s, running: false }));
+  await drawsOf(() => feed.send("sessions", {}));
+  // Another run starts there, from another window: its row says so.
+  gateway.sessions = gateway.sessions.map((s) => ({
+    ...s,
+    running: s.id === "s1",
+  }));
+  const again = await drawsOf(() => feed.send("sessions", {}));
+  assert.equal(spinning().length, 1);
+  assert.equal(again.SessionRow, 1);
+});
+
+test("opening another conversation draws the two rows it concerns", async () => {
+  const rows = () => [...root.querySelectorAll(".session-row")];
+  const chosen = () => rows().findIndex((r) => /bg-accent/.test(r.className));
+  assert.equal(chosen(), 0);
+  const open = await drawsOf(() => rows()[2].querySelector(".row-hit").click());
+  assert.equal(chosen(), 2);
+  assert.equal(open.SessionRow, 2);
+});

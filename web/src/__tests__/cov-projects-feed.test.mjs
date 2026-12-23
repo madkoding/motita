@@ -10,7 +10,7 @@ import { installDom, load, settle } from "./cov-settings-helpers.mjs";
 installDom("http://localhost/");
 
 const { useChangeFeed, FEED_FRESH_MS } = await load("useProjectFeed.ts");
-const { sessionFeed, whenVisible } = await load("poll.ts");
+const { keepRows, sessionFeed, whenVisible } = await load("poll.ts");
 const { h, render } = await import("preact");
 
 // feedResponse is a stream whose frames the test pushes one by one.
@@ -291,4 +291,28 @@ test("whenVisible runs a tick only while the tab is on screen", () => {
   state = "visible";
   tick();
   assert.equal(runs, 1);
+});
+
+test("a list read again keeps the rows that did not change", () => {
+  const prev = [
+    { id: "a", title: "A" },
+    { id: "b", title: "B" },
+  ];
+  const copy = (l) => structuredClone(l);
+  assert.equal(keepRows(prev, copy(prev)), prev, "nothing changed: same list");
+  const next = keepRows(prev, [
+    { id: "a", title: "A" },
+    { id: "b", title: "B2" },
+    { id: "c", title: "C" },
+  ]);
+  assert.equal(next[0], prev[0]);
+  assert.deepEqual(next[1], { id: "b", title: "B2" });
+  assert.equal(next[2].id, "c");
+  // A new order, or a row that left, is a new list of the same rows.
+  const turned = keepRows(prev, copy(prev).reverse());
+  assert.deepEqual(turned, [prev[1], prev[0]]);
+  assert.equal(turned[0], prev[1]);
+  const fewer = keepRows(prev, copy(prev.slice(0, 1)));
+  assert.notEqual(fewer, prev);
+  assert.equal(fewer[0], prev[0]);
 });

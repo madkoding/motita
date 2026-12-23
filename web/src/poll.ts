@@ -8,6 +8,18 @@ export function keepIfSame<T>(prev: T, next: T): T {
   return next;
 }
 
+// keepRows is keepIfSame for a list, row by row: the rows that hold the same data keep their
+// identity, and so does the list when all of them do and in the same order. One conversation that
+// starts running then draws its own row of the sidebar instead of every one of them.
+export function keepRows<T extends { id: string }>(prev: T[], next: T[]): T[] {
+  const had = new Map(prev.map((row) => [row.id, row]));
+  const rows = next.map((row) => keepIfSame(had.get(row.id) ?? row, row));
+  if (rows.length === prev.length && rows.every((row, i) => row === prev[i])) {
+    return prev;
+  }
+  return rows;
+}
+
 // visible says whether the page is on screen: a poll skips its tick while it is not, and the
 // change feed or the next visible tick brings the page up to date.
 export function visible(): boolean {

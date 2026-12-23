@@ -13,10 +13,13 @@ export { text, flush, jsonResponse } from "./dom-helpers.mjs";
 // The stand-in reads the store through the real hub (appHub.ts), as the app's components do.
 export const APP_STORE_STUB = `
 import { createContext } from "preact";
-import { useHubStore } from "${pathToFileURL(srcPath("appHub.ts")).href}";
+import { useHubStore, useHubValue } from "${pathToFileURL(srcPath("appHub.ts")).href}";
 export const AppCtx = createContext(null);
 export function useApp() {
   return useHubStore(AppCtx);
+}
+export function useAppValue(pick) {
+  return useHubValue(AppCtx, pick);
 }
 export function useAppStore(api) {
   return globalThis.covShellUseAppStore(api);

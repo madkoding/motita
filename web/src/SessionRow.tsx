@@ -1,10 +1,11 @@
 // One session row of the sidebar. On desktop the action buttons appear on hover; on mobile a long
 // press opens a context menu with Rename / Delete.
 import { useRef } from "preact/hooks";
+import { memo } from "preact/compat";
 import type { ComponentChildren } from "preact";
 import { t, tf } from "./i18n";
 import { choose } from "./choose";
-import { useApp } from "./appStore";
+import { useApp, useAppValue } from "./appStore";
 import { BodyPortal } from "./BodyPortal";
 import { useLongPress, useStopClicks } from "./domHooks";
 import { isImeKey } from "./a11y";
@@ -213,7 +214,7 @@ function SessionMenu({ s }: { s: SessionInfo }) {
 // SessionActions is the "⋯" button of a session row, and its menu while it is open.
 function SessionActions({ s }: { s: SessionInfo }) {
   const { menus } = useApp();
-  const open = menus.rowMenu?.id === s.id;
+  const open = useAppValue((app) => app.menus.rowMenu?.id === s.id);
   return (
     <div
       class={`row-actions relative flex-none${choose(open, " row-actions-open", "")}`}
@@ -381,10 +382,8 @@ function SessionSummary({ s, busy }: { s: SessionInfo; busy: boolean }) {
   );
 }
 
-// SessionRow draws one session row in the sidebar. The project-grouped layout and the
-// free-standing list share it.
-export function SessionRow({ s }: { s: SessionInfo }) {
-  const { rs, lists, actions, conv, menus } = useApp();
+function SessionRowBody({ s }: { s: SessionInfo }) {
+  const { conv, menus } = useApp();
   const rowRef = useRef<HTMLDivElement>(null);
   useLongPress(rowRef, (x, y) =>
     menus.setContextMenu({
@@ -395,7 +394,10 @@ export function SessionRow({ s }: { s: SessionInfo }) {
       y,
     }),
   );
-  const renaming = actions.renamingId === s.id;
+  // What the row shows of the app is asked as "is it me?", so opening a conversation or renaming
+  // one draws the rows it concerns and not the whole list.
+  const active = useAppValue((app) => app.rs.sessionId === s.id);
+  const renaming = useAppValue((app) => app.actions.renamingId === s.id);
   // `s.running` is the gateway's own answer about this conversation. The
   // local run is folded into the LIST at the two moments this tab knows
   // something the gateway has not said yet (see setRunningState), so a row
@@ -407,7 +409,9 @@ export function SessionRow({ s }: { s: SessionInfo }) {
   // disagree: the answer has been delivered to this tab but the turn's
   // goroutine has not returned, so the flag is still true for a moment. See
   // answeredRef.
-  const busy = s.running === true && !lists.answeredHere(s.id);
+  const busy = useAppValue(
+    (app) => s.running === true && !app.lists.answeredHere(s.id),
+  );
   // A thread keeps the `session-thread` class but no indent: every row of a project starts at the
   // same edge (the 16px step left only the main session aligned); the branch mark in its title
   // tells it apart. `mb-0.5` is the only gap between rows, here and in the loose list.
@@ -419,7 +423,7 @@ export function SessionRow({ s }: { s: SessionInfo }) {
         " session-thread",
         "",
       )} ${choose(
-        s.id === rs.sessionId,
+        active,
         "bg-accent/10 border border-accent/20",
         "hover:bg-white/5 border border-transparent",
       )}`}
@@ -455,3 +459,8 @@ export function SessionRow({ s }: { s: SessionInfo }) {
     </div>
   );
 }
+
+// SessionRow draws one session row in the sidebar. The project-grouped layout and the
+// free-standing list share it. Memoized: a list read again keeps the sessions that did not change
+// (keepRows), and their rows are left alone.
+export const SessionRow = memo(SessionRowBody);

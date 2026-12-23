@@ -3,7 +3,7 @@
 import type { VNode } from "preact";
 import { t, tf } from "./i18n";
 import { choose } from "./choose";
-import { useApp } from "./appStore";
+import { useApp, useAppValue } from "./appStore";
 import { RowMenu } from "./SessionRow";
 import {
   IconArchive,
@@ -149,7 +149,7 @@ function NestedRepoRow({ p, r }: { p: ProjectInfo; r: NestedRepo }) {
     (action) => void repoGit.repoAction(ref, action),
     (kind) => void repoGit.askAgent(ref, kind),
   );
-  const open = menus.rowMenu?.id === key;
+  const open = useAppValue((app) => app.menus.rowMenu?.id === key);
   const offMain = isOffMain(r);
   return (
     <div

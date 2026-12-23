@@ -12,7 +12,7 @@ import {
   SIDEBAR_KEY,
 } from "./appConst";
 import { initialSidebarOpen, isPhone } from "./viewport";
-import { keepIfSame, sessionFeed, visible } from "./poll";
+import { keepRows, sessionFeed, visible } from "./poll";
 
 // readCollapsed is the set of folded projects the browser remembers.
 function readCollapsed(): Set<string> {
@@ -161,7 +161,7 @@ export function useSessionList(api: Api, rs: RunState) {
       }
       const data = await res.json();
       const list: SessionInfo[] = data.sessions || [];
-      setSessions((prev) => keepIfSame(prev, list));
+      setSessions((prev) => keepRows(prev, list));
       // The gateway has now been asked, and it has answered. If it says the
       // conversation whose answer we already have is NOT running, the run slot
       // has been released - so the latch that was masking it has done its job
@@ -230,7 +230,7 @@ export function useSessionList(api: Api, rs: RunState) {
       const res = await api("/v1/projects");
       const data = await res.json();
       const list: ProjectInfo[] = data.projects || [];
-      setProjects((prev) => keepIfSame(prev, list));
+      setProjects((prev) => keepRows(prev, list));
       return list;
     } catch {
       return [];

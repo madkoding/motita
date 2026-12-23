@@ -2,7 +2,7 @@
 // of the page through a context, so each component reads what it draws.
 import { createContext } from "preact";
 import { useCallback, useMemo, useState } from "preact/hooks";
-import { useHubStore } from "./appHub";
+import { useHubStore, useHubValue } from "./appHub";
 import { useRunState } from "./useRunState";
 import { useToastStatus } from "./useToastStatus";
 import { useSessionList } from "./useSessionList";
@@ -295,4 +295,10 @@ export const AppCtx = createContext<unknown>(null);
 // useApp is the store, for a component under App: it draws again only when what it read changed.
 export function useApp(): Store {
   return useHubStore<Store>(AppCtx);
+}
+
+// useAppValue is one value worked out from the store: its component draws again only when that
+// value changes ("is this row the open one?"), whatever else moves in what it looked at.
+export function useAppValue<T>(pick: (store: Store) => T): T {
+  return useHubValue<Store, T>(AppCtx, pick);
 }
