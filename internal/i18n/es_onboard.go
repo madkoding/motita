@@ -7,6 +7,7 @@ package i18n
 // agenticCodingES opens the description of every Claude model tuned for agentic coding.
 const agenticCodingES = "programación agéntica, "
 
+// #nosec G101 -- this is translation text; "token" and "key" are words of it, not credentials.
 var esOnboard = map[string]string{
 	// The banner and the steps.
 	"%sWelcome! Let's connect motita to an AI model. It takes about a minute.\n": "%s¡Hola! Vamos a conectar motita a " +

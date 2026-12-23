@@ -2,6 +2,8 @@ package i18n
 
 // The lists of the terminal interface in Spanish: the menus each command opens, the first screen's
 // list, and the approval and questions windows (internal/tui).
+//
+// #nosec G101 -- this is translation text; "token" and "key" are words of it, not credentials.
 var esMenu = map[string]string{
 	// Why the interface does not work in the folder it was launched from.
 	"Not working in %s: %s. This conversation uses motita's own workspace instead.": "motita no trabaja en %s: %s. " +
