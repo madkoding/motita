@@ -519,7 +519,8 @@ llm:
 
 `/models` inside the interface shows the active provider, the model, whether a key is
 present (never the key itself) and the models the endpoint publishes, with the one in
-use marked; `/models <id>` switches to one for the session.
+use marked; `/models <id>` switches to one for the session. Where the terminal reads one key at a
+time, `/models` opens them as a list: `↑` `↓` choose, typing narrows it, `Enter` switches.
 
 ![Models and providers](screenshots/models.png)
 
@@ -741,31 +742,37 @@ A command that needs approval is asked about in a panel over the composer. The p
 terminal or a dialog) the keys and Enter stay where they were, and the answer is given with a click
 or by moving to the panel. When the answer does not reach the gateway the question comes back.
 
-The panel's second answer, **Always allow this here**, runs it
-and keeps that shape of command (its policy rule and program, `git push`, `npm install`) allowed
-in the project: later sessions of the project run it without asking, and the run says so
-(`approved (always allowed in this project): …`). It covers what was approved and not what stands
-beside it: every part of a later line, also inside a `$(…)`, a loop or a function, has to be silent on
-its own or have an "always" of its own. `git push --force` (and `--delete`, `--mirror`), an address
-written in the line, each server of a `curl` and each folder a `cd` leaves for are kept apart, and an
-MCP call is kept by its server and tool. There is no "always" for a program that runs whatever it is
-handed (`bash`, `python3`, `env`, `find`, `npx`…), a line that sets a variable which changes what
-runs, a redirection outside the workspace, a question an MCP server asks, a change to what git runs
-(rule `git-internals`) or a path among your keys (`protected-path`). The decision is kept in `approvals.json`
-beside the sessions (`scope: "project"` on `POST /v1/sessions/{id}/runs/approval` and on
-`/shell`). The gateway answers such a request with `Motita-Always-Allow: kept` (or `none` when the
-line has no shape to keep); a gateway from before the choice sends no header, and the page, when it
-is connected to one through Other computers, says that computer did not keep it and needs updating.
-"Allow all commands for this session" stays available through
-`POST /v1/sessions/{id}/auto-approve`. What the policy forbids stays forbidden. In the terminal
-the confirmation window's `a` key does the same for the folder the commands run in, kept in
-`~/.motita/approvals.json`; the transcript says when a command ran without asking.
+The panel's second answer, **Always allow in this session**, runs it and every later command of
+that session without asking, background agents included. The run says so for each one
+(`approved (all commands allowed in this session): …`), and the session keeps showing it with the
+way to take it back: a pill at the top of the web page, and in the terminal the top bar and
+`/approvals`. Another session asks as before. What the policy forbids stays forbidden, and the
+questions that are not about a command (another step budget, a gate the run rewrote, what an MCP
+server asks) are still asked. It is `scope: "session"` on `POST /v1/sessions/{id}/runs/approval` and
+on `/shell`, and `POST /v1/sessions/{id}/auto-approve` turns it on or off. In the terminal the
+approval window lists the answers (`↑` `↓` and `Enter`, or the `y`, `a` and `n` keys).
+
+The API also takes `scope: "project"`, which the interfaces no longer offer: it keeps that shape of
+command (its policy rule and program, `git push`, `npm install`) allowed in the project for good. The
+decisions made this way, or by earlier versions, still hold: they are in `approvals.json` beside the
+sessions, and in `~/.motita/approvals.json` for a terminal without a gateway, and deleting an entry
+takes it back. Such a decision covers what was approved and not what stands beside it: every part of
+a later line, also inside a `$(…)`, a loop or a function, has to be silent on its own or have a
+decision of its own. `git push --force` (and `--delete`, `--mirror`), an address written in the line,
+each server of a `curl` and each folder a `cd` leaves for are kept apart, and an MCP call is kept by
+its server and tool. None is kept for a program that runs whatever it is handed (`bash`, `python3`,
+`env`, `find`, `npx`…), a line that sets a variable which changes what runs, a redirection outside
+the workspace, a change to what git runs (rule `git-internals`) or a path among your keys
+(`protected-path`). The gateway answers a yes that covers more than its command with
+`Motita-Always-Allow: kept` (or `none` when the line has no shape to keep); a gateway from before the
+choice sends no header for a typed command, and the page, when it is connected to one through Other
+computers, says that computer did not keep it and needs updating.
 That window can open while you are writing: the keys go on with your message, and answer nothing,
 until you pause for a moment. The message then waits aside and comes back when the window closes.
 
 Two rules keep the questions to one per decision. When a round proposes two or more lines that need
 approval, they are asked about **together**, before the round runs: one card with every line, one
-answer for all (rule `batch`; "always allow" keeps each line's own shape). And a line the person
+answer for all (rule `batch`). And a line the person
 approved is not asked about again when the run proposes it word for word **in the same turn**
 (`approved earlier in this turn: …`); a declined line, a different line and the next turn still ask.
 A yes to a line asked about because nothing confines it, or because a shell or a writer could not be

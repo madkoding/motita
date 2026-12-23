@@ -63,6 +63,8 @@ ${flow("Cómo corre una tarea", [["Tú pides", "Escribe una tarea en modo Tarea"
 <ul>
 <li><kbd>Esc</kbd> detiene la tarea en curso.</li>
 <li>Un mensaje escrito mientras el agente trabaja queda en cola y se envía al terminar.</li>
+<li><kbd>&uarr;</kbd> <kbd>&darr;</kbd> y <kbd>Enter</kbd> eligen todo: comandos, modelos, conversaciones, hosts git, las preguntas del agente y sus aprobaciones. Escribir acorta la lista y <kbd>Esc</kbd> vuelve atrás.</li>
+<li>Aprueba un comando con <strong>permitir todos los comandos en esta sesión</strong> y motita deja de preguntar hasta que la sesión termine. <code>/approvals</code> lo deshace.</li>
 <li><code>/</code> abre la lista de comandos. <code>?</code> muestra todos los comandos y teclas. Una palabra suelta siempre es un mensaje, así que escribir <code>new</code> nunca ejecuta un comando por accidente.</li>
 <li>Un turno fallido muestra el error tal como ocurrió más una pista para lo primero que encuentran quienes empiezan: Ollama apagado, una clave rechazada, un modelo inexistente, un límite de uso.</li>
 </ul>
