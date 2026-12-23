@@ -185,9 +185,13 @@ type TUI struct {
 	// othersWorking is how many OTHER sessions of the gateway have a run in flight, as last asked.
 	// Guarded by draw: the poll beside the input loop writes it and the painter reads it.
 	othersWorking int
-	// following is the run followed on its own goroutine (followLiveRun), nil when there is none.
+	// following says a run is being followed on its own goroutine (followLiveRun).
 	// Guarded by draw, because that goroutine sets and clears it while the input loop reads it.
-	following *follow
+	following bool
+	// watching is the goroutine that follows the gateway's runs one after another (watchRuns).
+	watching *follow
+	// search is how the gateway's next run is looked for; the zero value is nextRunSearch.
+	search runSearch
 	// busy is true while a turn is in flight, which turns the status dot into a
 	// spinner; spin is the animation frame advanced on every repaint.
 	busy bool
@@ -340,6 +344,8 @@ func (t *TUI) Run(ctx context.Context) int {
 	// that unwinds through here — because a cleanup attached to one of them is a cleanup that
 	// leaks on the others.
 	defer t.clearOnExit()
+	// A run being followed goes on in the gateway, but nothing may paint after the screen is wiped.
+	defer t.leaveRuns()
 	// What the goroutines beside the loop posted while it was ending (the upgrade offer of a
 	// session that lasted an instant) is applied on the way out, after they were waited for.
 	defer t.applyPosted()
@@ -481,9 +487,9 @@ func (t *TUI) dispatchLine(ctx context.Context, line string) bool {
 		return quit
 	}
 
-	// A message typed while the agent works waits for it, instead of being lost or starting a
-	// second turn over the first.
-	if t.current != nil && strings.TrimSpace(line) != "" {
+	// A message typed while the agent works goes to it or waits for it, instead of being lost or
+	// starting a second turn over the first.
+	if (t.current != nil || t.followingRun()) && strings.TrimSpace(line) != "" {
 		t.queue(line)
 		return false
 	}

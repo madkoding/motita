@@ -773,7 +773,9 @@ A message typed while a task runs goes to the task (`POST /v1/sessions/{id}/stee
 reads it at its next step, it wins over the plan where they differ, and the turn's trail shows
 it as `you: …`. When nothing can read it (a plan, a task between steps) it is queued for the end
 of the turn, as `/queue` does. In the web UI Enter sends while a run works and Escape stops it;
-in the TUI a line typed during a task is added to it, and Esc stops it.
+in the TUI a line typed during a task is added to it, and Esc stops it. The TUI also says when
+the gateway queued the line or started a turn with it, and then follows that turn; a line the
+gateway did not confirm comes back to the input box and is never sent twice.
 
 After a task routed by auto mode, the suggestions the agent marks as needed (the request is
 not done or correct without them, they stay in scope and are safe to undo) are applied

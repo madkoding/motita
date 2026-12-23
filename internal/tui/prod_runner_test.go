@@ -339,8 +339,8 @@ func TestAStoppedTurnSaysItWasStopped(t *testing.T) {
 	tu.current = &turn{onDone: func(runOutcome) {}, tick: time.NewTicker(time.Hour)}
 	tu.queued = "next"
 	tu.endCurrent(context.Background(), runOutcome{err: wrapped})
-	if tu.draft != "next" || !strings.Contains(messageTexts(tu), "Stopped.") {
-		t.Errorf("draft = %q, want the queued message back in the input", tu.draft)
+	if tu.heldDraft != "next" || !strings.Contains(messageTexts(tu), "Stopped.") {
+		t.Errorf("held = %q, want the queued message back in the input", tu.heldDraft)
 	}
 }
 

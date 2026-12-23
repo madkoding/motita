@@ -141,13 +141,9 @@ func (t *TUI) runTaskAs(ctx context.Context, task, shown string) {
 // openTask shows the task, starts its run and opens the block its answer is written into, and
 // returns the turn that drives it.
 func (t *TUI) openTask(ctx context.Context, task, shown string) (context.Context, *turn) {
+	// A run followed from the gateway is driven from its own goroutine, and a new task replaces it.
+	t.takeOver()
 	t.addMessage(AuthorUser, shown)
-
-	// Cancel any previous run before starting a new one: a run followed from the gateway is
-	// driven from its own goroutine, and a new task replaces it.
-	if cancel := t.currentCancel(); cancel != nil {
-		cancel()
-	}
 
 	progress := make(chan string, 16)
 	runCtx, cancel := context.WithCancel(ctx)
@@ -400,11 +396,8 @@ func (t *TUI) runPlanAs(ctx context.Context, prompt, shown string) {
 		t.drawFrame()
 		return
 	}
+	t.takeOver()
 	t.addMessage(AuthorUser, shown)
-
-	if cancel := t.currentCancel(); cancel != nil {
-		cancel()
-	}
 
 	progress := make(chan string, 64)
 	runCtx, cancel := context.WithCancel(ctx)

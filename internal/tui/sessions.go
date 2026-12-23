@@ -301,7 +301,7 @@ func (t *TUI) followRunIfAny(ctx context.Context) {
 		// attach: the user is in the conversation and can read it.
 		t.addMessage(AuthorSystem, t.trf("the gateway could not be asked whether a turn is in flight: %s", err.Error()))
 	case running:
-		go t.followLiveRun(ctx, rc, live)
+		t.watchRuns(ctx, rc, live, false)
 	default:
 		// No turn in flight: there is nothing to follow.
 	}
@@ -315,22 +315,20 @@ func (t *TUI) followRunIfAny(ctx context.Context) {
 // progress lines overwrite and the outcome settles, and the SAME cancelRun field that Escape reads.
 // Sharing that field is what makes one key mean the same thing whether the run was started here or
 // elsewhere.
+//
+// What it changes in the view it hands to the input loop, which owns it: painted from here, a line of
+// the run was drawn while the loop was typing into the draft. ctx ends when the runs are left (see
+// leaveRuns), and from then on nothing of this one may land in what the view shows next.
 func (t *TUI) followLiveRun(ctx context.Context, rc RunController, live LiveRun) {
 	runCtx, cancel := context.WithCancel(ctx)
-	// Leaving the session ends this follow WITHOUT stopping the run (see detachRun), and waits for
-	// this goroutine to be done writing before the view is handed to another conversation.
-	f := &follow{leave: cancel, done: make(chan struct{})}
-	t.draw.Lock()
-	t.following = f
-	t.draw.Unlock()
-	defer func() {
-		t.draw.Lock()
-		if t.following == f {
-			t.following = nil
-		}
-		t.draw.Unlock()
-		close(f.done)
-	}()
+	defer cancel()
+	show := func(change func()) {
+		t.post(func() {
+			if ctx.Err() == nil {
+				change()
+			}
+		})
+	}
 
 	// Installed where Escape and Ctrl+C look for it, so the key does what it says in both cases.
 	// Without this, Escape during a followed run falls through to scrollToBottom and the turn keeps
@@ -344,6 +342,8 @@ func (t *TUI) followLiveRun(ctx context.Context, rc RunController, live LiveRun)
 	// The request is detached from the cancelled context, because a request made with a context
 	// that is already done would never leave the client.
 	t.setCancel(t.stopAndCancel(rc, cancel), runCtx)
+	t.setFollowing(true)
+	defer t.setFollowing(false)
 
 	progress := make(chan string, 16)
 	done := make(chan runOutcome, 1)
@@ -359,24 +359,56 @@ func (t *TUI) followLiveRun(ctx context.Context, rc RunController, live LiveRun)
 	// difference from a turn this interface started. The user arrived in the middle of this run:
 	// the lines already emitted are the record of what happened while they were away, and
 	// overwriting them would throw away exactly what they came back to read.
-	t.beginTurn()
-	t.advance()
-
-	outcome := t.awaitRun(runCtx, progress, done, func(p string) {
-		t.addProgress(p)
+	show(func() {
+		t.beginTurn()
+		t.advance()
 	})
+	line := func(p string) { show(func() { t.addProgress(p) }) }
+
+	// This is awaitRun for a run beside the input loop: the loop keeps the keys and the view, so a
+	// question is opened there and answered by its next line. Read from this goroutine as well, a key
+	// went to whichever of the two was faster. The follow ends when runCtx does, so done always comes.
+	var outcome runOutcome
+	for ended := false; !ended; {
+		select {
+		case p := <-progress:
+			line(p)
+		case c := <-t.approvalChannel():
+			show(func() { t.openConfirm(c) })
+		case outcome = <-done:
+			ended = true
+		}
+	}
 
 	// Whatever the run queued before it ended is still worth showing - the outcome can arrive while
 	// lines are in flight, and a select that saw the run finish first would leave them unread. It is
 	// the same drain runTask does, for the same reason.
-	drainProgress(progress, t.addProgress)
+	drainProgress(progress, line)
 
+	// The run is followed until its end is on the screen, or the next line typed would start a turn
+	// over it.
+	shown := make(chan struct{})
+	show(func() {
+		defer close(shown)
+		t.endFollowed(outcome)
+	})
+	select {
+	case <-shown:
+	case <-ctx.Done():
+	}
+}
+
+// endFollowed settles a followed run that ended. A question still open is its own, for no turn runs
+// beside it, and is closed: nobody waits for the answer any more.
+func (t *TUI) endFollowed(outcome runOutcome) {
+	if t.confirm != nil {
+		t.decideConfirm(false)
+	}
 	t.clearCancel()
-
 	var text string
 	switch {
 	case errors.Is(outcome.err, context.Canceled):
-		text = "cancelled."
+		text = t.tr("cancelled.")
 	case outcome.err != nil:
 		text = t.trf("the turn could not be followed: %v", outcome.err)
 	case outcome.result != "":
@@ -388,8 +420,8 @@ func (t *TUI) followLiveRun(ctx context.Context, rc RunController, live LiveRun)
 	t.endTurn()
 }
 
-// follow is a run this interface joined (followLiveRun): how to stop reading it, and when its
-// goroutine has stopped writing into the view.
+// follow is the goroutine that follows the runs of a session (watchRuns): how to end it, and when it
+// has ended.
 type follow struct {
 	leave context.CancelFunc
 	done  chan struct{}
@@ -420,22 +452,13 @@ func (t *TUI) detachRun() {
 		t.confirm = nil
 	}
 	if t.queued != "" {
-		if t.draft == "" {
-			t.draft = t.queued
-		}
+		t.giveBack(t.queued)
 		t.queued = ""
 	}
-	t.draw.Lock()
-	f := t.following
-	t.following = nil
-	t.draw.Unlock()
-	if f != nil {
-		f.leave()
-		select {
-		case <-f.done:
-		case <-time.After(detachWait):
-		}
+	if t.followingRun() {
+		t.confirm = nil // as above: the question is the run's
 	}
+	t.leaveRuns()
 	t.clearCancel()
 	t.draw.Lock()
 	t.busy = false

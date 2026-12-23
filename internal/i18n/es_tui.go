@@ -488,6 +488,10 @@ var esTUI = map[string]string{
 	// The queue while a task runs.
 	"Stopped. Your queued message was not sent; it is in the input box if it was empty.": "Detenido. Tu mensaje en " +
 		"cola no se envió; está en la caja de entrada si estaba vacía.",
+	"Queued in the gateway: it runs when the current turn ends.":  "En cola en el gateway: se ejecuta cuando termine el turno actual.",
+	"The turn had already ended: this message started a new one.": "El turno ya había terminado: este mensaje empezó uno nuevo.",
+	"The gateway did not confirm this message. It is in the input box if it was empty.": "El gateway no confirmó " +
+		"este mensaje. Está en la caja de entrada si estaba vacía.",
 	"Added to the turn in progress; it reads it now. Esc stops it.": "Añadido al turno en curso; " +
 		"lo lee ahora. Esc lo detiene.",
 	"Queued: it will be sent when the current task finishes. Esc stops the current one.": "En cola: se enviará cuando " +
