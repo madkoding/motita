@@ -751,79 +751,11 @@ func TestBaseNameHandlesPathsAndCase(t *testing.T) {
 	}
 }
 
-func TestSegmentationOfTheAwkwardShapes(t *testing.T) {
-	cases := []struct {
-		line     string
-		commands int
-		redirect int
-	}{
-		{"ls", 1, 0},
-		{"echo a > f.txt", 1, 1},
-		{"echo a >> f.txt", 1, 1},
-		{"cat x | wc -l", 2, 0},
-		{"a && b", 2, 0},
-		{"a ; b", 2, 0},
-		{"make 2>&1", 1, 1},
-		{"grep x < in.txt", 1, 1},
-		{"", 0, 0},
-		{"   ", 0, 0},
-		{`echo "no | pipe here"`, 1, 0},
-		{`grep -n "two words" f | wc -l`, 2, 0},
-		{"echo hi > f more", 1, 1},
-	}
-	for _, tc := range cases {
-		segs := lineSegments(tc.line)
-		commands, redirects := 0, 0
-		for _, s := range segs {
-			if s.redirect {
-				redirects++
-			} else {
-				commands++
-			}
-		}
-		if commands != tc.commands || redirects != tc.redirect {
-			t.Errorf("lineSegments(%q) = %d commands and %d redirects, want %d and %d (%#v)",
-				tc.line, commands, redirects, tc.commands, tc.redirect, segs)
-		}
-	}
-}
-
-// TestARedirectKeepsTheWordsAroundIt: `echo hi > f more` is ONE command with two arguments
-// and a redirection. Splitting it into two commands would classify `more` as a program.
-func TestARedirectKeepsTheWordsAroundIt(t *testing.T) {
-	segs := lineSegments("echo hi > f more")
-	var words []string
-	for _, s := range segs {
-		if !s.redirect {
-			words = append(words, s.words...)
-		}
-	}
-	if len(words) != 3 {
-		t.Fatalf("the command must keep every word, got %#v", words)
-	}
-	if words[0] != "echo" || words[1] != "hi" || words[2] != "more" {
-		t.Errorf("words = %#v", words)
-	}
-}
-
 func TestIsDigits(t *testing.T) {
 	cases := map[string]bool{"": false, "2": true, "10": true, "x": false, "2a": false}
 	for in, want := range cases {
 		if got := isDigits(in); got != want {
 			t.Errorf("isDigits(%q) = %v, want %v", in, got, want)
 		}
-	}
-}
-
-func TestLineSegmentsKeepQuotedArgumentsWhole(t *testing.T) {
-	segs := lineSegments(`grep -n "two words" f`)
-	if len(segs) != 1 {
-		t.Fatalf("one command, got %#v", segs)
-	}
-	// Re-reading the segment has to see the quoted argument as ONE argument, which is what
-	// a shell would do and what the program expects.
-	joined := strings.Join(segs[0].words, " ")
-	if !strings.Contains(joined, `"two words"`) {
-		t.Errorf("the quotes must survive segmentation so the argument stays whole: %q", joined)
 	}
 }

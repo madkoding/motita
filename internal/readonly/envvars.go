@@ -8,6 +8,7 @@ import "strings"
 // trace lines to it, even to a file the sandbox keeps read-only on a platform with none).
 func RunnerAssignment(assignment string) (string, bool) {
 	name, value, _ := strings.Cut(assignment, "=")
+	name, _, _ = strings.Cut(strings.TrimSuffix(name, "+"), "[") // `NAME+=value` and `NAME[0]=value`
 	if reason, ok := RunnerVariable(name); ok {
 		return reason, true
 	}

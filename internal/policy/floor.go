@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/madkoding/motita/internal/shellread"
 )
 
 // ---------------------------------------------------------------------------
@@ -35,16 +37,13 @@ func MandatoryInLine(line, dir string) (Decision, bool) {
 	}
 	// sh also starts a command after a newline, but only one outside a quote, a comment and a
 	// heredoc body: `git commit -m "a\n\nreboot ..."` and `cat > f << EOF` + `init()` run no
-	// command. The segment reader knows where those are, so each of its commands is scanned too.
-	main, docs := splitHeredocs(line)
-	for _, seg := range lineSegments(main) {
-		if seg.redirect {
-			continue
-		}
-		if d, hit := scanLine(strings.Join(seg.words, " "), dir); hit {
+	// command. The reader knows where those are, so each of its commands is scanned too.
+	commands, bodies := commandsOf(shellread.Read(line))
+	for _, words := range commands {
+		if d, hit := scanLine(strings.Join(words, " "), dir); hit {
 			return d, true
 		}
-		if d, hit := shellRuns(seg.words, docs, dir); hit {
+		if d, hit := shellRuns(words, bodies, dir); hit {
 			return d, true
 		}
 	}
@@ -53,22 +52,15 @@ func MandatoryInLine(line, dir string) (Decision, bool) {
 
 // shellRuns scans, as lines of their own, what a shell named in a segment runs: the words after
 // it (the payload of `sh -c` or `eval`, quoted newlines included) and the heredoc bodies.
-func shellRuns(words []string, docs []heredoc, dir string) (Decision, bool) {
+func shellRuns(words, bodies []string, dir string) (Decision, bool) {
 	i := slices.IndexFunc(words, func(w string) bool {
-		name := baseName(unquote(w))
+		name := baseName(w)
 		return isShellName(name) || name == "eval"
 	})
 	if i < 0 {
 		return Decision{}, false
 	}
-	texts := make([]string, 0, len(words)+len(docs))
-	for _, w := range words[i+1:] {
-		texts = append(texts, unquote(w))
-	}
-	for _, d := range docs {
-		texts = append(texts, d.body)
-	}
-	for _, text := range texts {
+	for _, text := range slices.Concat(words[i+1:], bodies) {
 		if d, hit := MandatoryInLine(text, dir); hit {
 			return d, true
 		}

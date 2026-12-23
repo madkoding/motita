@@ -41,32 +41,3 @@ func TestWhatALoopWrapsIsStillJudged(t *testing.T) {
 		}
 	}
 }
-
-func TestStripShellKeyword(t *testing.T) {
-	cases := []struct {
-		in     []string
-		rest   []string
-		syntax bool
-	}{
-		{[]string{"done"}, nil, true},
-		{[]string{"fi"}, nil, true},
-		{[]string{"for", "f", "in", "a"}, nil, true},
-		{[]string{"do", "cat", "f"}, []string{"cat", "f"}, false},
-		{[]string{"then", "do", "ls"}, []string{"ls"}, false},
-		{[]string{"do"}, nil, true},
-		{[]string{"ls", "-la"}, []string{"ls", "-la"}, false},
-		{nil, nil, true},
-	}
-	for _, c := range cases {
-		rest, syntax := stripShellKeyword(c.in)
-		if syntax != c.syntax || len(rest) != len(c.rest) {
-			t.Errorf("stripShellKeyword(%v) = %v, %v; want %v, %v", c.in, rest, syntax, c.rest, c.syntax)
-			continue
-		}
-		for i := range rest {
-			if rest[i] != c.rest[i] {
-				t.Errorf("stripShellKeyword(%v) = %v, want %v", c.in, rest, c.rest)
-			}
-		}
-	}
-}

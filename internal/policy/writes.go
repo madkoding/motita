@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/madkoding/motita/internal/readonly"
+	"github.com/madkoding/motita/internal/shellread"
 )
 
 // ---------------------------------------------------------------------------
@@ -28,12 +29,42 @@ func writingForm(command string, args []string, dir string) (Decision, bool) {
 	if len(targets) == 0 {
 		return Decision{}, false
 	}
-	if outside := firstOutside(targets, dir); outside != "" {
+	outside := firstOutside(targets, dir)
+	if name == "rm" && outside == "" {
+		outside = sharedTemp(targets)
+	}
+	if unseenMatters[name] && (expandsVariable(outside) || strings.HasPrefix(outside, tempMark)) {
+		return unresolvedTarget(fmt.Sprintf("%q", name), outside), true
+	}
+	if outside != "" {
 		return Decision{Ask, fmt.Sprintf("%q writes to %q, which is outside the directory this task "+
 			worksInFormat, name, outside, dir), "write-outside-workspace", false}, true
 	}
 	return Decision{Allow, fmt.Sprintf("%q writes inside the workspace (%s)", name, dir),
 		"write-inside-workspace", false}, true
+}
+
+// sharedTemp is the first target in the run's temporary directory that is not a file or folder the
+// line itself made there with mktemp. With $TMPDIR unset, `rm -rf $TMPDIR/x` deletes /x.
+func sharedTemp(targets []string) string {
+	for _, t := range targets {
+		if strings.HasPrefix(t, tempMark) && t != tempFile {
+			return t
+		}
+	}
+	return ""
+}
+
+// unseenMatters are the programs that delete, move or replace what they are given. A target of theirs
+// that is a variable is asked about wherever the agent may write, the whole disk included: nobody can
+// tell what is lost.
+var unseenMatters = map[string]bool{"rm": true, "rmdir": true, "mv": true, "cp": true, "ln": true,
+	"install": true, "tee": true, "truncate": true, "sed": true}
+
+// unresolvedTarget is the question about a command that writes to a place only the shell will know.
+func unresolvedTarget(what, target string) Decision {
+	return Decision{Ask, fmt.Sprintf("%s writes to %q, a value that is only known when it runs, so what is "+
+		"lost cannot be checked", what, target), "unresolved-target", false}
 }
 
 // writeTargets extracts the operands of the writers whose destination is in their
@@ -176,7 +207,10 @@ func firstOutside(targets []string, dir string) string {
 		if t == "" {
 			continue
 		}
-		if strings.HasPrefix(t, "~") || expandsVariable(t) {
+		if strings.HasPrefix(t, tempMark) && !strings.Contains(t, "..") {
+			continue // the run's own temporary directory, private to it (see temporary)
+		}
+		if strings.HasPrefix(t, "~") || strings.HasPrefix(t, tempMark) || expandsVariable(t) {
 			// A home path written with a tilde is outside by construction. A path with a
 			// variable in it (`"$HOME"`, `"$PWD/.."`) is wherever the shell puts it, which
 			// no check here can see; it is held to be outside so the user says where it goes.
@@ -235,22 +269,7 @@ func isInsideWorkspace(path, dir string) bool {
 	return firstOutside([]string{path}, dir) == ""
 }
 
-// expandsVariable reports whether the shell fills a variable in somewhere in the word: a `$`
-// followed by a name, a brace, a digit or a special parameter. The tokeniser refuses an unquoted
-// `$`, so the word comes from inside double quotes, where the shell still expands it; a lone `$`
-// (`"end$"`) is the character.
-func expandsVariable(word string) bool {
-	for i := strings.IndexByte(word, '$'); i >= 0 && i+1 < len(word); i = strings.IndexByte(word, '$') {
-		if startsExpansion(word[i+1]) {
-			return true
-		}
-		word = word[i+1:]
-	}
-	return false
-}
-
-// startsExpansion says c, right after a `$`, makes the shell expand something: a name, a brace, a
-// positional parameter or one of the special parameters (`$@ $* $# $? $! $$ $-`).
-func startsExpansion(c byte) bool {
-	return isNameRune(c) || c == '{' || strings.IndexByte("@*#?!$-", c) >= 0
-}
+// expandsVariable reports whether the shell fills in, somewhere in the word, a value that nobody can
+// see before the line runs. A `$` that the shell leaves as it is (`'{print $1}'`, `"end$"`) is a
+// character like any other.
+func expandsVariable(word string) bool { return strings.Contains(word, shellread.Dynamic) }

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/madkoding/motita/internal/readonly"
+	"github.com/madkoding/motita/internal/shellread"
 )
 
 // Two lines the policy used to ask about although it already allows what they do.
@@ -25,14 +26,15 @@ var shellScriptFlags = regexp.MustCompile(`^-[euxvn]+$`)
 // outside the workspace, a line handed with `-c`, or a shell reading its standard input is not
 // this rule's and is still asked about.
 func shellScriptDecision(name string, args []string, dir string) (Decision, bool) {
-	if !posixShells[name] {
+	if !posixShells[name] && name != "source" && name != "." {
 		return Decision{}, false
 	}
 	i := 0
 	for i < len(args) && shellScriptFlags.MatchString(args[i]) {
 		i++
 	}
-	if i >= len(args) || args[i] == "" || args[i][0] == '-' || !isInsideWorkspace(args[i], dir) {
+	if i >= len(args) || args[i] == "" || args[i][0] == '-' || strings.HasPrefix(args[i], tempMark) ||
+		!isInsideWorkspace(args[i], dir) {
 		return Decision{}, false
 	}
 	if outside := firstOutside(rmTargets(args[i+1:]), dir); outside != "" {
@@ -166,23 +168,31 @@ func (m Mode) shellLineDecision(name string, args []string, dir string) (Decisio
 	if i >= len(args) || !shellLineOption.MatchString(args[i]) || len(args) != i+2 {
 		return Decision{}, false
 	}
-	line := args[i+1]
+	// A value of the outer line that nobody can see is a part of the code nobody can see either: the
+	// rest is judged as it reads, and what is left is run as a script of the project would be.
+	line := strings.ReplaceAll(args[i+1], shellread.Dynamic, "$")
 	if strings.TrimSpace(line) == "" {
 		return Decision{}, false
 	}
 	d := m.DecideLine(line, dir)
 	d.Reason = fmt.Sprintf("the line %s runs is judged as written: %s", name, d.Reason)
+	if line != args[i+1] && d.Verdict == Allow {
+		d.Rule = "local-tool"
+	}
 	return d, true
 }
 
 // shellStateBuiltins change only the shell that runs the line: its options (`set -euo pipefail`,
 // `shopt -s nullglob`), its variables (`unset`, `declare`, `local`, `readonly`, `typeset`) and the
-// limits and mask of what it starts (`ulimit`, `umask`). They write no file, reach nothing and
+// limits and mask of what it starts (`ulimit`, `umask`), and `:`, `exit`, `wait`, `read` and their
+// kind, which only steer the line. They write no file, reach nothing and
 // start no program, so the line is judged by the commands around them. `eval`, `exec`, `source`,
 // `trap`, `alias` and `command` do run or rewire programs, and stay out of this table.
 var shellStateBuiltins = map[string]bool{
 	"set": true, "unset": true, "shopt": true, "declare": true, "typeset": true, "local": true,
-	"readonly": true, "ulimit": true, "umask": true,
+	"readonly": true, "ulimit": true, "umask": true, ":": true, "exit": true, "return": true,
+	"break": true, "continue": true, "shift": true, "wait": true, "times": true, "jobs": true,
+	"read": true, "getopts": true, "let": true,
 }
 
 // shellStateDecision allows a shellStateBuiltins command. A variable it sets goes through the

@@ -36,7 +36,7 @@ func TestAVariableThatChangesWhatRunsIsAQuestionHoweverItIsSet(t *testing.T) {
 		{"DEBUG=1", Allow, "assignment"},
 		{"A=1 B=2", Allow, "assignment"},
 		{"export CI=1 GOFLAGS", Allow, "export"},
-		{"=x ls", Allow, "reader"},
+		{"=x ls", Ask, "unclassified"},
 	}
 	for _, c := range cases {
 		d := Mode{Enforce: true}.DecideLine(c.line, dir)
@@ -60,14 +60,16 @@ func TestAPathWithAVariableIsNotInsideTheWorkspace(t *testing.T) {
 		want Verdict
 		rule string
 	}{
-		{`rm -rf "$HOME"`, Ask, "write-outside-workspace"},
-		{`rm -rf "${HOME}"`, Ask, "write-outside-workspace"},
-		{`rm -rf "$PWD/.."`, Ask, "write-outside-workspace"},
-		{`cp f "$X"`, Ask, "write-outside-workspace"},
+		{`rm -rf "$HOME"`, Ask, "unresolved-target"},
+		{`rm -rf "${HOME}"`, Ask, "unresolved-target"},
+		// What the line itself says is judged as if it were written in place.
+		{`rm -rf "$PWD/.."`, Deny, "mandatory"},
+		{`cp f "$X"`, Ask, "unresolved-target"},
 		{`touch "$1"`, Ask, "write-outside-workspace"},
-		{`echo hi > "$HOME/.bashrc"`, Ask, "write-outside-workspace"},
+		{`echo hi > "$HOME/.bashrc"`, Ask, "unresolved-target"},
 		{`cd "$HOME" && make`, Ask, "leaves-workspace"},
-		{`export X=/home/user; rm -rf "$X"`, Ask, "write-outside-workspace"},
+		{`export X=/home/user; rm -rf "$X"`, Deny, "mandatory"},
+		{`export X=/home/user/x; rm -rf "$X"`, Ask, "write-outside-workspace"},
 		// A lone `$` is the character.
 		{`touch "a$"`, Allow, "write-inside-workspace"},
 		{`touch "a$ b"`, Allow, "write-inside-workspace"},
@@ -79,13 +81,15 @@ func TestAPathWithAVariableIsNotInsideTheWorkspace(t *testing.T) {
 			t.Errorf("%q: got %s (%s), want %s (%s): %s", c.line, d.Verdict, d.Rule, c.want, c.rule, d.Reason)
 		}
 	}
+	// The reader marks what the shell fills in, so a `$` in a word is only that.
+	word := func(text string) string { return texts(simpleOf(`echo "` + text + `"`)[0].Words)[1] }
 	for _, w := range []string{"$HOME", "${X}", "a$1", "$?", "$$", "x$@y"} {
-		if !expandsVariable(w) {
+		if !expandsVariable(word(w)) {
 			t.Errorf("%q expands a variable", w)
 		}
 	}
-	for _, w := range []string{"", "$", "a$", "$ b", "end$", "$%", "a=b"} {
-		if expandsVariable(w) {
+	for _, w := range []string{"", "$", "a$", "$ b", "end$", "$%", "a=b", `\$HOME`} {
+		if expandsVariable(word(w)) {
 			t.Errorf("%q is the character", w)
 		}
 	}
@@ -106,7 +110,8 @@ func TestALoopOverTheWorkspaceBindsItsVariable(t *testing.T) {
 		{`for d in a b; do cd $d && make; done`, Allow},
 		{"for f in a b\ndo\n  touch \"$f.bak\"\ndone", Allow},
 		{`ls && for f in a; do rm "$f"; done`, Allow},
-		{`for f in /etc/x; do cat > "$f"; done`, Ask},
+		{`for f in /etc/x; do cat > "$f"; done`, Deny},
+		{`for f in /tmp/x; do cat > "$f"; done`, Ask},
 		{`for f in ../x; do rm -rf "$f"; done`, Ask},
 		{`for f in "$HOME"; do rm -rf "$f"; done`, Ask},
 		{`for f in $(ls); do rm "$f"; done`, Ask},
@@ -119,14 +124,5 @@ func TestALoopOverTheWorkspaceBindsItsVariable(t *testing.T) {
 		if d.Verdict != c.want {
 			t.Errorf("%q: got %s (%s: %s), want %s", c.line, d.Verdict, d.Rule, d.Reason, c.want)
 		}
-	}
-	if got := bindLoopVariables(`for f in a; do rm "$f"; done`, ""); got != `for f in a; do rm "$f"; done` {
-		t.Errorf("with no workspace nothing binds: %q", got)
-	}
-	if got := bindLoopVariables("for f in a; do ls; done", dir); got != "for f in a; do ls; done" {
-		t.Errorf("a line with no variable is left as it is: %q", got)
-	}
-	if got := replaceVariable("$f $fx ${f} $f", "f", "a"); got != "a $fx a a" {
-		t.Errorf("replaceVariable = %q", got)
 	}
 }
