@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -107,9 +108,9 @@ func TestALongMessageIsNotCutByTheTimeout(t *testing.T) {
 
 // The time a provider takes to say nothing counts against llm.transient_budget, not only the pauses.
 func TestSilentAttemptsSpendTheTransientBudget(t *testing.T) {
-	asked := 0
+	var asked atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		asked++
+		asked.Add(1)
 		_, _ = io.Copy(io.Discard, r.Body)
 		<-r.Context().Done()
 	}))
@@ -117,8 +118,8 @@ func TestSilentAttemptsSpendTheTransientBudget(t *testing.T) {
 	c := (&wire{Server: srv}).client(t, "anthropic", "claude-x")
 	c.cfg.Timeout, c.cfg.TransientBudget = 100*time.Millisecond, 250*time.Millisecond
 	_, err := c.Complete(context.Background(), []Message{{Role: "user", Content: "go"}})
-	if err == nil || asked < 2 || asked > 3 {
-		t.Errorf("%d requests, %v", asked, err)
+	if n := asked.Load(); err == nil || n < 2 || n > 3 {
+		t.Errorf("%d requests, %v", n, err)
 	}
 }
 

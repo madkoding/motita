@@ -309,6 +309,18 @@ func (s *Session) Overflowed(ctx context.Context) error {
 	s.mu.Lock()
 	s.Window = min(s.Window, EstimateTokens(s.messagesLocked()))
 	s.mu.Unlock()
+	return s.Fold(ctx)
+}
+
+// Fold compacts now, for a caller that has another way to make room when this one makes none
+// (CutLongParts): it fails when only the request could be folded, because that one stays.
+func (s *Session) Fold(ctx context.Context) error {
+	s.mu.Lock()
+	onlyRequest := s.turnAt == 1 && s.cutLocked() == 1
+	s.mu.Unlock()
+	if onlyRequest {
+		return errors.New("only the request and the messages kept verbatim are left")
+	}
 	return s.fold(ctx)
 }
 
@@ -398,18 +410,14 @@ func isNil(sum Summariser) bool {
 func (s *Session) compactionInput() ([]llm.Message, string, int, Summariser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	keep := s.KeepRecent
-	if keep < 1 {
-		keep = DefaultKeepRecent
-	}
-	cut := s.cutLocked(keep)
-	if cut < 1 || cut == s.turnAt && cut == 1 {
-		// Nothing to summarise: the window is smaller than the tail that must stay verbatim (and
-		// the request, which stays too), which no amount of summarising can fix. Reporting it is
-		// better than looping.
+	cut := s.cutLocked()
+	if cut < 1 {
+		// Nothing to summarise yet: the window is smaller than the tail that must stay
+		// verbatim, which no amount of summarising can fix. Reporting it is better than
+		// looping.
 		return nil, "", 0, nil, fmt.Errorf(
-			"the context is full but only %d messages are held, fewer than can be summarised with the last %d kept verbatim",
-			len(s.messages), keep)
+			"the context is full but only %d messages are held, fewer than the %d kept verbatim",
+			len(s.messages), s.keepLocked())
 	}
 	if s.Summariser == nil {
 		s.lastErr = ErrNoSummariser
@@ -418,13 +426,21 @@ func (s *Session) compactionInput() ([]llm.Message, string, int, Summariser, err
 	return append([]llm.Message(nil), s.messages[:cut]...), s.summary, s.compactions, s.Summariser, nil
 }
 
-// cutLocked is how many of the first messages a compaction that keeps the last keep ones folds, zero or
-// less when there are none to fold. A tool result whose assistant call is being removed goes too, or the
-// remaining history would start with an orphan the provider rejects. When that would take every
-// message, a round of more calls than the tail is long, that round is kept whole instead: its results
-// are the ones the model has not read yet. The caller holds the lock.
-func (s *Session) cutLocked(keep int) int {
-	cut := len(s.messages) - keep
+// keepLocked is how many of the newest messages stay verbatim.
+func (s *Session) keepLocked() int {
+	if s.KeepRecent < 1 {
+		return DefaultKeepRecent
+	}
+	return s.KeepRecent
+}
+
+// cutLocked is how many of the first messages a compaction folds, zero or less when there are none.
+// A tool result whose assistant call is being removed goes too, or the remaining history would start
+// with an orphan the provider rejects. When that would take every message, a round of more calls than
+// the tail is long, that round is kept whole instead: its results are the ones the model has not read
+// yet. The caller holds the lock.
+func (s *Session) cutLocked() int {
+	cut := len(s.messages) - s.keepLocked()
 	if cut < 1 {
 		return cut
 	}

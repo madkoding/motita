@@ -34,7 +34,7 @@ func (a *Agent) directTalk(system string) *session.Session {
 // makeRoom folds the older rounds when the conversation is close to the limit.
 func (r *directRun) makeRoom() {
 	if r.talk.NeedsCompaction() {
-		r.folded(r.talk.Compact(r.ctx))
+		r.folded(r.talk.Fold(r.ctx))
 	}
 }
 
