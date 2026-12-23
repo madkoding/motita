@@ -1009,6 +1009,16 @@ html[data-mode="light"] :is(.markdown-body pre, .term-screen, .term-drawer) {
   --k-ffe08a: initial;
 }
 
+/* A block of code is on the ground its colours were chosen for: opaque, because the well it has in
+ * dark mode is a tint, and over a light card that is a light ground. The accent (function names, the
+ * copy button) is a dark tone in light mode, so inside the block it is the palette's blue. */
+html[data-mode="light"] .markdown-body pre {
+  --bg-rgb: 16 16 24;
+  --color-accent: #8fe3ff;
+  --accent-rgb: 143 227 255;
+  background: var(--s1);
+}
+
 /* Light mode: the pale text colours index.css spells out, each as a darker tone of the same hue
  * (4.6:1 on the deepest light surface). A name is --k-<the dark hex>; dark mode leaves it unset and
  * the var() fallback is the original colour. */

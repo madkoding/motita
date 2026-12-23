@@ -181,6 +181,78 @@ test("the dark pale-text colours index.css spells out each have a light tone, an
   }
 });
 
+// varsIn returns the custom properties a CSS block declares.
+const varsIn = (body) =>
+  Object.fromEntries(
+    [...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [
+      m[1],
+      m[2].trim(),
+    ]),
+  );
+
+// Audit F149: the block kept its colours for a dark ground, and its ground was a tint of 6 % black
+// over a light card. The contrast is measured against the ground the block really has.
+test("code clears AA on the ground of its own block, in every palette", () => {
+  // resolve reads a colour through the variables of the block; one set to initial is its fallback.
+  const resolve = (value, vars) => {
+    const m = /^var\((--[\w-]+)(?:,\s*([^)]+))?\)$/.exec(value);
+    if (!m) {
+      return value;
+    }
+    const set = vars[m[1]];
+    return resolve(set && set !== "initial" ? set : m[2], vars);
+  };
+  const rgb = (hex) =>
+    [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  // over puts black at `alpha` over an opaque colour.
+  const over = (alpha, hex) =>
+    "#" +
+    rgb(hex)
+      .map((v) =>
+        Math.round(v * (1 - alpha))
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+  const colours = [
+    /\.markdown-body pre code \{[^}]*\n {2}color: ([^;]+);/.exec(index)[1],
+    ...[...index.matchAll(/\.markdown-body \.hljs-[^{]*\{([^}]*)\}/g)]
+      .map((m) => /color: ([^;]+);/.exec(m[1])?.[1])
+      .filter(Boolean),
+  ];
+  assert.ok(colours.length >= 8, "the highlight colours were found");
+  const k = Number(
+    /\.markdown-body pre \{[^}]*rgb\(0 0 0 \/ calc\(([\d.]+) \* var\(--well-k\)\)\)/.exec(
+      index,
+    )[1],
+  );
+  const shared =
+    /html\[data-mode="light"\] :is\(\.markdown-body pre[^{]*\{([^}]*)\}/;
+  const own = /html\[data-mode="light"\] \.markdown-body pre \{([^}]*)\}/.exec(
+    themes,
+  )[1];
+  for (const [name, d] of Object.entries(P)) {
+    let vars = d;
+    let grounds = ["--s0", "--s1", "--s2", "--s3"].map((s) =>
+      over(k * Number(d["--well-k"]), d[s]),
+    );
+    if (name.startsWith("light/")) {
+      vars = { ...d, ...varsIn(shared.exec(themes)[1]), ...varsIn(own) };
+      grounds = [resolve(/background: ([^;]+);/.exec(own)[1], vars)];
+      assert.match(grounds[0], /^#[0-9a-f]{6}$/, "the block is opaque");
+    }
+    for (const ground of grounds) {
+      for (const c of colours) {
+        const ratio = contrast(resolve(c, vars), ground);
+        assert.ok(
+          ratio >= AA,
+          `${name}: ${c} on ${ground} is ${ratio.toFixed(2)}:1`,
+        );
+      }
+    }
+  }
+});
+
 test("the page loads theme-init.js before anything paints, and the two theme lists agree", () => {
   const html = read("index.html");
   assert.match(html, /src="\/theme-init\.js"/);
