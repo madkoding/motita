@@ -195,6 +195,15 @@ agent:
   log_max_mb: 5                # size-based rotation
   log_backups: 3
   graceful_shutdown_timeout: 15s
+  # Model Context Protocol servers: programs the agent may use, each call asked about first.
+  # mcp:
+  #   - name: shop               # letters, digits, - and _
+  #     command: npx
+  #     args: [-y, "@example/shop-mcp"]
+  #     env: {SHOP_TOKEN: "..."} # added to PATH and HOME; nothing else of your environment is passed
+  #     dir: ""                  # where it starts. empty: ~/.motita/mcp. workspace: the project's folder,
+  #                              # only for repositories you trust (npx runs what it finds there first)
+  #     skills: false            # true: the model may read the skills this server serves
   # Failure action, run when a task runs out of retries without passing.
   # It runs inside the sandbox and leaves a trace for someone to review.
   on_failure:

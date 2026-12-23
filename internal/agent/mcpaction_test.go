@@ -82,6 +82,7 @@ func (f *fakeMCP) Call(ctx context.Context, name string, args json.RawMessage) (
 func mcpAgent(t *testing.T, answer bool) (*fixture, map[string]*fakeMCP, *[]ApprovalRequest) {
 	t.Helper()
 	e := fileAgent(t)
+	t.Setenv("HOME", t.TempDir())
 	fakes := map[string]*fakeMCP{"shop": {}, "db": {}}
 	old := startMCP
 	t.Cleanup(func() { startMCP = old })

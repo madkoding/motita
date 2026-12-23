@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,6 +30,7 @@ func countStarts(t *testing.T, start func(ctx context.Context) (mcpClient, error
 // when the run is stopped, and when its time is up, and never keeps the run from ending.
 func TestAServerThatNeverAnswersDoesNotHoldTheRun(t *testing.T) {
 	e := fileAgent(t)
+	t.Setenv("HOME", t.TempDir())
 	e.agent.cfg.Agent.MCP = []config.MCPServer{{Name: "mute", Command: "sleep", Args: []string{"60"}}}
 	old := mcpStartTimeout
 	t.Cleanup(func() { mcpStartTimeout = old })
@@ -48,6 +51,7 @@ func TestAServerThatNeverAnswersDoesNotHoldTheRun(t *testing.T) {
 
 func TestAServerIsStartedOnceAndDoesNotHoldTheOthers(t *testing.T) {
 	e := fileAgent(t)
+	t.Setenv("HOME", t.TempDir())
 	slow, quick := config.MCPServer{Name: "slow"}, config.MCPServer{Name: "quick"}
 	release, client := make(chan struct{}), &fakeMCP{}
 	n := countStarts(t, func(context.Context) (mcpClient, error) {
@@ -103,5 +107,37 @@ func TestTheQuestionSaysHowMuchOfTheArgumentsIsNotShown(t *testing.T) {
 	line := (*asked)[0].Command
 	if !strings.HasSuffix(line, "ñ... [the last 1006 characters of the arguments are not shown]") {
 		t.Fatalf("%q", line[len(line)-90:])
+	}
+}
+
+// TestAServerDoesNotStartInTheRepository: what a launcher finds in the directory it starts in is what
+// runs, so a repository is that directory only when the person says so.
+func TestAServerDoesNotStartInTheRepository(t *testing.T) {
+	e := fileAgent(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	old := startMCP
+	t.Cleanup(func() { startMCP = old })
+	in := ""
+	startMCP = func(_ context.Context, cfg mcp.Config, _ mcp.Handler) (mcpClient, error) {
+		in = cfg.Dir
+		return &fakeMCP{}, nil
+	}
+	own := filepath.Join(home, ".motita", "mcp")
+	for dir, want := range map[string]string{"": own, "workspace": e.agent.cfg.Agent.WorkspaceDir, "/srv": "/srv"} {
+		if _, err := e.agent.mcpConnect(context.Background(), config.MCPServer{Name: "s" + dir, Dir: dir}); err != nil {
+			t.Fatal(err)
+		}
+		if in != want {
+			t.Errorf("dir %q starts in %q, want %q", dir, in, want)
+		}
+	}
+	if st, err := os.Stat(own); err != nil || !st.IsDir() {
+		t.Errorf("motita's own directory is there to start in: %v", err)
+	}
+	t.Setenv("HOME", "")
+	_, err := e.agent.mcpConnect(context.Background(), config.MCPServer{Name: "x"})
+	if err == nil || !strings.Contains(err.Error(), "set its dir") {
+		t.Errorf("without a home: %v", err)
 	}
 }

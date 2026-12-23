@@ -1820,9 +1820,11 @@ agent:
       command: npx
       args: [-y, "@example/shop-mcp"]
       env: {SHOP_TOKEN: "..."}   # added to PATH and HOME; nothing else of your environment is passed
-      dir: ""                    # empty = the workspace
+      dir: ""                    # empty = ~/.motita/mcp; workspace = the project's folder
       skills: false              # true: the model may read the skills this server serves
 ```
+
+A server runs outside the sandbox, as you. It starts in a directory of motita's own (`~/.motita/mcp`), not in the project: a launcher such as `npx` first looks for the program in the directory it starts in, and a repository you only cloned must not choose what runs. For a server that has to work on the project, or a `command` that is a path inside it, set `dir: workspace` — with repositories you trust — or a path of your own.
 
 | Action | `command` | Result |
 |---|---|---|

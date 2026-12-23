@@ -17,13 +17,19 @@ type MCPServer struct {
 	// Env is added to a minimal environment (PATH and HOME): the person's own variables are not
 	// handed to a program they only connected.
 	Env map[string]string `yaml:"env"`
-	// Dir is the directory the server starts in; empty is the workspace.
+	// Dir is the directory the server starts in. Empty is a directory of motita's own (~/.motita/mcp):
+	// launchers like npx look for the program in the directory they start in first, so starting in
+	// the workspace would let a repository choose what runs, outside the sandbox. MCPWorkspaceDir is
+	// the workspace, for a server that needs it and a repository the person trusts.
 	Dir string `yaml:"dir"`
 	// Skills lets the model read the skills this server serves (instructions for using its tools
 	// well). They are written by whoever runs the server, so they are read only from a server the
 	// person marked here, and are never run.
 	Skills bool `yaml:"skills"`
 }
+
+// MCPWorkspaceDir is the value of MCPServer.Dir that stands for the workspace.
+const MCPWorkspaceDir = "workspace"
 
 // validateMCP checks the servers: a name each, unique, and a command to start.
 func (a *Agent) validateMCP() error {

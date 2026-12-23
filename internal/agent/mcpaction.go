@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -179,9 +181,9 @@ func (a *Agent) mcpConnect(ctx context.Context, s config.MCPServer) (mcpClient, 
 	if c := a.mcpLive(s.Name); c != nil {
 		return c, nil
 	}
-	dir := s.Dir
-	if dir == "" {
-		dir = a.cfg.Agent.WorkspaceDir
+	dir, err := a.mcpDir(s.Dir)
+	if err != nil {
+		return nil, err
 	}
 	cfg := mcp.Config{Name: s.Name, Command: s.Command, Args: s.Args, Env: s.Env, Dir: dir}
 	c, err := startMCP(start, cfg, mcp.Handler{Elicit: a.elicit})
@@ -192,6 +194,23 @@ func (a *Agent) mcpConnect(ctx context.Context, s config.MCPServer) (mcpClient, 
 	defer a.mcp.mu.Unlock()
 	a.mcp.clients[s.Name] = c
 	return c, nil
+}
+
+// mcpDir is the directory a server configured with dir starts in (see config.MCPServer.Dir).
+func (a *Agent) mcpDir(dir string) (string, error) {
+	switch dir {
+	case config.MCPWorkspaceDir:
+		return a.cfg.Agent.WorkspaceDir, nil
+	case "":
+		own := config.Dir()
+		if own == "" {
+			return "", errors.New("there is no home directory to start the server in: set its dir in agent.mcp")
+		}
+		own = filepath.Join(own, "mcp")
+		return own, os.MkdirAll(own, 0o700)
+	default:
+		return dir, nil
+	}
 }
 
 // lateStart is why a server did not start: err, or the time it was given when that is what ended and
