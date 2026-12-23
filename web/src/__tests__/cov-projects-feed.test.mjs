@@ -103,6 +103,58 @@ test("the tab coming back reads the projects, a hidden one does not", async () =
   await off();
 });
 
+// Audit F168: a browser gives one HTTP/1.1 server six connections for all its tabs, so a hidden tab
+// that kept its own could leave none for the one being looked at.
+test("a hidden tab lets its connection go, and follows again when it is shown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let state = "hidden";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => state,
+  });
+  const show = async (next) => {
+    state = next;
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await settle();
+  };
+  const signals = [];
+  let reads = 0;
+  // Like fetch, the fake answers with a stream that fails when its request is aborted.
+  const api = async (_path, { signal }) => {
+    signals.push(signal);
+    const body = new ReadableStream({
+      start: (c) =>
+        signal.addEventListener("abort", () => c.error(new Error("aborted"))),
+    });
+    return { ok: true, body };
+  };
+  const off = mount(api, async () => {
+    reads++;
+  });
+  await settle();
+  assert.equal(signals.length, 0, "a tab opened in the background waits");
+
+  await show("visible");
+  assert.equal(signals.length, 1);
+  assert.equal(sessionFeed.live, true);
+  assert.equal(reads, 1, "shown: read once, not again by the connect");
+
+  await show("hidden");
+  assert.equal(signals[0].aborted, true);
+  assert.equal(sessionFeed.live, false);
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(signals.length, 1, "hidden: it does not listen again");
+  assert.equal(reads, 1);
+
+  await show("visible");
+  assert.equal(signals.length, 2);
+  assert.equal(sessionFeed.live, true);
+  assert.equal(reads, 2, "what changed meanwhile is read on return");
+  await off();
+  assert.equal(signals[1].aborted, true);
+});
+
 test("a dropped feed is listened to again, a refused one too, and none while signed out", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const answers = [
