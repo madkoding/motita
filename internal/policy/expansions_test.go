@@ -64,7 +64,8 @@ func TestShellStateDecision(t *testing.T) {
 	if _, hit := shellStateDecision("declare", []string{"-x", "LD_PRELOAD=/x.so"}); hit {
 		t.Error("a variable that changes what runs is still asked about")
 	}
-	if d, hit := shellStateDecision("set", []string{"-euo", "pipefail"}); !hit || d.Verdict != Allow || d.Rule != "shell-state" {
+	if d, hit := shellStateDecision("set", []string{"-euo",
+		"pipefail"}); !hit || d.Verdict != Allow || d.Rule != "shell-state" {
 		t.Errorf("set -euo pipefail = %v %v", d, hit)
 	}
 }

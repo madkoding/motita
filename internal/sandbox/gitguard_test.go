@@ -89,7 +89,8 @@ func TestWhatGitRunsIsChangedOnlyWithApproval(t *testing.T) {
 	if _, there := os.Lstat(hook); there == nil || err != nil || strings.Contains(string(config), "pager") {
 		t.Errorf("the hook or the setting stayed: %v %s", err, config)
 	}
-	if out := shell(t, s, `git config --file "$HOME/.gitconfig" core.pager cat`, execx.Request{}); !strings.Contains(out, "undone") {
+	out = shell(t, s, `git config --file "$HOME/.gitconfig" core.pager cat`, execx.Request{})
+	if !strings.Contains(out, "undone") {
 		t.Errorf("the settings in the sandbox's home are git's too: %q", out)
 	}
 

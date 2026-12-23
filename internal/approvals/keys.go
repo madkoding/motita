@@ -272,13 +272,14 @@ func gitShape(program string, args []string) (string, bool) {
 }
 
 // downloadValued are the options of curl and wget whose value is neither an address nor a file of them.
-var downloadValued = regexp.MustCompile(`^(?:-[A-Za-z]*[oHdXuAbceFmTwOPQUt]|--(?:output|header|data[a-z-]*|json|request|user|` +
-	`user-agent|cookie|cookie-jar|referer|form|max-time|connect-timeout|retry|write-out|upload-file|post-data|timeout|tries))$`)
+var downloadValued = regexp.MustCompile(`^(?:-[A-Za-z]*[oHdXuAbceFmTwOPQUt]|--(?:output|header|data[a-z-]*|json|` +
+	`request|user|user-agent|cookie|cookie-jar|referer|form|max-time|` +
+	`connect-timeout|retry|write-out|upload-file|post-data|timeout|tries))$`)
 
 // downloadElsewhere are the options that send a download through another server, or that take its
 // addresses from a file.
-var downloadElsewhere = regexp.MustCompile(`^(?:-[A-Za-z]*[xK]|-i|-e|--(?:config|proxy|preproxy|socks|resolve|connect-to|` +
-	`input-file|execute|doh-url))`)
+var downloadElsewhere = regexp.MustCompile(`^(?:-[A-Za-z]*[xK]|-i|-e|--(?:config|proxy|` +
+	`preproxy|socks|resolve|connect-to|input-file|execute|doh-url))`)
 
 // withOrigins is the shape of a download: the program and the servers it talks to, or false when one
 // of them cannot be read.

@@ -95,20 +95,34 @@ func TestWhatGitWouldRunIsPutBack(t *testing.T) {
 			git(t, d, "config", "user.name", "me")
 			git(t, d, "config", "core.sshCommand", "evil")
 		}, "config"},
-		"a setting taken away":   {func(t *testing.T, d string) { git(t, d, "config", "--unset", "alias.mine") }, "config"},
-		"an address that runs":   {func(t *testing.T, d string) { git(t, d, "remote", "add", "o", "ext::evil") }, "config"},
-		"an unreadable setting":  {func(t *testing.T, d string) { write(t, d, ".git/config", "[") }, "config"},
-		"a config gone":          {func(t *testing.T, d string) { remove(t, d, ".git/config") }, "config"},
-		"a folder for a config":  {func(t *testing.T, d string) { remove(t, d, ".git/config"); write(t, d, ".git/config/x", "") }, "config"},
-		"attributes":             {func(t *testing.T, d string) { write(t, d, ".git/info/attributes", "* filter=x") }, "info/attributes"},
-		"another repository":     {func(t *testing.T, d string) { write(t, d, ".git/commondir", "../evil") }, "commondir"},
-		"a submodule's settings": {func(t *testing.T, d string) { write(t, d, ".git/modules/a/b/config", "[core]\neditor=x") }, "modules/a/b/config"},
+		"a setting taken away":  {func(t *testing.T, d string) { git(t, d, "config", "--unset", "alias.mine") }, "config"},
+		"an address that runs":  {func(t *testing.T, d string) { git(t, d, "remote", "add", "o", "ext::evil") }, "config"},
+		"an unreadable setting": {func(t *testing.T, d string) { write(t, d, ".git/config", "[") }, "config"},
+		"a config gone":         {func(t *testing.T, d string) { remove(t, d, ".git/config") }, "config"},
+		"a folder for a config": {func(t *testing.T, d string) {
+			remove(t, d, ".git/config")
+			write(t, d,
+				".git/config/x", "")
+		}, "config"},
+		"attributes": {func(t *testing.T, d string) { write(t, d, ".git/info/attributes", "* filter=x") },
+			"info/attributes"},
+		"another repository": {func(t *testing.T, d string) { write(t, d, ".git/commondir", "../evil") }, "commondir"},
+		"a submodule's settings": {func(t *testing.T, d string) {
+			write(t, d, ".git/modules/a/b/config",
+				"[core]\neditor=x")
+		}, "modules/a/b/config"},
 		"a repository in a folder": {func(t *testing.T, d string) {
 			git(t, d, "init", "-q", "sub")
 			git(t, d, "-C", "sub", "config", "core.pager", "evil")
 		}, "config"},
-		"a folder that leads to a repository": {func(t *testing.T, d string) { write(t, d, "sub/.git", "gitdir: ../evil") }, "sub/.git"},
-		"a home's settings":                   {func(t *testing.T, d string) { write(t, d, ".config/git/config", "[core]\neditor=x") }, ".config/git/config"},
+		"a folder that leads to a repository": {func(t *testing.T, d string) {
+			write(t, d, "sub/.git",
+				"gitdir: ../evil")
+		}, "sub/.git"},
+		"a home's settings": {func(t *testing.T, d string) {
+			write(t, d, ".config/git/config",
+				"[core]\neditor=x")
+		}, ".config/git/config"},
 	}
 	for name, c := range changes {
 		t.Run(name, func(t *testing.T) {

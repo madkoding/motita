@@ -38,9 +38,11 @@ const (
 
 // runFileAction carries out a write_file or edit_file action. It reports whether the kind was
 // one of them, what to show the model, and an error only for a REFUSAL (read-only mode, a path
-// outside the workspace, one that is kept from the agent or that the user did not approve): those are the run's rules, like a policy refusal. A search that does not
-// match is a fact about the file, shown to the model like a command's failing output.
-func (a *Agent) runFileAction(ctx context.Context, kind string, action Command) (handled bool, out string, refusal error) {
+// outside the workspace, one that is kept from the agent or that the user did not approve):
+// those are the run's rules, like a policy refusal. A search that does not match is a fact about the file, shown to the model like a command's failing output.
+func (a *Agent) runFileAction(ctx context.Context, kind string, action Command) (
+	handled bool, out string, refusal error,
+) {
 	if kind != "write_file" && kind != "edit_file" {
 		return false, "", nil
 	}

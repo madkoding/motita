@@ -261,7 +261,8 @@ func (m Mode) outside(targets []string, dir string) string {
 
 // isRelative says a path is taken from the folder the command runs in.
 func isRelative(t string) bool {
-	return t != "" && !filepath.IsAbs(t) && !strings.HasPrefix(t, "~") && !strings.HasPrefix(t, tempMark) && !expandsVariable(t)
+	return t != "" && !filepath.IsAbs(t) && !strings.HasPrefix(t, "~") && !strings.HasPrefix(t,
+		tempMark) && !expandsVariable(t)
 }
 
 // firstOutside returns the first target that resolves outside dir, or "" when every one of

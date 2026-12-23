@@ -112,8 +112,9 @@ func TestShapeOfACommand(t *testing.T) {
 func TestAYesCoversOnlyThePartsItNamed(t *testing.T) {
 	const out = "external-effect"
 	for line, want := range map[string][]string{
-		"git push origin main":                              {"git push"},
-		`git add -A && git commit -m "fix: a" && git push`:  {"unconfined-run: git add", "unconfined-run: git commit", "git push"},
+		"git push origin main": {"git push"},
+		`git add -A && git commit -m "fix: a" && git push`: {"unconfined-run: git add",
+			"unconfined-run: git commit", "git push"},
 		"cat a.txt | grep x && git push && git push --tags": {"git push"},
 		"CI=1 npm install x; npm test":                      {"npm install", "unconfined-run: npm test"},
 		"git push && curl https://host/x":                   {"git push", "curl https://host"},
@@ -206,7 +207,8 @@ func TestAnActionThatIsNotAShellLineHasAKeyOfItsOwn(t *testing.T) {
 // TestNoYesCoversTheKeysNorWhatGitRuns: those two questions are asked every time, alone or in a line.
 func TestNoYesCoversTheKeysNorWhatGitRuns(t *testing.T) {
 	dir := t.TempDir()
-	for _, line := range []string{"cp a .git/hooks/pre-push", "cp a /elsewhere/.ssh/config", "touch /elsewhere/x && cp a .git/config"} {
+	for _, line := range []string{"cp a .git/hooks/pre-push", "cp a /elsewhere/.ssh/config",
+		"touch /elsewhere/x && cp a .git/config"} {
 		for _, rule := range []string{policy.GitInternalsRule, policy.SecretsRule, "write-outside-workspace"} {
 			if keys, ok := KeysOf(rule, line, dir); ok {
 				t.Errorf("%s %q: %v", rule, line, keys)

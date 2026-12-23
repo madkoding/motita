@@ -17,7 +17,8 @@ import (
 func TestFileActionsKeepWhatCommandsKeep(t *testing.T) {
 	e := fileAgent(t)
 	home := t.TempDir()
-	box, err := sandbox.New(sandbox.Options{Dir: e.dir, FullDisk: true, HiddenPaths: []string{filepath.Join(home, "motita.yaml")}})
+	box, err := sandbox.New(sandbox.Options{Dir: e.dir, FullDisk: true,
+		HiddenPaths: []string{filepath.Join(home, "motita.yaml")}})
 	if err != nil {
 		t.Fatal(err)
 	}

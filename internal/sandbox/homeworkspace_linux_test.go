@@ -56,7 +56,8 @@ func TestAHomeAsWorkspaceKeepsItsSecrets(t *testing.T) {
 			t.Errorf("%s holds %q", name, got)
 		}
 	}
-	out := run(t, s, "cat project/a.txt notes.txt; ls; echo new > project/b.txt; echo more >> notes.txt; cat project/b.txt")
+	out := run(t, s, "cat project/a.txt notes.txt; ls; echo new > project/b.txt; "+
+		"echo more >> notes.txt; cat project/b.txt")
 	if !strings.Contains(out, "WORKNOTES") || !strings.Contains(out, "project\n") || !strings.HasSuffix(out, "new\n") {
 		t.Errorf("the work itself is as open as in any workspace: %q", out)
 	}
@@ -66,7 +67,8 @@ func TestAHomeAsWorkspaceKeepsItsSecrets(t *testing.T) {
 	if s.Readable(filepath.Join(home, ".motita", "auth", "openai")) || !s.Readable(filepath.Join(home, "notes.txt")) {
 		t.Error("the read tools follow the same rule")
 	}
-	if s.Writable(filepath.Join(home, ".git-credentials")) || s.Writable(filepath.Join(home, ".motita", "tools", "bin", "x")) ||
+	if s.Writable(filepath.Join(home, ".git-credentials")) ||
+		s.Writable(filepath.Join(home, ".motita", "tools", "bin", "x")) ||
 		!s.Writable(filepath.Join(home, "new.txt")) {
 		t.Error("the file actions follow the same rule")
 	}

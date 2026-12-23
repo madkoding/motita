@@ -14,7 +14,8 @@ func TestThrowingWorkAwayIsAQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked := []string{
-		"git checkout .", "git checkout -- :/", "git checkout HEAD -- ':(top)'", "git checkout -- '*'", "git checkout -qf main",
+		"git checkout .", "git checkout -- :/", "git checkout HEAD -- ':(top)'", "git checkout -- '*'",
+		"git checkout -qf main",
 		"git restore .", "git restore -SW .", "git restore " + dir, "git switch --discard main", "git switch -f main",
 		"git stash clear", "git stash drop", "git branch -D x", "git branch -d --force x", "git worktree remove -f x",
 		"git reflog expire --all", "git reflog delete HEAD@{1}", "git rm -rf .", "git -C sub checkout .",
@@ -22,8 +23,10 @@ func TestThrowingWorkAwayIsAQuestion(t *testing.T) {
 		"cd nowhere; rm -rf *", "cd sub; cd ..; rm -rf *", `find . ; trap 'rm -rf *' EXIT; cd sub`,
 	}
 	silent := []string{
-		"git checkout main", "git checkout -b fix", "git checkout -bfix", "git switch -cfix", "git checkout -- f", "git restore a b",
-		"git restore --staged .", "git restore -S .", "git checkout -b x -- ", "git stash", "git stash pop", "git branch -d x",
+		"git checkout main", "git checkout -b fix", "git checkout -bfix", "git switch -cfix", "git checkout -- f",
+		"git restore a b",
+		"git restore --staged .", "git restore -S .", "git checkout -b x -- ", "git stash", "git stash pop",
+		"git branch -d x",
 		"git worktree remove x", "git reflog", "git reflog show main", "git rm -r --cached .", "git rm f", "git rm -r sub",
 		"rm -rf sub", "rm -rf sub/*", "rm f", "rm *.o", "cd sub && rm -rf *", "cd web/dist && rm -rf ./*",
 	}
@@ -94,7 +97,8 @@ func TestWhereACopyLands(t *testing.T) {
 		"cp -t ../x a": Ask, "cp -rt../x a": Ask, "mv -vt ../x a": Ask, "cp --target-directory=../x a": Ask,
 		"cp --target ../x a": Ask, "ln -s -t ../x a": Ask, "install -m 755 -t ../x a": Ask, "install -d sub/n ../x": Ask,
 		"install -d ../x sub/n": Ask, "mv ../x .": Ask, "mv ../x -t sub": Ask, "mv a -- ../x": Ask,
-		"cp -t sub a b": Allow, "cp ../x -t sub": Allow, "cp -St ../x a": Allow, "install -mt ../x a": Allow, "cp a - -t": Allow,
+		"cp -t sub a b": Allow, "cp ../x -t sub": Allow, "cp -St ../x a": Allow, "install -mt ../x a": Allow,
+		"cp a - -t":   Allow,
 		"mv a -t sub": Allow, "cp ../x a": Allow, "mv a b": Allow, "install -m 755 a b": Allow, "cp a -- b": Allow,
 	} {
 		if d := m.DecideLine(line, dir); d.Verdict != want {

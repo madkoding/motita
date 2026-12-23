@@ -345,7 +345,8 @@ func TestReflogOnlyReads(t *testing.T) {
 			t.Errorf("git %v only reads: %s", args, why)
 		}
 	}
-	for _, args := range [][]string{{"reflog", "expire", "--all"}, {"reflog", "delete", "HEAD@{1}"}, {"reflog", "drop", "--all"}} {
+	for _, args := range [][]string{{"reflog", "expire", "--all"}, {"reflog", "delete", "HEAD@{1}"}, {"reflog", "drop",
+		"--all"}} {
 		if d := Check("git", args); d.Allowed || !strings.Contains(d.Reason, "reflog") {
 			t.Errorf("git %v erases the record: %+v", args, d)
 		}

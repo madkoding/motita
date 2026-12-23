@@ -592,9 +592,9 @@ func (s *Sandbox) holdsSecrets() bool {
 
 // secretsHint explains the price of a workspace that holds keys. The kernel's rules only grant, so what
 // is granted there is each thing that was in it, and not the folder.
-const secretsHint = "motita: this working directory holds keys or logins (it is a home directory), so a command nobody " +
-	"approved can change what is in its folders but not add an entry directly to it, nor to a folder that holds a " +
-	"key. Create the file with write_file, or work in a subfolder."
+const secretsHint = "motita: this working directory holds keys or logins (it is a home directory), so a command " +
+	"nobody approved can change what is in its folders but not add an entry directly to it, nor to a folder that " +
+	"holds a key. Create the file with write_file, or work in a subfolder."
 
 // tempHint says where a confined command can put temporary files. A model's habit is /tmp, which
 // is shared with every other program of the machine and so is not among the write roots: the kernel
