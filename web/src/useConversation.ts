@@ -10,7 +10,7 @@ import {
 } from "./appFormat";
 import { commandOf } from "./appParse";
 import { sessionFromNotice } from "./pushApi";
-import { keyed, restartFollow } from "./useRunState";
+import { keyed, placeholder, restartFollow } from "./useRunState";
 import type { RunState } from "./useRunState";
 import type { SessionList } from "./useSessionList";
 import type { Api } from "./prApi";
@@ -21,7 +21,6 @@ import {
 } from "./transcript";
 import type {
   ConfigView,
-  Message,
   SetStatus,
   ShellEntry,
   StepView,
@@ -29,7 +28,6 @@ import type {
 } from "./appTypes";
 import {
   NO_RESULT,
-  NOTHING_YET,
   SESSIONS_PATH,
   SHELL_LOG_MAX,
   STORAGE_KEY,
@@ -47,11 +45,6 @@ async function readTranscript(api: Api, id: string): Promise<TranscriptTurn[]> {
     throw new Error("the transcript answered " + res.status);
   }
   return (await res.json()).messages || [];
-}
-
-// placeholder is what a conversation with nothing in it yet shows.
-function placeholder(nextId: () => number): Message {
-  return { id: nextId(), role: "agent", text: NOTHING_YET, kind: "kind" };
 }
 
 // shellEntriesOf rebuilds the terminal history from the commands the checkpoints kept.

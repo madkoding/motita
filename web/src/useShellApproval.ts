@@ -14,6 +14,7 @@ import {
   APPROVAL_ARM_MS,
   APPROVAL_NO,
   APPROVAL_OPTIONS,
+  HTTP_CONFLICT,
   JSON_HEADERS,
   NEEDS_APPROVAL,
   NOT_KEPT,
@@ -74,6 +75,7 @@ export function useShellApproval({
 }: Deps) {
   const {
     sessionRef,
+    runningRef,
     nextId,
     setShellLog,
     setApproval,
@@ -179,12 +181,26 @@ export function useShellApproval({
     void runShellLine(pending.command, true, always);
   };
 
+  const answerFailed = () => {
+    setState("could not answer the approval", true);
+    setToast({
+      message: t("The approval could not be answered"),
+      type: "error",
+    });
+  };
+
+  // askedRef is the question on screen, for answerApproval, which is made only once.
+  const askedRef = useRef(approval);
+  askedRef.current = approval;
+
   // answerApproval sends the approval response.
   //
   // `always` is "always allow this here": the gateway keeps the shape of the command (its
   // rule and program) allowed in the project, so later sessions are not asked about it either.
+  // An answer that did not reach the gateway leaves the question unanswered, so it comes back.
   const answerApproval = useCallback(
     async (id: string, approve: boolean, always = false) => {
+      const asked = askedRef.current;
       setApproval(null);
       if (id.startsWith("shell:")) {
         answerShell(approve, always);
@@ -200,8 +216,12 @@ export function useShellApproval({
             choose(always, { id, approve, scope: "project" }, { id, approve }),
           ),
         });
-        // A refusal (the question was already answered, or the run is gone) is a failure too:
-        // the panel is closed, so the user must hear that the answer did not land.
+        // Refused because that question is over (answered elsewhere, or its run is gone): the panel
+        // stays closed, and the user hears that this answer did not land.
+        if (res.status === HTTP_CONFLICT) {
+          answerFailed();
+          return;
+        }
         if (!res.ok) {
           throw new Error(String(res.status));
         }
@@ -209,11 +229,10 @@ export function useShellApproval({
           setToast({ message: t(NOT_KEPT), type: "warning" });
         }
       } catch {
-        setState("could not answer the approval", true);
-        setToast({
-          message: t("The approval could not be answered"),
-          type: "error",
-        });
+        answerFailed();
+        if (sessionRef.current === sid && runningRef.current) {
+          setApproval((now) => now ?? asked);
+        }
       }
     },
     [runShellLine],

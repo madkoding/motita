@@ -398,6 +398,55 @@ test("the agent's questions are answered once, or for the whole session", async 
   await s.hook.unmount();
 });
 
+test("a question whose answer did not reach the gateway comes back, to be answered again", async () => {
+  let answer = () => json({ error: "bad gateway" }, 502);
+  const q = { id: "q1", question: "?", command: "rm -rf build" };
+  const s = await shell(() => answer(), { approval: q });
+  s.rs.runningRef.current = true;
+  const reply = async () => {
+    await s.rerender();
+    await s.c().answerApproval("q1", true);
+  };
+  await reply();
+  assert.equal(s.rs.approval, q);
+  answer = () => {
+    throw new Error("offline");
+  };
+  await reply();
+  assert.equal(s.rs.approval, q);
+  assert.equal(s.toasts.length, 2, "and the person is told each time");
+  // Another question is on screen by then: it stays.
+  const q2 = { id: "q2" };
+  answer = () => {
+    s.rs.approval = q2;
+    throw new Error("offline");
+  };
+  await reply();
+  assert.equal(s.rs.approval, q2);
+  // The question is over (answered in another tab), the run ended meanwhile, or the person is in
+  // another session: nothing comes back.
+  s.rs.approval = q;
+  answer = () => json({ error: "nothing is waiting" }, 409);
+  await reply();
+  assert.equal(s.rs.approval, null);
+  assert.equal(s.toasts.length, 4);
+  s.rs.approval = q;
+  answer = () => {
+    s.rs.runningRef.current = false;
+    throw new Error("offline");
+  };
+  await reply();
+  assert.equal(s.rs.approval, null);
+  s.rs.approval = q;
+  answer = () => {
+    s.rs.sessionRef.current = "s2";
+    throw new Error("offline");
+  };
+  await reply();
+  assert.equal(s.rs.approval, null);
+  await s.hook.unmount();
+});
+
 test('an "always allow" a gateway did not keep is said, for the agent\'s questions and typed lines', async () => {
   const KEPT = { headers: { "Motita-Always-Allow": "kept" } };
   let kept = false;

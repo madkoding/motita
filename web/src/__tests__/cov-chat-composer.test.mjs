@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { act, fakeApi, json, load, renderHook } from "./cov-chat-helpers.mjs";
 
-const { useComposer } = await load("useComposer.ts");
+const { useComposer, putBack } = await load("useComposer.ts");
 const { useSuggestions, answersPath, questionAnswersPath } =
   await load("useSuggestions.ts");
 
@@ -22,6 +22,8 @@ async function composer({
   nextSuggestion = "",
   session = "s1",
   startSession = async () => "s1",
+  // taken is whether the gateway takes what is sent to it.
+  taken = () => true,
 } = {}) {
   const calls = [];
   const rs = {
@@ -32,8 +34,14 @@ async function composer({
     rs,
     drawers: { showAgents: () => calls.push(["agents"]) },
     stream: {
-      submit: (t) => calls.push(["submit", t]),
-      sendWhileRunning: (t) => calls.push(["while", t]),
+      submit: async (t) => {
+        calls.push(["submit", t]);
+        return taken();
+      },
+      sendWhileRunning: async (t) => {
+        calls.push(["while", t]);
+        return taken();
+      },
       stopRun: () => calls.push(["stop"]),
     },
     runShellLine: async (c) => calls.push(["shell", c]),
@@ -284,6 +292,34 @@ test("a message whose conversation could not be opened goes back to the field", 
   assert.equal(c().input, "keep me");
 });
 
+test("a message the gateway did not take goes back to the field, ahead of what was typed since", async () => {
+  for (const running of [true, false]) {
+    let answer;
+    const { hook, c, run, calls } = await composer({
+      running,
+      taken: () => new Promise((r) => (answer = r)),
+    });
+    await run((x) => x.onInput("/plan the long message"));
+    await run((x) => x.handleKeydown(key("Enter")));
+    assert.equal(c().input, "", "the field is free at once");
+    assert.equal(calls.length, 1);
+    // The person writes on while it fails.
+    await run((x) => x.onInput("and this"));
+    await act(() => answer(false));
+    await settled();
+    assert.equal(c().input, "/plan the long message\nand this");
+    // Sent again and taken: it does not come back.
+    await run((x) => x.handleKeydown(key("Enter")));
+    await act(() => answer(true));
+    await settled();
+    assert.equal(c().input, "");
+    await hook.unmount();
+  }
+  assert.equal(putBack("a", ""), "a");
+  assert.equal(putBack("", "b"), "b", "a message of files only has no text");
+  assert.equal(putBack("a", " "), "a");
+});
+
 test("Enter sends what the composer holds: a run, a shell line, the agents, or nothing", async () => {
   const { c, run, hook, calls } = await composer();
   // Nothing typed: nothing sent.
@@ -396,7 +432,13 @@ async function answering(route) {
       rs.messages = fn(rs.messages);
     },
   };
-  const stream = { submit: async (...a) => sent.push(a) };
+  const stream = {
+    taken: true,
+    async submit(...a) {
+      sent.push(a);
+      return stream.taken;
+    },
+  };
   const ui = {
     reload: async () => {
       reloads += 1;
@@ -407,6 +449,7 @@ async function answering(route) {
   return {
     api,
     rs,
+    stream,
     sent,
     toasts,
     reloads: () => reloads,
@@ -441,6 +484,19 @@ test("answering questions keeps the answers, stores them, and sends them under t
     undefined,
   ]);
   assert.deepEqual(x.toasts, []);
+  await x.hook.unmount();
+});
+
+test("answers whose turn the gateway did not take unlock the card, to be sent once more", async () => {
+  const x = await answering(async () => json({}));
+  x.stream.taken = false;
+  await x.answerQuestions(
+    byTurn(x.rs, 4),
+    { answers: ["x"], request: "do it" },
+    "x",
+  );
+  assert.equal(x.sent.length, 1);
+  assert.equal(byTurn(x.rs, 4).questionAnswers, undefined);
   await x.hook.unmount();
 });
 

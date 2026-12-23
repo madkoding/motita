@@ -201,15 +201,21 @@ export function useAppStore(api: Api, machine = "") {
     local: voice.info?.local,
     approval: rs.approval,
   });
-  // Conversation mode sends what it heard as a new turn, the way the composer would.
+  // Conversation mode sends what it heard as a new turn, the way the composer would; words the
+  // gateway did not take are left in the composer.
+  const { giveBack } = composer;
   const sendHeard = useCallback(
     (text: string) => {
       if (rs.runningRef.current) {
         return;
       }
-      void stream.submit(text);
+      void stream.submit(text).then((taken) => {
+        if (!taken) {
+          giveBack(text);
+        }
+      });
     },
-    [rs, stream],
+    [rs, stream, giveBack],
   );
   useVoiceConversation({
     on: speech.prefs.conversation,

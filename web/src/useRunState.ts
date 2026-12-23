@@ -2,7 +2,7 @@
 // is doing right now, the commands it ran, the question it is waiting on and its agents.
 import { useCallback, useRef, useState } from "preact/hooks";
 import type { RunLink } from "./runLink";
-import { APPROVAL_NO } from "./appConst";
+import { APPROVAL_NO, NOTHING_YET } from "./appConst";
 import type {
   AgentInfo,
   CheckpointInfo,
@@ -19,6 +19,11 @@ let stepSeq = 0;
 export function keyed(step: StepView): StepView {
   stepSeq += 1;
   return { ...step, key: stepSeq };
+}
+
+// placeholder is what a conversation with nothing in it yet shows.
+export function placeholder(nextId: () => number): Message {
+  return { id: nextId(), role: "agent", text: NOTHING_YET, kind: "kind" };
 }
 
 export function useRunState() {

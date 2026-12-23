@@ -276,7 +276,17 @@ test("a refused turn says why, and says how to continue an integrated session", 
   const firstSubmit = cur().stream.submit;
   await h.act(() => cur().lists.setSessions([{ id: "s1", continuable: true }]));
   assert.equal(cur().stream.submit, firstSubmit);
-  await h.act(() => firstSubmit("x"));
+  let taken;
+  const send = async (submit) => {
+    taken = await submit("x");
+  };
+  await h.act(() => send(firstSubmit));
+  assert.equal(taken, false);
+  // The message the gateway did not take leaves the conversation: the sender gives it back.
+  assert.deepEqual(
+    cur().rs.messages.map((x) => [x.kind, x.text]),
+    [["kind", "Nothing yet. Ask for something below."]],
+  );
   assert.equal(toasts[0].message, "This session is already integrated");
   assert.equal(toasts[0].type, "warning");
   assert.match(toasts[0].detail, /Continue in the session menu/);
@@ -305,7 +315,19 @@ test("a refused turn says why, and says how to continue an integrated session", 
   m.routes["POST /v1/sessions/s1/run"] = () => {
     throw new Error("offline");
   };
-  await h.act(() => cur().stream.submit("x"));
+  await h.act(() =>
+    cur().rs.setMessages([{ id: 90, role: "user", text: "earlier" }]),
+  );
+  await h.act(() => send(cur().stream.submit));
+  assert.equal(taken, false);
+  assert.deepEqual(
+    cur().rs.messages.map((x) => x.text),
+    ["earlier"],
+  );
+  assert.deepEqual(toasts.at(-1), {
+    message: "the gateway refused the turn",
+    type: "error",
+  });
   assert.deepEqual(states.at(-2), ["the gateway refused the turn", true]);
   assert.equal(cur().rs.running, false);
   await h.unmount();
@@ -755,10 +777,11 @@ test("messages sent to a run in flight go to it, or are queued, and a queued one
       "POST /v1/sessions/s1/interrupt": () => res(200, {}),
     });
     const { h, cur, conv, toasts } = m;
+    let taken;
     await h.act(async () => {
-      cur().stream.sendWhileRunning("also this");
-      await tick();
+      taken = await cur().stream.sendWhileRunning("also this");
     });
+    assert.equal(taken, true);
     assert.deepEqual(
       m.calls.map((c) => [c.key, c.body]),
       [["POST /v1/sessions/s1/steer", '{"task":"also this"}']],
@@ -809,16 +832,16 @@ test("messages sent to a run in flight go to it, or are queued, and a queued one
     // Refused or unreachable: said, and nothing is followed.
     m.routes["POST /v1/sessions/s1/steer"] = () => res(409, {});
     await h.act(async () => {
-      cur().stream.sendWhileRunning("x");
-      await tick();
+      taken = await cur().stream.sendWhileRunning("x");
     });
+    assert.equal(taken, false);
     m.routes["POST /v1/sessions/s1/steer"] = () => {
       throw new Error("offline");
     };
     await h.act(async () => {
-      cur().stream.sendWhileRunning("y");
-      await tick();
+      taken = await cur().stream.sendWhileRunning("y");
     });
+    assert.equal(taken, false);
     assert.deepEqual(toasts, [
       { message: "the gateway refused the turn", type: "error" },
       { message: "the gateway refused the turn", type: "error" },
