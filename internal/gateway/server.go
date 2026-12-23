@@ -378,6 +378,9 @@ type Server struct {
 	// schedules persists the tasks that fire on their own. nil when no directory was
 	// configured, which means scheduling is off.
 	schedules *schedule.Store
+	// firingMu orders the firings of the scheduled tasks while each finds its conversation: see
+	// firingConversation.
+	firingMu sync.Mutex
 	// scheduleWG tracks the "run now" runs whose end is still to be written onto their task's
 	// record. See recordManualRun.
 	scheduleWG sync.WaitGroup

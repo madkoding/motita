@@ -1489,10 +1489,11 @@ last run. A task created at 10:00 with `every: 6h` fires at 16:00 — not immedi
 a gateway that restarted twice does not catch up on the firings it missed.
 
 **A task fires INTO a conversation that already exists**, named by `session_id` (the
-default one when the field is absent). Creating a conversation per firing would put a run
-in a place nobody opened, and the conversations the gateway holds are the only place a run
-can be watched: a scheduled turn appears in that session's transcript and is attachable
-exactly like one you started by hand.
+default one when the field is absent). A task of a project's session runs in a thread of its
+own there (`run_session_id`), opened by its first run and used by every later one, so its
+reports stay together and out of the conversation you work in; any other runs in the session
+itself. "Run now" uses the same conversation as the clock. A scheduled turn appears in that
+transcript and is attachable exactly like one you started by hand.
 
 **A task that is still running is not joined by the next firing.** The conversation's
 one-run-at-a-time rule applies, so a firing that arrives while the previous one is in

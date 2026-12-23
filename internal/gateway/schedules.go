@@ -385,7 +385,8 @@ func (s *Server) handleRunScheduleNow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, map[string]any{"schedule": viewOfSchedule(*rec, time.Now())})
 		return
 	}
-	c := s.conversationOf(rec.SessionID)
+	// Where a firing of the clock would run, so a task has one conversation however it is started.
+	c := s.firingConversation(*rec)
 	if c == nil {
 		writeError(w, http.StatusNotFound, fmt.Sprintf(
 			"there is no session %q to run this task in: edit the task or create the session again", rec.SessionID))
@@ -395,8 +396,11 @@ func (s *Server) handleRunScheduleNow(w http.ResponseWriter, r *http.Request) {
 	rn, started := s.startDetachedRun(c, rec.Task, rec.Kind, "", s.unattendedApprover(rec.ID))
 	if !started {
 		writeError(w, http.StatusConflict, fmt.Sprintf("%s (session %q, which is where this task fires)",
-			c.refusalOfRun(), rec.SessionID))
+			c.refusalOfRun(), c.id))
 		return
+	}
+	if c.id != rec.SessionID {
+		rec.RunSessionID = c.id // for the answer: a first run opened the thread just now
 	}
 	if !body.Wait {
 		s.scheduleWG.Go(func() { s.recordManualRun(rec.ID, rn) })
@@ -511,7 +515,15 @@ func (s *Server) schedulerFirer() schedule.Firer {
 // thread that was integrated is done with, so the next firing opens another. A session that is
 // no project's has no threads, and a gateway that cannot make sessions has only the one: their
 // firings still run in the task's session.
+//
+// One firing at a time asks, with the record as it is then: the clock and a person's "run now" would
+// otherwise open a thread each.
 func (s *Server) firingConversation(sc schedule.Schedule) *conversation {
+	s.firingMu.Lock()
+	defer s.firingMu.Unlock()
+	if now, err := s.schedules.Load(sc.ID); err == nil && now != nil {
+		sc = *now
+	}
 	if c := s.conversationOf(sc.RunSessionID); c != nil && !c.isMerged() {
 		return c
 	}
