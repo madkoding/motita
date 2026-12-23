@@ -97,8 +97,9 @@ func planDefaultLoops(cfg config.Config) int { return cfg.Agent.PlanToolRounds()
 // curator's LLM consolidation pass. It creates a *plan.Planner with only the
 // skill tools (no filesystem, no command execution), marked as a review fork
 // so save_skill sets created_by="agent". The planner is constructed with a nil
-// CommandRunner, which disables execute_command; the skill tools do not need
-// it. The soul is the review-specific prompt, not the normal operational prompt.
+// CommandRunner: the mark is what keeps every other tool from being offered or
+// run, and the skill tools do not need one. The soul is the review-specific
+// prompt, not the normal operational prompt.
 func buildSkillRunner(engine *llm.Client, procs *procedures.Store, soul string, maxLoops int) review.SkillRunner {
 	p := plan.New(engine, nil).
 		WithLoops(maxLoops).

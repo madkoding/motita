@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -390,20 +391,20 @@ func ResolveSoul(home string) string {
 
 // tools returns the tool definitions exposed to the model.
 func (p *Planner) tools() []llm.Tool {
-	tools := p.baseTools()
-	// The review fork and the curator work on the library alone, with its own four tools. Every
-	// other planner reaches everything it knows through recall and remember.
+	// The review fork and the curator work on the library alone, with its own four tools and no
+	// others: they are built without a runner, so they have no workspace to read or run anything
+	// in. Every other planner reaches everything it knows through recall and remember.
 	if p.IsReviewFork {
-		return append(tools, skillTools()...)
+		return skillTools()
 	}
-	tools = append(tools, knowledgeTools()...)
+	tools := append(p.baseTools(), knowledgeTools()...)
 	if p.web != nil {
 		tools = append(tools, fetchURLTool())
 	}
 	return tools
 }
 
-// baseTools are the tools every planner offers.
+// baseTools are the tools over the workspace, offered by every planner but the review fork.
 func (p *Planner) baseTools() []llm.Tool {
 	return []llm.Tool{
 		llm.NewTool("list_directory", "Lists the contents of a directory (files and subdirectories).",
@@ -437,6 +438,11 @@ func (p *Planner) baseTools() []llm.Tool {
 					"Set to true to search for a literal string instead of a regex (default: false)."),
 			}, "pattern")),
 	}
+}
+
+// isSkillTool says whether name is one of the four tools over the procedure library.
+func isSkillTool(name string) bool {
+	return slices.ContainsFunc(skillTools(), func(t llm.Tool) bool { return t.Function.Name == name })
 }
 
 // skillTools are the four tools over the procedure library, offered only to the review fork and
@@ -916,6 +922,11 @@ func (p *Planner) dispatchTool(ctx context.Context, tc llm.ToolCall) string {
 	}
 	if err := tc.Function.Cut(); err != nil {
 		return "Error: " + err.Error()
+	}
+	// A model can call a tool it was not offered. The review fork has no runner to run it with.
+	if p.IsReviewFork && !isSkillTool(tc.Function.Name) {
+		return fmt.Sprintf("Error: %q is not available here; use list_skills, search_skills, "+
+			"read_skill or save_skill", tc.Function.Name)
 	}
 	switch tc.Function.Name {
 	case "list_directory":
