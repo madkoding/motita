@@ -762,6 +762,38 @@ test("the memory lines are classed, worded and read back", async () => {
   );
 });
 
+test("the lines of a direct run are shown in the reader's language", async () => {
+  assert.equal(m.classifyProgress("task finished: ANCHOR_OK"), "synthesis");
+  const lines = {
+    "working directly...": "trabajando directamente...",
+    "you: use the other file": "tú: use the other file",
+    "the reply broke off half way (EOF (1)); asking again (1/3)":
+      "la respuesta se cortó a la mitad (EOF (1)); se pide otra vez (1/3)",
+    "the project's checks failed; handing them back (2/3)":
+      "las comprobaciones del proyecto fallaron; se le devuelven (2/3)",
+    "done claimed while a check is still failing; sending the run back to it (1/2)":
+      "dice que terminó, pero una comprobación sigue fallando; se le devuelve (1/2)",
+    "task finished: ANCHOR_OK": "tarea terminada: ANCHOR_OK",
+    "task finished: two\nlines": "tarea terminada: two\nlines",
+  };
+  await i18n.setLang("es");
+  try {
+    for (const [line, shown] of Object.entries(lines)) {
+      assert.equal(m.progressText(line), shown);
+    }
+    // A command, or words of the model, that only look like one of them stay as they are.
+    assert.equal(
+      m.progressText("I was working directly..."),
+      "I was working directly...",
+    );
+  } finally {
+    await i18n.setLang("en");
+  }
+  for (const line of Object.keys(lines)) {
+    assert.equal(m.progressText(line), line);
+  }
+});
+
 test("the words of an action are split from its command and shown in the reader's language", async () => {
   assert.deepEqual(m.splitDoing("doing: Running the tests\nrunning: go test"), {
     doing: "Running the tests",

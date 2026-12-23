@@ -47,7 +47,7 @@ export function MemoryModal() {
   );
   const cancelDelete = useCallback(() => askDelete(null), [askDelete]);
   return (
-    <ModalBackdrop onClose={close}>
+    <ModalBackdrop onClose={close} label={t("Memory")}>
       <div class="frosted rounded-2xl border border-white/10 w-full max-w-5xl p-3 md:p-5 shadow-2xl h-[92dvh] md:h-[85vh] flex flex-col">
         <div class="flex items-center gap-2 mb-3">
           <div class="min-w-0 flex-1">

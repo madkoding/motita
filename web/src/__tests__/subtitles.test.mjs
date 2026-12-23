@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { load } from "./tsx-hooks.mjs";
+import { indexCss } from "./styles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SECOND_LINE = "Tests pass.";
@@ -107,7 +108,7 @@ test("the app draws them above the approval panel and the composer, in the conve
 });
 
 test("the CSS keeps them legible on any background, out of the way, and still for less motion", () => {
-  const css = src("index.css");
+  const css = indexCss;
   const rule = (sel) => {
     const i = css.indexOf(sel + " {");
     assert.ok(i >= 0, sel);

@@ -281,12 +281,8 @@ export function NewProjectModal() {
   const { closeNewProject } = projects;
   const probe = useFolderProbe(api, projects.newProjectPath);
   return (
-    <ModalBackdrop onClose={closeNewProject}>
-      <dialog
-        open
-        class="app-dialog frosted rounded-2xl border border-white/10 w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto"
-        aria-label={t(NEW_PROJECT)}
-      >
+    <ModalBackdrop onClose={closeNewProject} label={t(NEW_PROJECT)}>
+      <div class="frosted rounded-2xl border border-white/10 w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div class="flex items-center gap-2 mb-4">
           <IconFolder size={20} class="text-accent" />
           <h2 class="text-base font-semibold">{t(NEW_PROJECT)}</h2>
@@ -310,7 +306,7 @@ export function NewProjectModal() {
           <MoreOptions />
         </div>
         <CreateButtons />
-      </dialog>
+      </div>
     </ModalBackdrop>
   );
 }

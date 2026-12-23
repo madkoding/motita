@@ -47,14 +47,14 @@ export default defineConfig({
       // is cached on first use by the worker's fetch handler, which stores what it serves.
       // Measured 2026-12-13: listing every script and font made the install pull 128 files and
       // 9 MB before the worker was active, on every new version, on a phone too.
+      // TestTheServiceWorkerPrecachesWhatThePageLoads fails when the page preloads a chunk, runs a
+      // script or draws its text with a face that none of these globs matches.
       injectManifest: {
         globPatterns: [
           "assets/index-*.{js,css}",
-          // The chunks the page preloads with the bundle (shared with the lazy dialogs).
-          // TestTheServiceWorkerPrecachesWhatThePageLoads fails when one is missing here.
-          "assets/{rolldown-runtime,preload-helper,jsxRuntime,defineProperty,errors}-*.js",
           "assets/i18n.es-*.js",
-          "Sansation-*.woff2",
+          "theme-init.js",
+          "IBMPlexSans-*.woff2",
           "JetBrainsMonoNerdFont-{Regular,Bold}.woff2",
           "chat-bg.webp",
         ],

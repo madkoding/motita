@@ -359,6 +359,19 @@ for (const M of forms) {
     assert.ok(frames.cancelled.length > cancelledBefore);
   });
 
+  test(`a second close during the fade does not leave the conversation hidden`, async () => {
+    frames.clear();
+    const c = await chat(msgs(1));
+    await act(() => c.out.current.requestModal(true));
+    await act(() => c.out.current.requestModal(false));
+    assert.equal(c.out.current.chatLoading, true, "held during the fade");
+    // The quiet window closes it again while it is on its way out.
+    await act(() => c.out.current.requestModal(false));
+    await act(() => tick(260));
+    assert.equal(c.out.current.chatLoading, false);
+    await c.unmount();
+  });
+
   test(`a message finishing its formulas keeps the view at the end, unless the reader left`, async () => {
     frames.clear();
     const c = await chat(msgs(2));

@@ -12,6 +12,7 @@ window.matchMedia = () => ({ matches: false });
 const { useRunState } = await source("useRunState.ts");
 const { useSessionList } = await source("useSessionList.ts");
 const { useStream } = await source("useStream.ts");
+const { openLink } = await source("runLink.ts");
 
 const enc = new TextEncoder();
 
@@ -102,6 +103,12 @@ test("a task is sent and its stream is drawn until the answer", async () => {
   const { h, cur, conv, states } = m;
   assert.equal(conv.followRef.current, cur().stream.followReconnect);
   assert.equal(conv.detachRef.current, cur().stream.detach);
+  // The notice of an empty conversation goes with its first message, whoever sends it.
+  await h.act(() =>
+    cur().rs.setMessages([
+      { id: 90, role: "agent", kind: "kind", text: "Nothing yet." },
+    ]),
+  );
   let done;
   await h.act(async () => {
     done = cur().stream.submit("hello", undefined, "shown text");
@@ -269,7 +276,17 @@ test("a refused turn says why, and says how to continue an integrated session", 
   const firstSubmit = cur().stream.submit;
   await h.act(() => cur().lists.setSessions([{ id: "s1", continuable: true }]));
   assert.equal(cur().stream.submit, firstSubmit);
-  await h.act(() => firstSubmit("x"));
+  let taken;
+  const send = async (submit) => {
+    taken = await submit("x");
+  };
+  await h.act(() => send(firstSubmit));
+  assert.equal(taken, false);
+  // The message the gateway did not take leaves the conversation: the sender gives it back.
+  assert.deepEqual(
+    cur().rs.messages.map((x) => [x.kind, x.text]),
+    [["kind", "Nothing yet. Ask for something below."]],
+  );
   assert.equal(toasts[0].message, "This session is already integrated");
   assert.equal(toasts[0].type, "warning");
   assert.match(toasts[0].detail, /Continue in the session menu/);
@@ -298,7 +315,19 @@ test("a refused turn says why, and says how to continue an integrated session", 
   m.routes["POST /v1/sessions/s1/run"] = () => {
     throw new Error("offline");
   };
-  await h.act(() => cur().stream.submit("x"));
+  await h.act(() =>
+    cur().rs.setMessages([{ id: 90, role: "user", text: "earlier" }]),
+  );
+  await h.act(() => send(cur().stream.submit));
+  assert.equal(taken, false);
+  assert.deepEqual(
+    cur().rs.messages.map((x) => x.text),
+    ["earlier"],
+  );
+  assert.deepEqual(toasts.at(-1), {
+    message: "the gateway refused the turn",
+    type: "error",
+  });
   assert.deepEqual(states.at(-2), ["the gateway refused the turn", true]);
   assert.equal(cur().rs.running, false);
   await h.unmount();
@@ -362,6 +391,54 @@ test("leaving a session lets go of its run, which keeps going in the gateway", a
   await h.unmount();
 });
 
+test("an answer being written ends with its link: nothing of it is drawn in the next session, or after the run", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  try {
+    const b = body();
+    const m = await mount({ "POST /v1/sessions/s1/run": () => streamRes(b) });
+    const { h, cur } = m;
+    const texts = () => cur().rs.messages.map((x) => x.text);
+    const later = () => h.act(() => mock.timers.tick(2000));
+    await h.act(async () => {
+      void cur().stream.submit("hello");
+      await tick();
+    });
+    // The second snapshot waits for its draw when the reader opens another session.
+    await h.act(async () => {
+      b.push(ev("answer", { text: "of s1" }));
+      b.push(ev("answer", { text: "of s1, longer" }));
+      await tick();
+    });
+    assert.deepEqual(texts(), ["hello", "of s1"]);
+    await h.act(() => {
+      cur().stream.detach();
+      cur().rs.sessionRef.current = "s2";
+      cur().rs.clearConversation();
+    });
+    await later();
+    assert.deepEqual(texts(), [], "s2 shows nothing of s1");
+
+    // The same when the run on screen ends with a draw waiting.
+    const b2 = body();
+    m.routes["POST /v1/sessions/s2/run"] = () => streamRes(b2);
+    await h.act(async () => {
+      void cur().stream.submit("again");
+      await tick();
+    });
+    await h.act(async () => {
+      b2.push(ev("answer", { text: "half" }));
+      b2.push(ev("answer", { text: "half an answer" }));
+      await tick();
+    });
+    await h.act(() => cur().stream.finish());
+    await later();
+    assert.deepEqual(texts(), ["again"]);
+    await h.unmount();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("detach uses the stream's own session when the run's is not known", async () => {
   const m = await mount({});
   const { h, cur } = m;
@@ -369,7 +446,7 @@ test("detach uses the stream's own session when the run's is not known", async (
   // A run followed (not started) by this tab: only the link knows its session.
   await h.act(() => {
     cur().rs.runningRef.current = true;
-    cur().rs.linkRef.current = { sid: "s2", ctrl: new AbortController() };
+    openLink(cur().rs.linkRef, "s2");
   });
   await h.act(() => cur().stream.detach());
   assert.deepEqual(
@@ -700,10 +777,11 @@ test("messages sent to a run in flight go to it, or are queued, and a queued one
       "POST /v1/sessions/s1/interrupt": () => res(200, {}),
     });
     const { h, cur, conv, toasts } = m;
+    let taken;
     await h.act(async () => {
-      cur().stream.sendWhileRunning("also this");
-      await tick();
+      taken = await cur().stream.sendWhileRunning("also this");
     });
+    assert.equal(taken, true);
     assert.deepEqual(
       m.calls.map((c) => [c.key, c.body]),
       [["POST /v1/sessions/s1/steer", '{"task":"also this"}']],
@@ -754,16 +832,16 @@ test("messages sent to a run in flight go to it, or are queued, and a queued one
     // Refused or unreachable: said, and nothing is followed.
     m.routes["POST /v1/sessions/s1/steer"] = () => res(409, {});
     await h.act(async () => {
-      cur().stream.sendWhileRunning("x");
-      await tick();
+      taken = await cur().stream.sendWhileRunning("x");
     });
+    assert.equal(taken, false);
     m.routes["POST /v1/sessions/s1/steer"] = () => {
       throw new Error("offline");
     };
     await h.act(async () => {
-      cur().stream.sendWhileRunning("y");
-      await tick();
+      taken = await cur().stream.sendWhileRunning("y");
     });
+    assert.equal(taken, false);
     assert.deepEqual(toasts, [
       { message: "the gateway refused the turn", type: "error" },
       { message: "the gateway refused the turn", type: "error" },

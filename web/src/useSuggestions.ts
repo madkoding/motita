@@ -92,8 +92,7 @@ export function useSuggestions(
     shown?: string,
   ): Promise<boolean> => {
     if (rs.sessionRef.current === sid) {
-      await stream.submit(text, taskPath(sid), shown);
-      return true;
+      return stream.submit(text, taskPath(sid), shown);
     }
     try {
       const res = await api(taskPath(sid), {

@@ -251,7 +251,7 @@ function ProgressView({ p }: { p: UpgradeProgressEvent }) {
 export function UpgradeModal() {
   const { upgradeBusy, upgradeProgress, closeUpgradeIfIdle } = useApp().updates;
   return (
-    <ModalBackdrop onClose={closeUpgradeIfIdle}>
+    <ModalBackdrop onClose={closeUpgradeIfIdle} label={t("Upgrade Motita")}>
       <div class="frosted rounded-2xl border border-white/10 w-full max-w-md p-5 shadow-2xl">
         <div class="flex items-center gap-2 mb-4">
           <IconDownload size={20} class="text-accent" />

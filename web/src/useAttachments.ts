@@ -58,9 +58,12 @@ export function useAttachments(
       prev.filter((a) => !(a.sid === sessionId && a.file.path === path)),
     );
 
-  const clearAttachments = () => {
+  // takeAttachments empties the list, and answers how to put back the files it held.
+  const takeAttachments = () => {
+    const taken = stored.filter((a) => a.sid === sessionId);
     setStored((prev) => prev.filter((a) => a.sid !== sessionId));
     setAttachError("");
+    return () => setStored((prev) => [...taken, ...prev]);
   };
 
   return {
@@ -69,6 +72,6 @@ export function useAttachments(
     attachError,
     attachFiles,
     removeAttachment,
-    clearAttachments,
+    takeAttachments,
   };
 }

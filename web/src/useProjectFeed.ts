@@ -3,6 +3,11 @@
 // reads the projects again. The feed also reads them when it (re)connects and when the tab comes
 // back to the front, which is when a page may have missed something.
 //
+// Only a tab on screen holds the connection. A browser opens at most six to one HTTP/1.1 server, for
+// all its tabs together: with one kept per tab, the sixth tab left none for anything else and every
+// request of every tab waited for good. A hidden tab shows nothing that the feed keeps current, and
+// what notifies while it is hidden (web push, the run's own stream) does not come down here.
+//
 // The sessions have the same feed: a turn started or ended from another browser or computer, a
 // session renamed or created there. Without it a page polled the list only while a run of its own
 // was in flight, and a conversation open on two machines drifted apart until it was reloaded.
@@ -14,7 +19,7 @@ import { useEffect } from "preact/hooks";
 import { PROJECT_FEED_RETRY_MS } from "./appConst";
 import { readFrames } from "./useUpdates";
 import type { Api } from "./prApi";
-import { sessionFeed } from "./poll";
+import { sessionFeed, visible } from "./poll";
 
 export const EVENTS_URL = "/v1/events";
 export const PROJECT_EVENTS_URL = "/v1/projects/events";
@@ -31,11 +36,12 @@ function nextUrl(status: number, url: string): string {
 
 type Refresh = () => Promise<unknown>;
 
-// FEED_FRESH_MS is how old the start-up read may be for the first connect to skip reading again.
+// FEED_FRESH_MS is how old the last full read may be for a connect to skip reading again.
 export const FEED_FRESH_MS = 2000;
 
 // useChangeFeed follows the gateway's change stream: "projects" reads the projects again,
 // "sessions" the sessions, and both are read when it (re)connects and when the tab is shown again.
+// A hidden tab does not follow it.
 export function useChangeFeed(
   api: Api,
   fetchProjects: Refresh,
@@ -46,14 +52,14 @@ export function useChangeFeed(
     if (!authOk) {
       return undefined;
     }
-    const ctrl = new AbortController();
+    let ctrl = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
     let url = EVENTS_URL;
-    // The lists were just read when the app started: a first connect soon after has nothing new
-    // to fetch (audit W10). A later one, or a slow first one, might have missed a change.
-    const started = Date.now();
-    let first = true;
+    // The lists were just read when the app started or the tab was shown: a connect soon after has
+    // nothing new to fetch (audit W10). A later one might have missed a change.
+    let readAt = Date.now();
     const both = () => {
+      readAt = Date.now();
       void fetchProjects();
       void fetchSessions();
     };
@@ -65,14 +71,13 @@ export function useChangeFeed(
         void fetchSessions();
       }
     };
-    const follow = async () => {
+    const follow = async (signal: AbortSignal) => {
       try {
-        const res = await api(url, { signal: ctrl.signal });
+        const res = await api(url, { signal });
         if (res.ok && res.body) {
-          if (!first || Date.now() - started >= FEED_FRESH_MS) {
+          if (Date.now() - readAt >= FEED_FRESH_MS) {
             both();
           }
-          first = false;
           // Only the combined stream carries "sessions": the projects' own does not.
           sessionFeed.live = url === EVENTS_URL;
           await readFrames(res.body.getReader(), onFrame);
@@ -82,23 +87,34 @@ export function useChangeFeed(
       } catch {
         /* dropped: listen again below */
       }
-      sessionFeed.live = false;
-      if (!ctrl.signal.aborted) {
-        retry = setTimeout(follow, PROJECT_FEED_RETRY_MS);
+      if (!signal.aborted) {
+        sessionFeed.live = false;
+        retry = setTimeout(() => void follow(signal), PROJECT_FEED_RETRY_MS);
       }
     };
-    void follow();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        both();
-      }
+    const start = () => {
+      ctrl = new AbortController();
+      void follow(ctrl.signal);
     };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
+    const stop = () => {
       sessionFeed.live = false;
       ctrl.abort();
       clearTimeout(retry);
-      document.removeEventListener("visibilitychange", onVisible);
+    };
+    const onVisibility = () => {
+      stop();
+      if (visible()) {
+        both();
+        start();
+      }
+    };
+    if (visible()) {
+      start();
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [authOk, fetchProjects, fetchSessions]);
 }

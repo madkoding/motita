@@ -1,9 +1,7 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { ModalBackdrop } from "./ModalBackdrop";
-import { useDialog } from "./useDialog";
 import { IconClose } from "./icons";
-import "./dialog.css";
 import { t } from "./i18n";
 import { initSettings } from "./uiPrefs";
 import { ThemeSettings } from "./ThemeSettings";
@@ -25,7 +23,8 @@ import { AutopilotSettings } from "./AutopilotSettings";
 import { NetworkSettings } from "./NetworkSettings";
 import { SecuritySettings } from "./SecuritySettings";
 import { SecretsSettings } from "./SecretsSettings";
-import type { InferenceSettings } from "./InferenceSettings";
+import { lazyPart } from "./lazyPart";
+import { PartFailed } from "./LoadNotice";
 import { FrictionSettings } from "./FrictionSettings";
 import { GitConnections, type GitSettingsProps } from "./GitConnections";
 import {
@@ -168,15 +167,10 @@ function settingsTabs(p: Props): TabInfo[] {
 
 // InferenceSection loads the servers' section on demand: it is one tab among many, and every
 // visitor would download it otherwise.
-function InferenceSection(props: { api: Api }) {
-  const [Section, setSection] = useState<typeof InferenceSettings | null>(null);
-  useEffect(() => {
-    import("./InferenceSettings").then((m) =>
-      setSection(() => m.InferenceSettings),
-    );
-  }, []);
-  return Section && <Section {...props} />;
-}
+const InferenceSection = lazyPart(
+  () => import("./InferenceSettings").then((m) => m.InferenceSettings),
+  PartFailed,
+);
 
 // PANES draw the content of each tab.
 const PANES: Record<Tab, (p: Props) => ComponentChildren> = {
@@ -211,8 +205,7 @@ const PANES: Record<Tab, (p: Props) => ComponentChildren> = {
 export function SettingsModal(props: Props) {
   const { onClose } = props;
   const [tab, setTab] = useState<Tab>(props.tab ?? "appearance");
-  const ref = useRef<HTMLDialogElement>(null);
-  useDialog(ref, onClose);
+  const ref = useRef<HTMLDivElement>(null);
   const tabs = settingsTabs(props);
   // Arrow keys move between the tabs, as in any tab list.
   const onTabKey = (e: KeyboardEvent) => {
@@ -230,15 +223,15 @@ export function SettingsModal(props: Props) {
       ?.focus();
   };
   return (
-    <ModalBackdrop onClose={onClose} class="settings-backdrop">
-      <dialog
-        open
+    <ModalBackdrop
+      onClose={onClose}
+      class="settings-backdrop"
+      label={t("Settings")}
+    >
+      <div
         ref={ref}
-        data-dialog-root
         data-testid="settings-modal"
-        class="modal-dialog settings-panel frosted"
-        aria-modal="true"
-        aria-labelledby="settings-title"
+        class="settings-panel frosted"
       >
         <div class="settings-head">
           <h2
@@ -291,7 +284,7 @@ export function SettingsModal(props: Props) {
         >
           {PANES[tab](props)}
         </div>
-      </dialog>
+      </div>
     </ModalBackdrop>
   );
 }

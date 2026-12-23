@@ -17,6 +17,7 @@ globalThis.document = dom.window.document;
 globalThis.localStorage = dom.window.localStorage;
 
 const { handleStreamEvent, withoutDraft } = await load("streamEvents.ts");
+const { newDraft } = await load("runLink.ts");
 
 // fakeRun is the part of the run state the events write, with plain values in place of hooks.
 function fakeRun() {
@@ -48,6 +49,7 @@ function fakeRun() {
   };
   const ctx = {
     rs,
+    draft: newDraft(),
     finish: () => {
       st.finished += 1;
     },

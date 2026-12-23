@@ -6,11 +6,8 @@ import {
   useRef,
   useState,
 } from "preact/hooks";
-import { useBackdropClose } from "./useBackdropClose";
-import { useLeave } from "./motion";
-import "./dialog.css";
+import { ModalBackdrop } from "./ModalBackdrop";
 import { t, tf } from "./i18n";
-import { useDialog } from "./useDialog";
 import { copyText } from "./clipboard";
 import { choose } from "./choose";
 import { errorMessage } from "./errors";
@@ -102,11 +99,6 @@ export function GitConnectModal({
   onClose,
   onConnected,
 }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const backdrop = useRef<HTMLDivElement>(null);
-  useLeave(backdrop, "fade", "pop");
-  useDialog(ref, onClose);
-  useBackdropClose(backdrop, onClose);
   const [accounts, setAccounts] = useState<GitAccount[] | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [picked, setPicked] = useState<string | undefined>(service);
@@ -156,20 +148,13 @@ export function GitConnectModal({
   }
 
   return (
-    <div
-      ref={backdrop}
+    <ModalBackdrop
+      onClose={onClose}
+      label={title}
       class="fixed inset-0 z-120 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
       data-testid="git-connect-modal"
-      data-modal
     >
-      <dialog
-        open
-        ref={ref}
-        data-dialog-root
-        class="modal-dialog frosted rounded-2xl border border-white/10 w-full max-w-md max-h-[90vh] overflow-y-auto p-5 shadow-2xl"
-        aria-modal="true"
-        aria-label={title}
-      >
+      <div class="frosted rounded-2xl border border-white/10 w-full max-w-md max-h-[90vh] overflow-y-auto p-5 shadow-2xl">
         <div class="flex items-center gap-2 mb-4">
           <h2 class="flex-1 text-base font-semibold text-[#e8e8ea]">{title}</h2>
           <button
@@ -225,8 +210,8 @@ export function GitConnectModal({
             onConnected={onConnected}
           />
         )}
-      </dialog>
-    </div>
+      </div>
+    </ModalBackdrop>
   );
 }
 

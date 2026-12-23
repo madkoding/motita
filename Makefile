@@ -31,7 +31,7 @@ PLATFORMS := linux/386 linux/amd64 linux/arm linux/arm64 android/arm64 \
 .DEFAULT_GOAL := help
 
 .PHONY: help web build dist verify-dist test test-matrix vet bench fmt fmt-check check cover cover-web \
-        staticcheck hooks run smoke e2e e2e-agent e2e-gateway clean test-release release-dry-run release-key
+        staticcheck hooks run smoke e2e e2e-agent e2e-gateway e2e-web clean test-release release-dry-run release-key
 
 test-release: ## Check that commit messages produce the right version number
 	@echo "▶ Checking that each kind of commit message bumps the version correctly…"
@@ -188,6 +188,9 @@ e2e-agent: ## Full test of the agent loop in a container (default: 32-bit)
 
 e2e-gateway: ## Full test of the web/API gateway in a container (default: 64-bit)
 	./scripts/e2e-gateway.sh $${ARCH:-amd64}
+
+e2e-web: ## Full test of the web UI in a browser (needs Playwright; the script says how to get it)
+	./scripts/e2e-web.sh
 
 clean: ## Delete everything the builds and tests generated
 	@rm -rf $(DIST) coverage.out .e2e && echo "✔ Removed $(DIST)/, coverage.out and .e2e/."

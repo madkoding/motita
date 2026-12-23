@@ -57,8 +57,10 @@ const NO_CLASS =
   "min-h-[44px] min-w-[44px] px-5 rounded-xl border border-white/10 text-[#e8e8ea] active:scale-95 transition-transform";
 
 // ApprovalPanel is the question a command is waiting on, solid opaque, above the gradient. It takes
-// focus when a question arrives, so the arrows move between the answers and Enter takes one. A
-// button reached with Tab is the highlighted one, so Enter on "No" never runs the command.
+// focus when a question arrives and nobody is writing, so the arrows move between the answers and
+// Enter takes one. A button reached with Tab is the highlighted one, so Enter on "No" never runs the
+// command. The pointer does not move the highlight: a panel that opens under a resting mouse would
+// put it on "Run it". The question and its command are an alert, read aloud wherever the focus is.
 export function ApprovalPanel({ approval }: { approval: PendingApproval }) {
   const { rs, shell } = useApp();
   const { approvalSel, setApprovalSel, approvalRef } = rs;
@@ -72,17 +74,18 @@ export function ApprovalPanel({ approval }: { approval: PendingApproval }) {
       aria-label={t(NEEDS_APPROVAL)}
       class="approval-panel frosted flex-none px-4 sm:px-5 py-3.5 border-t-2 border-warning z-10"
     >
-      <h2 class="text-sm mb-2 text-warning">
-        {approval.question ?? approval.reason ?? t(NEEDS_APPROVAL)}
-      </h2>
-      <pre class="whitespace-pre-wrap break-all max-h-[35vh] overflow-y-auto mb-2.5 p-3 bg-black/20 border border-white/5 rounded-lg font-mono text-[13px]">
-        {approval.command ?? ""}
-      </pre>
+      <div role="alert">
+        <h2 class="text-sm mb-2 text-warning">
+          {approval.question ?? approval.reason ?? t(NEEDS_APPROVAL)}
+        </h2>
+        <pre class="whitespace-pre-wrap break-all max-h-[35vh] overflow-y-auto mb-2.5 p-3 bg-black/20 border border-white/5 rounded-lg font-mono text-[13px]">
+          {approval.command ?? ""}
+        </pre>
+      </div>
       <div class="flex flex-wrap gap-2">
         <button
           class={RUN_CLASS + picked(APPROVAL_RUN)}
           aria-pressed={approvalSel === APPROVAL_RUN}
-          onMouseEnter={() => setApprovalSel(APPROVAL_RUN)}
           onFocus={() => setApprovalSel(APPROVAL_RUN)}
           onClick={() => answerApproval(approval.id, true)}
         >
@@ -91,7 +94,6 @@ export function ApprovalPanel({ approval }: { approval: PendingApproval }) {
         <button
           class={ALL_CLASS + picked(APPROVAL_ALL)}
           aria-pressed={approvalSel === APPROVAL_ALL}
-          onMouseEnter={() => setApprovalSel(APPROVAL_ALL)}
           onFocus={() => setApprovalSel(APPROVAL_ALL)}
           title={t(
             "Run it, and from now on run commands of this kind in this project without asking. Commands the policy forbids stay forbidden.",
@@ -103,7 +105,6 @@ export function ApprovalPanel({ approval }: { approval: PendingApproval }) {
         <button
           class={NO_CLASS + picked(APPROVAL_NO)}
           aria-pressed={approvalSel === APPROVAL_NO}
-          onMouseEnter={() => setApprovalSel(APPROVAL_NO)}
           onFocus={() => setApprovalSel(APPROVAL_NO)}
           onClick={() => answerApproval(approval.id, false)}
         >

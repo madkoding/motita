@@ -157,7 +157,9 @@ assets.
 
 | Job                                | What it does                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| **web**                            | Builds the web UI once, web tests with the 100% per-file coverage gate, type check               |
+| **web**                            | Builds the web UI once, for every job that embeds it                                             |
+| **web-test**                       | Web tests with the 100% per-file coverage gate, type check                                       |
+| **web-e2e**                        | A browser on a real gateway with a scripted model (`make e2e-web` runs it here)                  |
 | **hygiene**                        | `gofmt`, no `unsafe`, Go floor check, POSIX and Windows installers end to end (no build needed)  |
 | **vet**                            | `go vet` and a cross-platform `go build` (windows, darwin, android)                              |
 | **staticcheck** / **govulncheck**  | One job each                                                                                     |

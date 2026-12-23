@@ -7,9 +7,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { JSDOM } from "jsdom";
+import { indexCss } from "./styles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(join(here, "..", "index.css"), "utf8");
+const css = indexCss;
 
 // ── The new-session button's spinner ────────────────────────────────────────
 // Creating a session in a project makes the gateway pull/fetch the repo first,

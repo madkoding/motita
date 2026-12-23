@@ -828,8 +828,11 @@ html[data-wallpaper="on"] .app-bg {
 }
 
 /* Text on a filled accent button: white on the dark accent of the light palettes, and near black
- * on the bright accents of the dark ones (white on amber or graphite is unreadable). */
+ * on the bright accents of the dark ones (white on amber or graphite is unreadable). The red of the
+ * buttons that delete, and of the lost-connection bar, is dark and bright in the same palettes. */
 .bg-accent.text-white,
+.bg-danger.text-white,
+.connection-banner,
 .composer-send {
   color: var(--on-accent);
 }
@@ -1007,6 +1010,16 @@ html[data-mode="light"] :is(.markdown-body pre, .term-screen, .term-drawer) {
   --k-ffd166: initial;
   --k-ffdcb0: initial;
   --k-ffe08a: initial;
+}
+
+/* A block of code is on the ground its colours were chosen for: opaque, because the well it has in
+ * dark mode is a tint, and over a light card that is a light ground. The accent (function names, the
+ * copy button) is a dark tone in light mode, so inside the block it is the palette's blue. */
+html[data-mode="light"] .markdown-body pre {
+  --bg-rgb: 16 16 24;
+  --color-accent: #8fe3ff;
+  --accent-rgb: 143 227 255;
+  background: var(--s1);
 }
 
 /* Light mode: the pale text colours index.css spells out, each as a darker tone of the same hue

@@ -178,7 +178,7 @@ export function ModelSwitcherModal() {
     draftReasoning,
   );
   return (
-    <ModalBackdrop onClose={closeModelSwitcher}>
+    <ModalBackdrop onClose={closeModelSwitcher} label={t("Model")}>
       <div class="frosted rounded-2xl border border-white/10 w-full max-w-md p-5 shadow-2xl">
         <div class="flex items-center gap-2 mb-4">
           <IconMonitor size={20} class="text-accent" />

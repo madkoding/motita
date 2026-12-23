@@ -7,10 +7,10 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { load } from "./tsx-hooks.mjs";
 import { JSDOM } from "jsdom";
+import { indexCss } from "./styles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const motionCss = readFileSync(join(here, "..", "motion.css"), "utf8");
-const indexCss = readFileSync(join(here, "..", "index.css"), "utf8");
 const GHOST = ".motion-ghost";
 // Longer than the ghost's removal fallback in motion.ts (GHOST_MAX_MS).
 const PAST_GHOST_FALLBACK_MS = 650;

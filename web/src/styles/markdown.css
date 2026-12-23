@@ -1,0 +1,260 @@
+/* ─── Markdown body ────────────────────────────────────────────────
+ * An answer reads like a well set document: hierarchy from size and weight, one accent for what
+ * can be acted on (links, inline code), no coloured bands. Margins stay tight. */
+.markdown-body {
+  line-height: 1;
+}
+.markdown-body p {
+  margin: 0 0 1px;
+  line-height: 1.55em;
+  animation: motion-fade-in var(--motion-slow) var(--ease-out);
+}
+.markdown-body p:last-child {
+  margin-bottom: 0;
+}
+
+/* Headings: a type scale (1.25 / 1.125 / 1 / 0.9) in the text colour. Only h1 and h2 carry a
+ * hairline under them, so a long answer still shows its sections at a glance. */
+.markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--t1);
+  padding: 0;
+  background: none;
+  border: 0;
+  letter-spacing: -0.005em;
+  line-height: 1.3;
+}
+.markdown-body h1 {
+  font-size: 1.25em;
+  font-weight: 650;
+  margin: 10px 0 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--hairline-strong);
+}
+.markdown-body h2 {
+  font-size: 1.125em;
+  font-weight: 600;
+  margin: 8px 0 3px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--hairline);
+}
+.markdown-body h3 {
+  font-size: 1em;
+  font-weight: 600;
+  margin: 6px 0 2px;
+}
+.markdown-body h4 {
+  font-size: 0.95em;
+  font-weight: 600;
+  margin: 4px 0 1px;
+  color: var(--t2);
+}
+.markdown-body h5 {
+  font-size: 0.9em;
+  font-weight: 600;
+  margin: 3px 0 1px;
+  color: var(--t2);
+}
+.markdown-body h6 {
+  font-size: 0.85em;
+  font-weight: 500;
+  margin: 3px 0 1px;
+  color: var(--t3);
+}
+.markdown-body :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+
+/* Lists: tight margins, mono bullet markers, but a READABLE line height.
+ * The body is 1.0 so blocks pack densely; a list is prose and wraps, so its
+ * items follow the paragraphs at 1.5em. Without this an item that wraps onto a
+ * second line has its lines touching, which reads as a rendering fault. */
+.markdown-body ul {
+  list-style: disc;
+}
+.markdown-body ol {
+  list-style: decimal;
+}
+.markdown-body ul,
+.markdown-body ol {
+  margin: 1px 0 2px;
+  padding-left: 24px;
+  animation: motion-fade-in var(--motion-slow) var(--ease-out);
+}
+.markdown-body li {
+  margin: 0;
+  line-height: 1.5em;
+}
+.markdown-body ul li::marker {
+  color: var(--t3);
+}
+.markdown-body ol li::marker {
+  color: var(--t3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inline code: a quiet chip in the text colour, told apart by its face and a faint well. */
+.markdown-body code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--t1);
+  background: rgb(var(--ov-rgb) / 0.06);
+  border: 1px solid var(--hairline);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  line-height: 1.3em;
+  animation: motion-fade-in var(--motion-base) var(--ease-out);
+  transition:
+    box-shadow 0.2s ease-out,
+    background-color 0.2s ease-out;
+}
+
+/* Code blocks: a recessed well with a hairline, the same radius as a card. */
+.markdown-body pre {
+  position: relative;
+  margin: 4px 0;
+  padding: 8px 10px;
+  background: rgb(0 0 0 / calc(0.32 * var(--well-k)));
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  line-height: 1.3em;
+  max-width: 100%;
+  animation: motion-fade-in var(--motion-slow) var(--ease-out);
+}
+.markdown-body pre code {
+  font-size: 1em;
+  color: var(--k-c8c8d0, #c8c8d0);
+  background: none;
+  border: none;
+  padding: 0;
+  border-radius: 0;
+  white-space: pre;
+  line-height: 1.3em;
+}
+
+/* ─── Syntax highlighting (highlight.js) ─────────────────────────────
+ * Colours carried over from the hand-written highlighter this replaced, so a code
+ * block looks the same as it always did: keywords purple, strings green, comments
+ * grey-italic, numbers amber, functions blue. `tk-*` was its own vocabulary; these
+ * are the classes highlight.js actually emits. It is scoped to `.markdown-body` so
+ * it cannot leak into the rest of the interface. */
+.markdown-body .hljs-keyword,
+.markdown-body .hljs-selector-tag,
+.markdown-body .hljs-built_in,
+.markdown-body .hljs-name,
+.markdown-body .hljs-tag {
+  color: var(--c-violet);
+  font-weight: 600;
+}
+.markdown-body .hljs-string,
+.markdown-body .hljs-attr,
+.markdown-body .hljs-symbol,
+.markdown-body .hljs-template-variable,
+.markdown-body .hljs-addition {
+  color: var(--c-green);
+}
+.markdown-body .hljs-comment,
+.markdown-body .hljs-quote,
+.markdown-body .hljs-meta {
+  color: var(--t4);
+  font-style: italic;
+}
+.markdown-body .hljs-number,
+.markdown-body .hljs-literal,
+.markdown-body .hljs-bullet {
+  color: var(--c-amber);
+}
+.markdown-body .hljs-title,
+.markdown-body .hljs-function,
+.markdown-body .hljs-section,
+.markdown-body .hljs-selector-id {
+  color: var(--color-accent);
+}
+.markdown-body .hljs-variable,
+.markdown-body .hljs-params,
+.markdown-body .hljs-property {
+  color: var(--t1);
+}
+.markdown-body .hljs-type,
+.markdown-body .hljs-class .hljs-title,
+.markdown-body .hljs-title.class_ {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.markdown-body .hljs-deletion {
+  color: var(--c-red);
+}
+.markdown-body .hljs-emphasis {
+  font-style: italic;
+}
+.markdown-body .hljs-strong {
+  font-weight: 700;
+}
+
+/* ─── Math ─────────────────────────────────────────────────────────
+ * KaTeX is used with `output: 'mathml'`, so there are no font files to load and
+ * almost nothing to style: the browser lays the formula out from the MathML. These
+ * are the only rules it needs — `display="block"` centres, and an inline formula
+ * must not disturb the line height of the text it sits in. */
+.markdown-body .math-inline {
+  display: inline-block;
+  vertical-align: middle;
+}
+.markdown-body .math-block,
+.markdown-body .math-block math[display="block"] {
+  display: block;
+  margin: 4px 0;
+  text-align: center;
+}
+.markdown-body .math-block {
+  overflow-x: auto;
+}
+/* A formula KaTeX could not parse: shown, with the reason, rather than hidden. */
+.markdown-body .katex-error {
+  color: var(--c-red);
+  background: rgba(80, 38, 41, 0.21);
+  padding: 1px 3px;
+  border-radius: 3px;
+}
+
+/* ─── Diagrams (mermaid) ───────────────────────────────────────────
+ * The block is empty until the diagram is drawn, so it reserves nothing: an empty
+ * element with a border and a `min-height` would leave a visible gap for a
+ * conversation that has no diagrams at all. */
+.markdown-body .mermaid-block {
+  margin: 4px 0;
+  overflow-x: auto;
+}
+.markdown-body .mermaid-block svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* An emoji rendered from its FluentUI asset.
+ *
+ * Sizing in `em` puts it on the text's own scale: the images are 64px so they stay sharp on a
+ * 2x display, and a reader who changes the font size gets emoji that follow it. 1.25em rather
+ * than 1em because an emoji is a GLYPH — the font draws its own emoji noticeably larger than
+ * the surrounding lowercase, and an image sized to exactly 1em reads as small next to them.
+ *
+ * `vertical-align: -0.15em` is a nudge, not a measurement: a glyph sits slightly below the
+ * baseline and a replaced image sits exactly on it, so without this the images ride high next
+ * to the text they replace. It scales with the size above.
+ *
+ * The resets are the whole point of qualifying this with `img.emoji` rather than `img`. The
+ * rule for `.markdown-body img` above styles a SCREENSHOT — a border to frame it, a radius,
+ * outer margin — and every one of those is wrong on a character: an emoji came out inside a
+ * box with a gap around it, which is what a reader sees as a stray border and padding. The
+ * generic rule is not touched, because a pasted image still wants its frame. */
+.markdown-body img.emoji {
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  margin: 0 0.04em;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  vertical-align: -0.15em;
+  object-fit: contain;
+}

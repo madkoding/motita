@@ -11,7 +11,7 @@ export function GitActivityModal() {
     return null;
   }
   return (
-    <ModalBackdrop onClose={closeGitActivity}>
+    <ModalBackdrop onClose={closeGitActivity} label={a.title}>
       <div
         class="frosted rounded-2xl border border-white/10 w-full max-w-md p-5 shadow-2xl"
         data-testid="git-activity"

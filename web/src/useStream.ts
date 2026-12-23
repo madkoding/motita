@@ -9,8 +9,9 @@ import {
   withoutDraft,
   type StreamPayload,
 } from "./streamEvents";
-import { cutLink, isLive, openLink, type RunLink } from "./runLink";
-import { restartFollow, type RunState } from "./useRunState";
+import { cutLink, endDraft, isLive, openLink, type RunLink } from "./runLink";
+import { placeholder, restartFollow, type RunState } from "./useRunState";
+import { choose } from "./choose";
 import { withSession, type SessionList } from "./useSessionList";
 import type { Conversation } from "./useConversation";
 import type { Api } from "./prApi";
@@ -139,7 +140,7 @@ function useReadStream(rs: RunState, finish: () => void) {
         ]);
         return;
       }
-      handleStreamEvent({ rs, finish }, name, payload);
+      handleStreamEvent({ rs, draft: link.draft, finish }, name, payload);
     },
     [finish],
   );
@@ -241,32 +242,26 @@ function runMessages(api: Api, rs: RunState, setToast: SetToast) {
   // turn (a chat or a task) cuts the model's reply in progress, reads the message at once and
   // shows it in its trail; when nothing can read it the gateway queues it for the end of the
   // turn, and the next run is followed.
-  const sendWhileRunning = (text: string) => {
+  // It answers whether the gateway took the message: one it did not is the sender's to give back.
+  const sendWhileRunning = async (text: string): Promise<boolean> => {
     const sid = sessionRef.current;
     handoffRef.current = true;
-    const failed = () => {
-      handoffRef.current = false;
-      setToast({ message: t(TURN_REFUSED), type: "error" });
-    };
-    void api(SESSIONS_PATH + encodeURIComponent(sid) + "/steer", {
+    const res = await api(SESSIONS_PATH + encodeURIComponent(sid) + "/steer", {
       method: "POST",
       headers: JSON_HEADERS,
       body: JSON.stringify({ task: text }),
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          failed();
-          return;
-        }
-        const body = (await res.json().catch(() => ({}))) as {
-          steered?: boolean;
-        };
-        if (body.steered) {
-          // Read by the run on screen: there is no next run to follow.
-          handoffRef.current = false;
-        }
-      })
-      .catch(failed);
+    }).catch(() => null);
+    if (!res?.ok) {
+      handoffRef.current = false;
+      setToast({ message: t(TURN_REFUSED), type: "error" });
+      return false;
+    }
+    const body = (await res.json().catch(() => ({}))) as { steered?: boolean };
+    if (body.steered) {
+      // Read by the run on screen: there is no next run to follow.
+      handoffRef.current = false;
+    }
+    return true;
   };
 
   // stopRun stops the current turn of the session on screen, with nothing queued behind it.
@@ -331,7 +326,10 @@ export function useStream({ api, rs, lists, conv, setState, setToast }: Deps) {
     // its answer.
     rs.setApproval(typedCommandOnly);
     // An answer still being written when the run ended without one (stopped, cut off) is not an
-    // answer: it goes.
+    // answer: it goes, and so does the draw of it that was waiting.
+    if (linkRef.current) {
+      endDraft(linkRef.current.draft);
+    }
     rs.setMessages(withoutDraft);
     setState("ready");
     // The agents' final states and costs, as the gateway has them now that the run is over.
@@ -432,14 +430,30 @@ export function useStream({ api, rs, lists, conv, setState, setToast }: Deps) {
   // submit sends a message in auto mode and reads the SSE response: the gateway picks plan or task
   // from the wording (or a leading /plan or /task) and says which in the first progress line.
   // `shown`, when given, is what the conversation draws for the message instead of its text.
+  // It answers false when the gateway did not take the message: it leaves the conversation then,
+  // as it does on the next reload, and the sender decides what to do with it.
   const submit = useCallback(
-    async (text: string, endpoint?: string, shown?: string) => {
+    async (
+      text: string,
+      endpoint?: string,
+      shown?: string,
+    ): Promise<boolean> => {
       const sid = sessionRef.current;
+      const id = rs.nextId();
       const link = openLink(linkRef, sid);
+      // The notes of a conversation with nothing in it yet go with its first message, whoever
+      // sends it.
       rs.setMessages((prev) => [
-        ...prev,
-        { id: rs.nextId(), role: "user", text, shown },
+        ...prev.filter((m) => m.kind !== "kind"),
+        { id, role: "user", text, shown },
       ]);
+      const notTaken = () => {
+        rs.setMessages((prev) => {
+          const rest = prev.filter((m) => m.id !== id);
+          return choose(rest.length, rest, [placeholder(rs.nextId)]);
+        });
+        return false;
+      };
       rs.setLiveThought(null);
       // A new run numbers its events from 1 again: a cursor left over from the last one would
       // ask a reconnection for events that do not exist yet.
@@ -460,18 +474,19 @@ export function useStream({ api, rs, lists, conv, setState, setToast }: Deps) {
       } catch {
         // Cut because the reader left the session: the run goes on in the gateway, nothing failed.
         if (!live(link)) {
-          return;
+          return true;
         }
+        setToast({ message: t(TURN_REFUSED), type: "error" });
         setState(TURN_REFUSED, true);
         finish();
-        return;
+        return notTaken();
       }
       if (!live(link)) {
-        return;
+        return true;
       }
       if (!res.ok) {
         await refused(res);
-        return;
+        return notTaken();
       }
       try {
         await readStream(res, link);
@@ -481,7 +496,7 @@ export function useStream({ api, rs, lists, conv, setState, setToast }: Deps) {
           setState("reconnecting", true);
           reconnectTimer.current = setTimeout(followReconnect, RECONNECT_MS);
         }
-        return;
+        return true;
       }
       // Stream ended normally. If finish() was already called by the done/error
       // event, runningRef is false and this is a no-op. A stream that closed
@@ -492,6 +507,7 @@ export function useStream({ api, rs, lists, conv, setState, setToast }: Deps) {
         setState("reconnecting", true);
         reconnectTimer.current = setTimeout(followReconnect, RECONNECT_MS);
       }
+      return true;
     },
     [finish, readStream, followReconnect],
   );

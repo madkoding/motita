@@ -236,3 +236,69 @@ test("stale compares each value read, top-level or in a part", () => {
   assert.equal(hub.current, store);
   assert.equal(hub.readers.size, 0);
 });
+
+test("a part that goes away draws its readers, and freezes nobody", async () => {
+  const draws = {};
+  const seen = {};
+  const Title = await reader(
+    "Title",
+    (s) => (seen.title = s.session?.title),
+    draws,
+  );
+  const Run = await reader("Run", (s) => (seen.run = s.rs.running), draws);
+  const s0 = { ...base(), session: { title: "one" } };
+  const ctl = await mount(s0, [Title, Run]);
+  await ctl.set({
+    ...s0,
+    session: undefined,
+    rs: { ...s0.rs, running: true },
+  });
+  assert.equal(seen.title, undefined);
+  assert.equal(seen.run, true);
+  assert.deepEqual(draws, { Title: 2, Run: 2 });
+  await ctl.done();
+});
+
+test("a part that goes away draws a reader whose field was already empty", async () => {
+  const draws = {};
+  const seen = {};
+  const Bar = await reader(
+    "Bar",
+    (s) => (seen.shown = s.session && !s.session.title),
+    draws,
+  );
+  const s0 = { ...base(), session: { title: undefined } };
+  const ctl = await mount(s0, [Bar]);
+  assert.equal(seen.shown, true);
+  await ctl.set({ ...s0, session: undefined });
+  assert.equal(seen.shown, undefined);
+  // It comes back: the reader sees it.
+  await ctl.set({ ...s0, session: { title: "" } });
+  assert.equal(seen.shown, true);
+  await ctl.done();
+});
+
+test("a reader that fails does not keep the others from being told", async () => {
+  const draws = {};
+  const Bad = await reader("Bad", (s) => void s.trap, draws);
+  const Good = await reader("Good", (s) => void s.rs.running, draws);
+  const s0 = { ...base(), trap: 1 };
+  const ctl = await mount(s0, [Bad, Good]);
+  const logged = [];
+  const was = console.error;
+  console.error = (e) => logged.push(e.message);
+  try {
+    await ctl.set({
+      ...s0,
+      get trap() {
+        throw new Error("cannot be read");
+      },
+      rs: { ...s0.rs, running: true },
+    });
+  } finally {
+    console.error = was;
+  }
+  assert.deepEqual(draws, { Bad: 1, Good: 2 });
+  assert.deepEqual(logged, ["cannot be read"]);
+  await ctl.done();
+});

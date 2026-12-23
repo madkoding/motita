@@ -190,7 +190,7 @@ export function PullRequestsModal() {
     return null;
   }
   return (
-    <ModalBackdrop onClose={closePullRequests}>
+    <ModalBackdrop onClose={closePullRequests} label={t("Pull requests")}>
       <div
         class="frosted rounded-2xl border border-white/10 w-full max-w-lg p-5 shadow-2xl max-h-[85vh] flex flex-col"
         data-testid="pull-requests"

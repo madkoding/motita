@@ -20,10 +20,16 @@ const { h, render } = await import("preact");
 const { act } = await import("preact/test-utils");
 
 const calls = [];
+// takesTurns is whether the gateway takes the turns it is sent.
+let takesTurns = true;
 async function api(path, init = {}) {
   calls.push([(init.method || "GET") + " " + path, init.body]);
   if (path === "/v1/sessions") {
     return res(200, { sessions: [] });
+  }
+  if (path.endsWith("/run") && takesTurns) {
+    const done = 'event: done\ndata: {"result":"fine"}\n\n';
+    return res(200, null, { body: new Blob([done]).stream() });
   }
   return res(404, {});
 }
@@ -115,6 +121,14 @@ test("the store gathers the page's state and hands it down", async () => {
     store.rs.messages.slice(0, 2).map((m) => m.text),
     ["answer", "what next"],
   );
+  assert.equal(store.composer.input, "");
+  // Words the gateway did not take are left in the composer.
+  takesTurns = false;
+  await act(async () => {
+    globalThis.covStreamConversation.send("and then");
+    await flush();
+  });
+  assert.equal(store.composer.input, "and then");
   // While a turn runs, nothing heard is sent.
   calls.length = 0;
   store.rs.runningRef.current = true;

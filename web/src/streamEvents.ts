@@ -15,6 +15,7 @@ import {
   subTag,
 } from "./appParse";
 import { keyed } from "./useRunState";
+import { endDraft, stopDraw, type Draft } from "./runLink";
 import type { RunState } from "./useRunState";
 import type {
   ChangeReport,
@@ -56,6 +57,8 @@ export interface StreamPayload {
 // StreamContext is what the handlers act on.
 export interface StreamContext {
   rs: RunState;
+  // draft is the answer the stream being read is writing (see runLink.ts).
+  draft: Draft;
   finish: () => void;
 }
 
@@ -308,19 +311,13 @@ function draftIdOr(
   return next();
 }
 
-// The answer being written, per conversation (keyed by its state setter, which never changes).
+// The answer being written.
 //
 // Measured (2026-12-13): every snapshot was drawn at once, and each one parses the whole draft
 // again (markdown-it, DOMPurify, innerHTML): 2.5 ms at 2 KB, 8.4 ms at 20 KB, 20.7 ms at 50 KB on
-// a desktop, ten times a second. The text is now kept here as it arrives and drawn at most once
-// per draftDelay, which grows with the text, so a long answer costs a few percent of a frame budget
-// whatever its length; the first words show at once.
-interface Draft {
-  text: string;
-  timer: ReturnType<typeof setTimeout> | null;
-  shown: number;
-}
-const drafts = new WeakMap<object, Draft>();
+// a desktop, ten times a second. The text is kept in the link's draft as it arrives and drawn at
+// most once per draftDelay, which grows with the text, so a long answer costs a few percent of a
+// frame budget whatever its length; the first words show at once.
 
 // DRAFT_MIN_MS is the least time between two draws of the draft.
 export const DRAFT_MIN_MS = 50;
@@ -334,23 +331,6 @@ export function draftDelay(length: number): number {
     DRAFT_MAX_MS,
     Math.max(DRAFT_MIN_MS, Math.round(length / 100)),
   );
-}
-
-function draftOf(rs: RunState): Draft {
-  let d = drafts.get(rs.setMessages);
-  if (!d) {
-    d = { text: "", timer: null, shown: Number.NEGATIVE_INFINITY };
-    drafts.set(rs.setMessages, d);
-  }
-  return d;
-}
-
-// stopDraft forgets the draft's pending draw: the answer it would draw is gone or final.
-function stopDraft(d: Draft) {
-  if (d.timer) {
-    clearTimeout(d.timer);
-    d.timer = null;
-  }
 }
 
 // showDraft draws the draft as it is now, where the answer will be; an empty one clears it.
@@ -381,8 +361,7 @@ function showDraft(rs: RunState, d: Draft) {
 // empty one clears it); with it, what to add to the text this page holds, which is `at` long. A
 // piece for a text this page does not hold is dropped: the gateway sends the whole text to a page
 // that joins, so it never needs one.
-function onAnswer({ rs }: StreamContext, payload: StreamPayload) {
-  const d = draftOf(rs);
+function onAnswer({ rs, draft: d }: StreamContext, payload: StreamPayload) {
   const piece = payload.text || "";
   if (typeof payload.at === "number") {
     if (payload.at !== d.text.length) {
@@ -393,7 +372,7 @@ function onAnswer({ rs }: StreamContext, payload: StreamPayload) {
     d.text = piece;
   }
   if (!d.text) {
-    stopDraft(d);
+    stopDraw(d);
     showDraft(rs, d);
     return;
   }
@@ -408,16 +387,8 @@ function onAnswer({ rs }: StreamContext, payload: StreamPayload) {
   d.timer = setTimeout(() => showDraft(rs, d), wait);
 }
 
-// endDraft drops the draft's text and pending draw: the run ended, its answer is final.
-function endDraft(rs: RunState) {
-  const d = draftOf(rs);
-  stopDraft(d);
-  d.text = "";
-  d.shown = Number.NEGATIVE_INFINITY;
-}
-
-function onDone({ rs, finish }: StreamContext, payload: StreamPayload) {
-  endDraft(rs);
+function onDone({ rs, draft, finish }: StreamContext, payload: StreamPayload) {
+  endDraft(draft);
   rs.setActivity(null);
   const result = payload.result;
   rs.setMessages((prev) => {
@@ -493,8 +464,8 @@ function questionsOf(
   return { questions, origin };
 }
 
-function onError({ rs, finish }: StreamContext, payload: StreamPayload) {
-  endDraft(rs);
+function onError({ rs, draft, finish }: StreamContext, payload: StreamPayload) {
+  endDraft(draft);
   rs.setActivity(null);
   const error = payload.error;
   rs.setMessages((prev) => {

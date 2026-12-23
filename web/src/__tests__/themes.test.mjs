@@ -8,11 +8,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { JSDOM } from "jsdom";
+import { indexCss } from "./styles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (...p) => readFileSync(join(here, "..", "..", ...p), "utf8");
 const themes = read("src", "themes.css");
-const index = read("src", "index.css");
+const index = indexCss;
 const themeTs = read("src", "theme.ts");
 
 const AA = 4.5;
@@ -128,6 +129,8 @@ test("text, signal colours and the accent clear AA on every surface of every pal
         );
       }
     }
+    const onDanger = contrast(d["--on-accent"], d["--color-danger"]);
+    assert.ok(onDanger >= AA, `${name}: on the red ${onDanger.toFixed(2)}:1`);
     const onAccent = contrast(d["--on-accent"], d["--color-accent"]);
     if (name !== "dark/motita") {
       assert.ok(
@@ -135,6 +138,28 @@ test("text, signal colours and the accent clear AA on every surface of every pal
         `${name}: text on the accent is ${onAccent.toFixed(2)}:1`,
       );
     }
+  }
+});
+
+// Audit F186: a filled button wrote white on the bright accents of the dark palettes (2.5:1 and
+// less), and the chosen provider wrote the accent's near black on a dark tile.
+test("text on the accent takes the colour made for it, and only there", () => {
+  const rules = [...index.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    name: m[1].trim().split("\n").pop(),
+    accent: /background(-color)?:\s*var\(--color-accent\);/.test(m[2]),
+    color: /(?:^|[\s;])color:\s*([^;]+);/.exec(m[2])?.[1],
+  }));
+  assert.match(
+    themes,
+    /\.bg-danger\.text-white,\s*\.connection-banner,[^{]*\{\s*color: var\(--on-accent\)/,
+  );
+  const filled = rules.filter((r) => r.accent && r.color);
+  assert.ok(filled.length >= 4, "the scan finds the filled buttons");
+  for (const r of filled) {
+    assert.equal(r.color, "var(--on-accent)", r.name);
+  }
+  for (const r of rules.filter((x) => x.color === "var(--on-accent)")) {
+    assert.ok(r.accent, `${r.name}: --on-accent without the accent under it`);
   }
 });
 
@@ -178,6 +203,78 @@ test("the dark pale-text colours index.css spells out each have a light tone, an
       reset.includes(`${k}: initial;`),
       `${k} goes back inside code and terminals`,
     );
+  }
+});
+
+// varsIn returns the custom properties a CSS block declares.
+const varsIn = (body) =>
+  Object.fromEntries(
+    [...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [
+      m[1],
+      m[2].trim(),
+    ]),
+  );
+
+// Audit F149: the block kept its colours for a dark ground, and its ground was a tint of 6 % black
+// over a light card. The contrast is measured against the ground the block really has.
+test("code clears AA on the ground of its own block, in every palette", () => {
+  // resolve reads a colour through the variables of the block; one set to initial is its fallback.
+  const resolve = (value, vars) => {
+    const m = /^var\((--[\w-]+)(?:,\s*([^)]+))?\)$/.exec(value);
+    if (!m) {
+      return value;
+    }
+    const set = vars[m[1]];
+    return resolve(set && set !== "initial" ? set : m[2], vars);
+  };
+  const rgb = (hex) =>
+    [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  // over puts black at `alpha` over an opaque colour.
+  const over = (alpha, hex) =>
+    "#" +
+    rgb(hex)
+      .map((v) =>
+        Math.round(v * (1 - alpha))
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+  const colours = [
+    /\.markdown-body pre code \{[^}]*\n {2}color: ([^;]+);/.exec(index)[1],
+    ...[...index.matchAll(/\.markdown-body \.hljs-[^{]*\{([^}]*)\}/g)]
+      .map((m) => /color: ([^;]+);/.exec(m[1])?.[1])
+      .filter(Boolean),
+  ];
+  assert.ok(colours.length >= 8, "the highlight colours were found");
+  const k = Number(
+    /\.markdown-body pre \{[^}]*rgb\(0 0 0 \/ calc\(([\d.]+) \* var\(--well-k\)\)\)/.exec(
+      index,
+    )[1],
+  );
+  const shared =
+    /html\[data-mode="light"\] :is\(\.markdown-body pre[^{]*\{([^}]*)\}/;
+  const own = /html\[data-mode="light"\] \.markdown-body pre \{([^}]*)\}/.exec(
+    themes,
+  )[1];
+  for (const [name, d] of Object.entries(P)) {
+    let vars = d;
+    let grounds = ["--s0", "--s1", "--s2", "--s3"].map((s) =>
+      over(k * Number(d["--well-k"]), d[s]),
+    );
+    if (name.startsWith("light/")) {
+      vars = { ...d, ...varsIn(shared.exec(themes)[1]), ...varsIn(own) };
+      grounds = [resolve(/background: ([^;]+);/.exec(own)[1], vars)];
+      assert.match(grounds[0], /^#[0-9a-f]{6}$/, "the block is opaque");
+    }
+    for (const ground of grounds) {
+      for (const c of colours) {
+        const ratio = contrast(resolve(c, vars), ground);
+        assert.ok(
+          ratio >= AA,
+          `${name}: ${c} on ${ground} is ${ratio.toFixed(2)}:1`,
+        );
+      }
+    }
   }
 });
 

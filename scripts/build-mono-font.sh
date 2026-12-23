@@ -98,4 +98,4 @@ subset "$SRC_BOLD" "$(cat "$WORK/text.uni")"  JetBrainsMonoNerdFont-Bold.woff2
 subset "$SRC_REG"  "$(cat "$WORK/icons.uni")" JetBrainsMonoNerdFont-Icons.woff2
 
 echo
-echo "Done. Update index.css @font-face if the family name changed."
+echo "Done. Update web/src/styles/base.css @font-face if the family name changed."

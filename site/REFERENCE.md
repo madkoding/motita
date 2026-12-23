@@ -728,7 +728,12 @@ another, so it is not a second memory. `context_memory.enabled: false` (or
 `MOTITA_CONTEXT_MEMORY_ENABLED=false`) turns it off, and `recall_tokens`, `recall_hits` and
 `max_turns` bound the budget, the passages of one recall and the turns kept.
 
-When a command needs approval, the panel's second answer, **Always allow this here**, runs it
+A command that needs approval is asked about in a panel over the composer. The panel starts on
+**No**, and it takes the keyboard only when nobody is writing: with text in the composer (or in a
+terminal or a dialog) the keys and Enter stay where they were, and the answer is given with a click
+or by moving to the panel. When the answer does not reach the gateway the question comes back.
+
+The panel's second answer, **Always allow this here**, runs it
 and keeps that shape of command (its policy rule and program, `git push`, `npm install`) allowed
 in the project: later sessions of the project run it without asking, and the run says so
 (`approved (always allowed in this project): …`). The decision is kept in `approvals.json`
@@ -779,6 +784,13 @@ in the TUI a line typed during a task is added to it, and Esc stops it. The TUI 
 the gateway queued the line or started a turn with it, and then follows that turn; a line the
 gateway did not confirm comes back to the input box and is never sent twice. The answer is shown
 while it is being written, in a turn started there and in one it follows.
+
+In the web UI, a message the gateway did not take (the connection dropped, a refusal) leaves the
+conversation and goes back to the composer with its attachments.
+
+A web page holds the stream of changes (`GET /v1/events`) only while its tab is on screen, and reads
+the lists again when it is shown. A page that was open while the gateway was updated says so, with a
+button to reload it, when it needs a part the new version no longer serves.
 
 After a task routed by auto mode, the suggestions the agent marks as needed (the request is
 not done or correct without them, they stay in scope and are safe to undo) are applied
@@ -2539,6 +2551,7 @@ make check           # gofmt + go vet + go test  (what CI runs)
 make cover           # coverage per package and aggregate
 make e2e-agent       # agent end to end in a real i386 container
 make e2e             # one-shot task end to end in a real i386 container
+make e2e-web         # the web UI in a browser, on a real gateway with a scripted model
 ./scripts/verify.sh  # everything above, in order, with a coverage gate
 ```
 

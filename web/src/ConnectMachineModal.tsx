@@ -27,7 +27,7 @@ export function ConnectMachineModal() {
   const incomplete = !machine && !address.trim();
   const asking = !token.trim();
   return (
-    <ModalBackdrop onClose={closeConnect}>
+    <ModalBackdrop onClose={closeConnect} label={title}>
       <form
         class="frosted rounded-2xl border border-white/10 w-full max-w-md p-5 shadow-2xl"
         data-testid="connect-machine"

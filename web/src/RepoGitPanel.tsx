@@ -161,12 +161,8 @@ export function RepoGitPanel({ r }: { r: RepoRef }) {
   const { status, closeRepoGit } = useApp().repoGit;
   const s = status;
   return (
-    <ModalBackdrop onClose={closeRepoGit}>
-      <dialog
-        open
-        class="app-dialog frosted rounded-2xl border border-white/10 w-full max-w-lg p-5 shadow-2xl max-h-[92vh] overflow-y-auto"
-        aria-label={r.repo}
-      >
+    <ModalBackdrop onClose={closeRepoGit} label={r.repo}>
+      <div class="frosted rounded-2xl border border-white/10 w-full max-w-lg p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div class="flex items-center gap-2 mb-3">
           <h2 class="text-base font-semibold truncate">{r.repo}</h2>
           {s && (
@@ -191,7 +187,7 @@ export function RepoGitPanel({ r }: { r: RepoRef }) {
             <Tools r={r} s={s} />
           </div>
         )}
-      </dialog>
+      </div>
     </ModalBackdrop>
   );
 }

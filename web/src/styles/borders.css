@@ -1,0 +1,396 @@
+/* ─── The conversation's borders ──────────────────────────────────────
+ * Who wrote a message, its mode, its action counter and its menu sit ON the top border of its
+ * card as pills, instead of taking a line of the card. That gives the line back to the text.
+ * The bar is out of the flow (its pills are centred on the border), so the card's text starts
+ * under it with a little room, and the sticky input keeps 11px above its card for the pills. */
+.turn-bar > * {
+  pointer-events: auto;
+}
+.turn-card .turn-text {
+  padding-top: 10px;
+}
+.turn-who,
+.msg.agent[data-who]::before {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.76em;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  /* Opaque, so the border does not show through the pill. */
+  background: var(--s2);
+  border: 1px solid rgb(var(--accent-rgb) / 0.35);
+}
+.turn-bar button.cp-btn {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  background: var(--s2);
+  border: 1px solid rgb(var(--accent-rgb) / 0.35);
+  border-radius: 999px;
+}
+.turn-bar button.cp-btn svg {
+  width: 14px;
+  height: 14px;
+}
+@media (pointer: coarse) {
+  .turn-bar button.cp-btn.cp-btn {
+    margin: 0;
+    min-width: 22px;
+    min-height: 22px;
+  }
+  /* A finger gets the target of the floor without the pill growing. */
+  .turn-bar button.cp-btn::after {
+    content: "";
+    display: block;
+    position: absolute;
+    inset: -9px;
+    width: auto;
+    height: auto;
+    border: 0;
+  }
+}
+/* The agent's label, the same pill on its card's top border. */
+.msg.agent[data-who] {
+  margin-top: 10px;
+  padding-top: 12px;
+}
+/* The fade is fixed over the top edge of the conversation, not part of what scrolls: opaque at
+ * the edge, thinning to nothing below it. It sits under the pinned input (z-index 6) and over the
+ * messages, so the answer scrolling beneath never blends with the request above it. */
+.chat-fade {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6.5rem;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgb(var(--bg-rgb) / 0.97) 0,
+    rgb(var(--bg-rgb) / 0.9) 40%,
+    rgb(var(--bg-rgb) / 0)
+  );
+}
+
+/* The header's pills are the second row on a phone: a slim line, not the finger-sized button the
+ * touch floor makes of every button. They keep a target of the row's height. */
+@media (max-width: 639px) {
+  html .header-pills button.model-pill.model-pill {
+    min-height: 0;
+  }
+  html .header-pills .state-pill {
+    line-height: 1.3;
+  }
+}
+
+/* ─── A project's pills on the border of its box ──────────────────────
+ * The project's name and its actions sit ON the top border of its box, like the chat's pills,
+ * instead of taking a row of it. The bar is out of the flow, centred on the border; the box keeps
+ * a little room under it so the first session does not touch the pills. */
+.project-bar {
+  position: absolute;
+  top: 0;
+  left: 8px;
+  right: 8px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.project-bar > * {
+  pointer-events: auto;
+}
+.project-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-right: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--t1);
+  cursor: pointer;
+  /* Opaque, so the border does not show through the pill. */
+  background: var(--s2);
+  border: 1px solid rgb(var(--accent-rgb) / 0.35);
+}
+html .project-bar .row-actions > button,
+html .project-bar button.project-new-session {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--s2);
+  border: 1px solid rgb(var(--accent-rgb) / 0.35);
+}
+
+/* Pull request bar: frosted glass over a dark gradient, so "Pull request #n · CI running" reads on
+ * any chat background. The ::before fades the conversation out above it instead of a hard edge.
+ * --bg-rgb keeps it dark in dark mode and a white veil in light mode, where the text is remapped. */
+.pr-bar {
+  background: linear-gradient(
+    to bottom,
+    rgb(var(--bg-rgb) / 0.78),
+    rgb(var(--bg-rgb) / 0.94)
+  );
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-top: 1px solid rgb(var(--neon-rgb) / 0.25);
+  text-shadow: 0 1px 2px rgb(var(--bg-rgb) / 0.9);
+  animation: motion-rise-in var(--motion-base) var(--ease-out) backwards;
+}
+.pr-bar::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 100% 0;
+  height: 24px;
+  pointer-events: none;
+  background: linear-gradient(to top, rgb(var(--bg-rgb) / 0.6), transparent);
+}
+
+/* The map of the memory: a canvas from three.js (or the flat drawing) on the darkest surface, and
+   the names of the notes floating over it as buttons. */
+.graph3d {
+  background: #0b0c0e;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.graph3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.graph3d-canvas:active {
+  cursor: grabbing;
+}
+.graph3d-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.graph3d-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font: 600 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.04em;
+  color: #dfe3ea;
+  background: rgba(11, 12, 14, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+.graph3d-label:hover,
+.graph3d-label:focus-visible {
+  color: #fff;
+  border-color: #78a3f0;
+  background: rgba(30, 40, 60, 0.9);
+  z-index: 1;
+}
+
+.graph2d-node text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* The folders of the memory list: a chevron that turns when the folder opens. */
+.entry-folder > summary {
+  list-style: none;
+}
+.entry-folder > summary::-webkit-details-marker {
+  display: none;
+}
+.entry-folder > summary::before {
+  content: "›";
+  width: 0.6rem;
+  color: #7a7a8c;
+  transition: transform 0.15s;
+}
+.entry-folder[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+/* What a search on the map finds is outlined in amber; the rest fades. */
+.graph3d-label.is-hit {
+  color: #fff;
+  border-color: #e3b05a;
+  background: rgba(60, 45, 20, 0.9);
+  z-index: 2;
+}
+.graph3d-label.is-dim,
+.graph2d-node.is-dim {
+  opacity: 0.22;
+}
+.graph2d-node.is-hit circle {
+  stroke: #e3b05a;
+  stroke-width: 3;
+}
+.graph3d-label.is-minor:not(.is-hit) {
+  font-size: 9px;
+  opacity: 0.4;
+  border-color: transparent;
+  background: transparent;
+}
+.graph3d-label.is-minor:not(.is-hit):hover {
+  opacity: 1;
+}
+
+/* The legend of the map's colours and the entry looked at beside it, as quiet panels. */
+.graph-legend-item {
+  color: #c8ccd4;
+  background: rgba(11, 12, 14, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  max-width: 12rem;
+}
+.graph-peek {
+  background: rgba(15, 16, 18, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--elev-2);
+  backdrop-filter: blur(6px);
+}
+/* On a phone the legend names only the biggest parts, so it does not cover the map. */
+@media (max-width: 767px) {
+  .graph-legend-item:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+/* What a turn did with the memory: small chips under the question, each one opening the memory
+   window (at the entry it saved). */
+/* The reorganization's progress: a thin accent bar on a faint track, the same on every engine. */
+.reorg-progress {
+  appearance: none;
+  height: 6px;
+  border: 0;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--color-accent);
+}
+.reorg-progress::-webkit-progress-bar {
+  background: rgba(255, 255, 255, 0.1);
+}
+.reorg-progress::-webkit-progress-value {
+  background: var(--color-accent);
+}
+.reorg-progress::-moz-progress-bar {
+  background: var(--color-accent);
+}
+
+.memory-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 2px;
+}
+.memory-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.3);
+  background: rgb(var(--accent-rgb) / 0.08);
+  color: var(--color-accent);
+  font-size: 0.75em;
+}
+.memory-chip:hover {
+  background: rgb(var(--accent-rgb) / 0.16);
+}
+.memory-chip.saved::before {
+  content: "✓ ";
+}
+
+/* How a finished turn divided its time (TurnTimings.tsx): one quiet line under the answer. */
+.turn-timings {
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--t3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A pull request row of a project box (ProjectPullRequests.tsx): the CI state sits in the gutter the
+ * session rows keep for their spinner. A dot once the CI has said something, a turning ring while it
+ * runs (rotation only while running, like .session-spinner). */
+.pr-ci-mark {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  margin-top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9a9aaa;
+}
+.pr-ci-mark.is-good {
+  background: #40f0a0;
+}
+.pr-ci-mark.is-bad {
+  background: var(--color-danger);
+}
+.pr-ci-mark.is-wait {
+  left: 6px;
+  margin-top: -6px;
+  width: 12px;
+  height: 12px;
+  background: none;
+  border: 2px solid rgb(255 176 32 / 0.25);
+  border-top-color: var(--color-warning);
+  animation: spin 0.8s linear infinite;
+}
+.pr-thread-row {
+  text-decoration: none;
+}
+
+/* ─── Painting long conversations (audit W8, W9 — 2026-12-13) ──────────
+ * Each bubble and trail blurred what was behind it, which makes every one a compositing layer:
+ * scrolling a long conversation on a phone repainted dozens of blurred layers per frame, for a
+ * blur that barely shows behind a background already 75-90 % opaque. On touch screens the blur
+ * gives way to a slightly more opaque fill; the user's bubble keeps its tint over that fill.
+ *
+ * And a turn two or more turns above the newest one is laid out and painted only when it nears
+ * the screen (content-visibility): its text stays in the page, selectable and searchable, and
+ * the size it last had keeps the scroll from jumping. The newest two never skip, so the turn being
+ * written and the one the reader just read are always fully drawn. */
+@media (pointer: coarse) {
+  .msg,
+  .msg.user,
+  .msg.activity,
+  .activity-trail {
+    backdrop-filter: none;
+  }
+  .msg {
+    background: rgb(var(--bg-rgb) / 0.9);
+  }
+  .msg.user {
+    background:
+      linear-gradient(rgb(var(--accent-rgb) / 0.1), rgb(var(--accent-rgb) / 0.1)),
+      rgb(var(--bg-rgb) / 0.9);
+  }
+  .msg.activity,
+  .activity-trail {
+    background: rgb(var(--bg-rgb) / 0.88);
+  }
+}
+.turn:has(~ .turn ~ .turn) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}

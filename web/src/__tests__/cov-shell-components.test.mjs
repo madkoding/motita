@@ -221,11 +221,16 @@ test("the approval panel asks the question, shows the command and takes the thre
   );
   assert.ok(all.className.endsWith(" is-picked"));
   assert.ok(!run.className.includes("is-picked"));
+  // Said aloud wherever the focus is.
+  const alert = root.querySelector('[role="alert"]');
+  assert.ok(alert.contains(root.querySelector("h2")));
+  assert.ok(alert.contains(root.querySelector("pre")));
   for (const b of [run, all, no]) {
-    b.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    // A resting pointer highlights nothing: only the keyboard does.
     b.dispatchEvent(new MouseEvent("mouseenter"));
     b.click();
   }
+  assert.ok(!calls.some((c) => c[0] === "setApprovalSel"));
   // A button reached with Tab is the one Enter takes: Enter on a focused "No" must not run it.
   const tabbed = calls.length;
   for (const b of [no, run, all]) {
@@ -252,7 +257,7 @@ test("the approval panel asks the question, shows the command and takes the thre
         calls.filter((c) => c[0] === "setApprovalSel").map((c) => c[1]),
       ),
     ],
-    [0, 1, 2],
+    [2, 0, 1],
   );
   await done();
 });
@@ -974,6 +979,17 @@ test("the token prompt takes the token and submits it, and keeps its clicks", as
   assert.equal(input.placeholder, "Paste the gateway token…");
   assert.equal(submit.disabled, true, "nothing to send yet");
   assert.equal(text(submit), "Connect");
+  // It is a dialog that Escape does not close: there is no page behind it to go back to.
+  const dialog = root.querySelector('[role=dialog][aria-modal="true"]');
+  assert.equal(dialog.getAttribute("aria-label"), "Authentication required");
+  assert.equal(document.activeElement, input);
+  const escape = new window.KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  input.dispatchEvent(escape);
+  assert.ok(escape.defaultPrevented && root.contains(dialog));
   assert.match(text(root.querySelector("form")), /motita gateway start/);
   input.value = "tok";
   input.dispatchEvent(new Event("input", { bubbles: true }));
