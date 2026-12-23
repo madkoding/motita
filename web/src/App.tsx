@@ -499,9 +499,11 @@ interface TurnProps {
   liveHere: boolean;
   /** What the agent is doing right now; null for every turn but the live one. */
   activity: string | null;
+  /** What kind of activity that is; "" for every turn but the live one. */
+  activityKind: string;
 }
 
-function TurnBody({ g, steps, liveHere, activity }: TurnProps) {
+function TurnBody({ g, steps, liveHere, activity, activityKind }: TurnProps) {
   const head = choose(g.items[0].role === "user", g.items[0], null);
   const rest = choose(head, g.items.slice(1), g.items);
   const shown = stepsOf(steps);
@@ -528,7 +530,7 @@ function TurnBody({ g, steps, liveHere, activity }: TurnProps) {
       ))}
       {offer && <RunPlanBar head={offer} />}
       {liveHere && activity && (
-        <ActivityLine activity={activity} shown={shown} />
+        <ActivityLine activity={activity} kind={activityKind} shown={shown} />
       )}
     </div>
   );
@@ -577,6 +579,7 @@ function Conversation() {
                 )}
                 liveHere={liveHere}
                 activity={choose(liveHere, rs.activity, null)}
+                activityKind={choose(liveHere, rs.activityKind, "")}
               />
             );
           })}

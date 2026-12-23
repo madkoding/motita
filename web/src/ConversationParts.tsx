@@ -1,6 +1,7 @@
 // The parts a turn of the conversation is drawn with: the input and its menus, the trail of steps,
 // the line of what is happening now, and what a finished run changed.
 import { useCallback, useRef, useState } from "preact/hooks";
+import { memo } from "preact/compat";
 import { t, tf, plural } from "./i18n";
 import { choose } from "./choose";
 import { useApp } from "./appStore";
@@ -552,8 +553,13 @@ export function ModeBadge({
   );
 }
 
-// TrailStep is one step of a turn's trail: a command with its result, or a line of progress.
-function TrailStep({ step, settled }: { step: StepView; settled: boolean }) {
+function TrailStepBody({
+  step,
+  settled,
+}: {
+  step: StepView;
+  settled: boolean;
+}) {
   if (step.kind === "command") {
     const cmd = step.text.replace(/^running:\s*/, "");
     const label = choose(step.label, t(step.label ?? ""), "");
@@ -576,6 +582,10 @@ function TrailStep({ step, settled }: { step: StepView; settled: boolean }) {
     </div>
   );
 }
+
+// TrailStep is one step of a turn's trail: a command with its result, or a line of progress.
+// Memoized: a long run adds steps to a trail that may be open, and the ones before it are the same.
+const TrailStep = memo(TrailStepBody);
 
 // Trail is the steps a turn caused, folded behind a count.
 export function Trail({
@@ -621,18 +631,21 @@ function ActivityText({ text, class: cls }: { text: string; class?: string }) {
 // like the steps of the trail: a progress line can be the whole summary of the answer (reported
 // when the run ends), and drawn whole it filled the "deciding the action" line with the text the
 // voice reads aloud. The full line stays in the title.
+// kind is what the activity is ("command", "thought"...). It comes from the live turn and not from
+// the turns' context: it changes with every step, and there it drew every turn again.
 export function ActivityLine({
   activity,
+  kind,
   shown,
 }: {
   activity: string;
+  kind: string;
   shown: StepView[];
 }) {
-  const { activityKind } = useTurn();
-  const command = activityKind === "command";
+  const command = kind === "command";
   return (
-    <div class={`msg activity ${activityKind}`} title={activity}>
-      <span class={`spin-${activityKind || "default"}`}></span>
+    <div class={`msg activity ${kind}`} title={activity}>
+      <span class={`spin-${kind || "default"}`}></span>
       {command && (
         <>
           <ActivityText

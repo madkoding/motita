@@ -135,6 +135,21 @@ async function press(el) {
 const btn = (root, label) => byText(root, "button", label);
 const heading = (root) => text(root.querySelector("h2"));
 
+test("the filtered list is the same one until the skills or the query change", async () => {
+  const m = mount(exactApi(library()).api);
+  await m.open();
+  const listed = m.ref.s.filteredSkills;
+  assert.equal(listed.length, SKILLS.length);
+  m.ref.s.setSkillOpen(SKILLS[0]);
+  await settle();
+  assert.equal(m.ref.s.skillOpen, SKILLS[0]);
+  assert.equal(m.ref.s.filteredSkills, listed);
+  m.ref.s.setSkillQuery("deploy");
+  await settle();
+  assert.equal(m.ref.s.filteredSkills.length, 1);
+  await m.unmount();
+});
+
 test("skillsPathFor is the session's own door, or the shared shelf", () => {
   assert.equal(skillsPathFor("a b"), "/v1/sessions/a%20b/skills/");
   assert.equal(skillsPathFor(""), "/v1/skills/");

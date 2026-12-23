@@ -1,6 +1,6 @@
 // The files attached to the message being written: stored in the session's workspace as they are
 // chosen, listed above the field, and cleared once the message is sent.
-import { useRef, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import type { Api } from "./gitApi";
 import { type Attachment, uploadAttachment } from "./attachments";
 import { errorMessage } from "./errors";
@@ -14,9 +14,12 @@ export function useAttachments(
   // Each file is kept with the conversation whose workspace holds it: the message names a path
   // inside that workspace, so only the files of the conversation on screen are listed and sent.
   const [stored, setStored] = useState<{ sid: string; file: Attachment }[]>([]);
-  const attachments = stored
-    .filter((a) => a.sid === sessionId)
-    .map((a) => a.file);
+  // The same list while they are the same files, so the composer's chips are not drawn on every
+  // change of the page.
+  const attachments = useMemo(
+    () => stored.filter((a) => a.sid === sessionId).map((a) => a.file),
+    [stored, sessionId],
+  );
   // starting is the session being opened for the files chosen first: files chosen while it opens
   // wait for it instead of opening a second one.
   const starting = useRef<Promise<string | undefined> | null>(null);
