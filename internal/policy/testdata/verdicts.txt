@@ -504,8 +504,8 @@ allow ask   allow allow deny  | local-tool                 | kubectl get pods --
 allow allow allow allow allow | reader                     | gh pr view 1
 ask   ask   ask   ask   deny  | unclassified               | gh pr checkout 1
 ask   ask   ask   ask   allow | unclassified               | gh api /user
-allow allow allow allow deny  | reader                     | gh auth status --show-token
-allow allow allow allow deny  | reader                     | gh auth status -t
+ask   ask   ask   ask   deny  | unclassified               | gh auth status --show-token
+ask   ask   ask   ask   deny  | unclassified               | gh auth status -t
 allow allow allow allow allow | reader                     | gh run view --log
 ask   ask   ask   allow deny  | write-outside-workspace    | cp -t ../x a
 ask   ask   ask   allow deny  | write-outside-workspace    | mv --target-directory=../x a
@@ -869,3 +869,4 @@ ask   ask   ask   ask   deny  | unclassified               | gh auth token
 ask   ask   ask   ask   deny  | unclassified               | gh pr create --fill
 allow allow allow allow allow | reader                     | gh pr diff 12
 ask   ask   ask   ask   deny  | unclassified               | gh run watch 1
+ask   ask   ask   ask   deny  | unclassified               | gh auth status -at

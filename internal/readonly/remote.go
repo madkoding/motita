@@ -11,6 +11,7 @@ package readonly
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -158,11 +159,19 @@ func ghFlagRule(sub string, args []string) (string, bool) {
 		if a == "--web" || a == "-w" {
 			return "gh " + a + " opens a browser", true
 		}
-		if a == "--show-token" || (sub == "auth" && a == "-t") {
+		if ShowsToken([]string{sub, a}) {
 			return "gh " + a + " prints the GitHub token, which would reach the transcript and the model", true
 		}
 	}
 	return "", false
+}
+
+// ShowsToken reports whether the arguments of gh ask it to print its login.
+func ShowsToken(args []string) bool {
+	return slices.ContainsFunc(args, func(a string) bool {
+		option, _, _ := strings.Cut(a, "=")
+		return option == "--show-token" || args[0] == "auth" && shortClusterHas(option, "t")
+	})
 }
 
 // ghAPIBody are the `gh api` options that send a body, which makes the request a POST.

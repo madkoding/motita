@@ -365,11 +365,11 @@ var ghReads = map[string]map[string]bool{
 
 // ghReadDecision allows `gh pr view 12`, `gh run list` and the other reads of ghReads. They were
 // asked about as an unknown program, a question about reading the pull request the task is
-// about. `--web` opens a browser on the person's screen, so a read that carries it is not this
-// rule's.
+// about. `--web` opens a browser on the person's screen and `gh auth status --show-token` prints the
+// login, so a read that carries either is not this rule's.
 func ghReadDecision(name string, args []string) (Decision, bool) {
 	if name != "gh" || len(args) < 2 || !ghReads[args[0]][args[1]] ||
-		slices.Contains(args, "--web") || slices.Contains(args, "-w") {
+		slices.Contains(args, "--web") || slices.Contains(args, "-w") || readonly.ShowsToken(args) {
 		return Decision{}, false
 	}
 	return Decision{Allow, "gh " + args[0] + " " + args[1] + " only reads from the git host", "reader", false}, true
