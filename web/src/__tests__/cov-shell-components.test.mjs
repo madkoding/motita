@@ -979,6 +979,17 @@ test("the token prompt takes the token and submits it, and keeps its clicks", as
   assert.equal(input.placeholder, "Paste the gateway token…");
   assert.equal(submit.disabled, true, "nothing to send yet");
   assert.equal(text(submit), "Connect");
+  // It is a dialog that Escape does not close: there is no page behind it to go back to.
+  const dialog = root.querySelector('[role=dialog][aria-modal="true"]');
+  assert.equal(dialog.getAttribute("aria-label"), "Authentication required");
+  assert.equal(document.activeElement, input);
+  const escape = new window.KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  input.dispatchEvent(escape);
+  assert.ok(escape.defaultPrevented && root.contains(dialog));
   assert.match(text(root.querySelector("form")), /motita gateway start/);
   input.value = "tok";
   input.dispatchEvent(new Event("input", { bubbles: true }));

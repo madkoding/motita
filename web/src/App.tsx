@@ -957,8 +957,9 @@ function MachineApp({
               {/* Before ProjectModals: the git connect dialog it opens stacks on top of it. */}
               {store.showSettings && <SettingsHostM />}
               <ProjectModalsM />
-              <DialogModalsM />
+              {/* After the library: the question of deleting a skill is drawn over it. */}
               <LibraryModalsM />
+              <DialogModalsM />
               <LoadNotice />
               {machines.connecting && <ConnectMachineModalM />}
             </div>

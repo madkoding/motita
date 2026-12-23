@@ -112,10 +112,16 @@ export function ConfirmDelete({
   onConfirm: () => void;
 }) {
   const folder = deletion.kind === "folder";
+  const heading = choose(
+    folder,
+    t("Delete this folder of entries?"),
+    t("Delete this entry?"),
+  );
   return (
     <BodyPortal>
       <ModalBackdrop
         onClose={onCancel}
+        label={heading}
         class="fixed inset-0 bg-black/60 backdrop-blur-xs z-[56] flex items-center justify-center p-4"
       >
         <div
@@ -127,13 +133,7 @@ export function ConfirmDelete({
               <IconTrash size={20} class="text-danger" />
             </div>
             <div class="flex-1 min-w-0">
-              <h2 class="text-base font-semibold">
-                {choose(
-                  folder,
-                  t("Delete this folder of entries?"),
-                  t("Delete this entry?"),
-                )}
-              </h2>
+              <h2 class="text-base font-semibold">{heading}</h2>
               <p class="text-sm text-[#9a9aaa] truncate">{deletion.name}</p>
             </div>
           </div>
@@ -165,6 +165,7 @@ export function ConfirmDelete({
             <button
               class="min-h-[44px] px-5 rounded-xl border border-white/10 text-[#e8e8ea] active:scale-95 transition-transform"
               data-testid="entry-confirm-no"
+              data-autofocus
               onClick={onCancel}
             >
               {t("Keep it")}

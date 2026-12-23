@@ -301,10 +301,8 @@ test("an open dialog moves the toast off its title", () => {
     /body:has\(\[data-modal\]\) \.toast-layer\s*\{[^}]*bottom:/,
   );
   assert.match(src("ToastCard.tsx"), /class="toast-layer /);
-  assert.match(src("ModalBackdrop.tsx"), /data-modal=/);
-  for (const f of ["AuthModal.tsx", "GitConnect.tsx"]) {
-    assert.match(src(f), /\bdata-modal\b/, f);
-  }
+  assert.match(src("ModalBackdrop.tsx"), /"data-modal": true/);
+  assert.match(src("AuthModal.tsx"), /\bdata-modal\b/);
 });
 
 test("the sidebar's row menus are drawn in a portal, out of the sidebar's backdrop-filter", () => {

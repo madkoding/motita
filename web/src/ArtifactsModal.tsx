@@ -200,7 +200,7 @@ function ArtifactList() {
 export function ArtifactsModal() {
   const { artifactView, closeArtifacts } = useApp().artifacts;
   return (
-    <ModalBackdrop onClose={closeArtifacts}>
+    <ModalBackdrop onClose={closeArtifacts} label={t("Artifacts")}>
       <div class="frosted rounded-2xl border border-white/10 w-full max-w-2xl p-5 shadow-2xl max-h-[85vh] flex flex-col">
         <div class="flex items-center gap-2 mb-4">
           <h2 class="text-base font-semibold">{t("Artifacts")}</h2>

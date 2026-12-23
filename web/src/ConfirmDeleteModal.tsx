@@ -290,7 +290,7 @@ export function ConfirmDeleteModal({ target }: { target: ConfirmTarget }) {
   const wipes = target.type === "project" && wipeFolder;
   const waiting = isWaiting(target, previewLoading, wipes, wipeAck);
   return (
-    <ModalBackdrop onClose={cancelDelete}>
+    <ModalBackdrop onClose={cancelDelete} label={headingOf(target.type)}>
       <div class="frosted rounded-2xl border border-white/10 w-full max-w-sm p-5 shadow-2xl">
         <div class="flex items-center gap-2 mb-3">
           <div class="w-10 h-10 rounded-full bg-danger/15 flex items-center justify-center flex-none">
@@ -333,6 +333,7 @@ export function ConfirmDeleteModal({ target }: { target: ConfirmTarget }) {
             class="min-h-[44px] px-5 rounded-xl border border-white/10 text-[#e8e8ea] active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={deleting}
             onClick={cancelDelete}
+            data-autofocus
           >
             {t("Cancel")}
           </button>

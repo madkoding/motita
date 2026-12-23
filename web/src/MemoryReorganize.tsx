@@ -173,6 +173,7 @@ export function ReorganizeDialog() {
     <BodyPortal>
       <ModalBackdrop
         onClose={hide}
+        label={t("Reorganize the memory")}
         class="fixed inset-0 bg-black/60 backdrop-blur-xs z-[56] flex items-center justify-center p-4"
       >
         <div

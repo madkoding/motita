@@ -1,9 +1,7 @@
 import { useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { ModalBackdrop } from "./ModalBackdrop";
-import { useDialog } from "./useDialog";
 import { IconClose } from "./icons";
-import "./dialog.css";
 import { t } from "./i18n";
 import { initSettings } from "./uiPrefs";
 import { ThemeSettings } from "./ThemeSettings";
@@ -207,8 +205,7 @@ const PANES: Record<Tab, (p: Props) => ComponentChildren> = {
 export function SettingsModal(props: Props) {
   const { onClose } = props;
   const [tab, setTab] = useState<Tab>(props.tab ?? "appearance");
-  const ref = useRef<HTMLDialogElement>(null);
-  useDialog(ref, onClose);
+  const ref = useRef<HTMLDivElement>(null);
   const tabs = settingsTabs(props);
   // Arrow keys move between the tabs, as in any tab list.
   const onTabKey = (e: KeyboardEvent) => {
@@ -226,15 +223,15 @@ export function SettingsModal(props: Props) {
       ?.focus();
   };
   return (
-    <ModalBackdrop onClose={onClose} class="settings-backdrop">
-      <dialog
-        open
+    <ModalBackdrop
+      onClose={onClose}
+      class="settings-backdrop"
+      label={t("Settings")}
+    >
+      <div
         ref={ref}
-        data-dialog-root
         data-testid="settings-modal"
-        class="modal-dialog settings-panel frosted"
-        aria-modal="true"
-        aria-labelledby="settings-title"
+        class="settings-panel frosted"
       >
         <div class="settings-head">
           <h2
@@ -287,7 +284,7 @@ export function SettingsModal(props: Props) {
         >
           {PANES[tab](props)}
         </div>
-      </dialog>
+      </div>
     </ModalBackdrop>
   );
 }

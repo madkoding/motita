@@ -268,7 +268,7 @@ test("the close button, Escape and a click on the backdrop close it", async () =
   const m = await mount({});
   click(m.root.querySelector("button[aria-label=Close]"));
   assert.equal(m.closed(), 1);
-  key(m.root.querySelector("dialog"), "Escape");
+  key(m.root.querySelector("[role=dialog]"), "Escape");
   assert.equal(m.closed(), 2);
   click(m.root.querySelector(".settings-backdrop"));
   assert.equal(m.closed(), 3);
