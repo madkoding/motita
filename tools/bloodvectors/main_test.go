@@ -8,7 +8,7 @@ import (
 )
 
 // The committed vectors are what Go answers today. When this fails, a ported package changed:
-// run `go run ./tools/bloodvectors blood/testdata` and bring the change to its Blood port.
+// run `go run ./tools/bloodvectors` and bring the change to its Blood port.
 func TestTheCommittedVectorsAreFresh(t *testing.T) {
 	for name, want := range files() {
 		got, err := os.ReadFile(filepath.Join("..", "..", "blood", "testdata", name))
@@ -16,15 +16,24 @@ func TestTheCommittedVectorsAreFresh(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(got, want) {
-			t.Errorf("blood/testdata/%s is stale: run go run ./tools/bloodvectors blood/testdata", name)
+			t.Errorf("blood/testdata/%s is stale: run go run ./tools/bloodvectors", name)
 		}
 	}
 }
 
+// inFreshRoot moves the test to an empty repository root with a folder for the vectors.
+func inFreshRoot(t *testing.T) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunWritesEveryModule(t *testing.T) {
-	dir := t.TempDir()
+	inFreshRoot(t)
 	var errOut bytes.Buffer
-	if code := run([]string{dir}, &errOut); code != 0 {
+	if code := run(&errOut); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 	entries, err := os.ReadDir(dir)
@@ -34,21 +43,18 @@ func TestRunWritesEveryModule(t *testing.T) {
 }
 
 func TestRunSaysWhatIsWrong(t *testing.T) {
+	t.Chdir(t.TempDir())
 	var errOut bytes.Buffer
-	if code := run(nil, &errOut); code != 2 || errOut.Len() == 0 {
-		t.Errorf("no directory: exit %d, %q", code, errOut.String())
-	}
-	errOut.Reset()
-	if code := run([]string{filepath.Join(t.TempDir(), "missing")}, &errOut); code != 1 || errOut.Len() == 0 {
-		t.Errorf("a directory that does not exist: exit %d, %q", code, errOut.String())
+	if code := run(&errOut); code != 1 || errOut.Len() == 0 {
+		t.Errorf("outside the repository: exit %d, %q", code, errOut.String())
 	}
 }
 
 func TestMainExitsWithTheCodeOfTheRun(t *testing.T) {
-	args, code := os.Args, -1
+	inFreshRoot(t)
+	code := -1
 	exit = func(c int) { code = c }
-	t.Cleanup(func() { os.Args, exit = args, os.Exit })
-	os.Args = []string{"bloodvectors", t.TempDir()}
+	t.Cleanup(func() { exit = os.Exit })
 	if main(); code != 0 {
 		t.Errorf("exit %d", code)
 	}

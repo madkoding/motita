@@ -20,7 +20,7 @@ Each Go package becomes one namespace: `internal/redact` is `motita.redact`, in 
 A port is right when it answers what Go answers. `tools/bloodvectors` runs the Go packages over a
 fixed set of inputs and writes `testdata/*.json`; the Blood tests check against those files, and a Go
 test fails when they are stale. To port a package: add its cases to `tools/bloodvectors/cases.go`, run
-`go run ./tools/bloodvectors blood/testdata`, write the port, run `blood test`.
+`go run ./tools/bloodvectors`, write the port, run `blood test`.
 
 ## State
 

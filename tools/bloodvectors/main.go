@@ -3,7 +3,9 @@
 // against the same files, so a port that drifts from Go fails there, and a change in Go that the
 // vectors do not have yet fails in this tool's test.
 //
-//	go run ./tools/bloodvectors blood/testdata
+//	go run ./tools/bloodvectors
+//
+// It is run from the root of the repository.
 package main
 
 import (
@@ -62,13 +64,12 @@ func files() map[string][]byte {
 	return out
 }
 
-func run(args []string, errOut io.Writer) int {
-	if len(args) != 1 {
-		fmt.Fprintln(errOut, "usage: bloodvectors DIR")
-		return 2
-	}
+// dir is where the vectors live, from the root of the repository.
+const dir = "blood/testdata"
+
+func run(errOut io.Writer) int {
 	for name, body := range files() {
-		if err := os.WriteFile(filepath.Join(args[0], name), body, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0o600); err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
@@ -79,4 +80,4 @@ func run(args []string, errOut io.Writer) int {
 // exit is a variable so a test can run main.
 var exit = os.Exit
 
-func main() { exit(run(os.Args[1:], os.Stderr)) }
+func main() { exit(run(os.Stderr)) }
