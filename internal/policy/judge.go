@@ -15,8 +15,8 @@ import (
 // it writes to, a variable it sets.
 type Part struct {
 	Decision Decision
-	// Words are the program and its arguments as they will run, a value nobody can see written as
-	// `${name}`. They are empty for a redirection and for an assignment.
+	// Words are the program and its arguments as they will run, a value nobody can see written after
+	// shellread.Dynamic. They are empty for a redirection and for an assignment.
 	Words []string
 }
 
@@ -56,14 +56,10 @@ func (m Mode) Parts(line, dir string) (parts []Part, readable bool) {
 	return j.parts, script.Unreadable == ""
 }
 
-// add records a part, with the marks of the reading written as a person would write them.
+// add records a part, with the marks of the reading written as a person would write them in its reason.
 func (j *judge) add(d Decision, words []string) {
 	d.Reason = asWritten.Replace(d.Reason)
-	shown := make([]string, 0, len(words))
-	for _, w := range words {
-		shown = append(shown, asWritten.Replace(w))
-	}
-	j.parts = append(j.parts, Part{Decision: d, Words: shown})
+	j.parts = append(j.parts, Part{Decision: d, Words: words})
 }
 
 // asWritten turns the marks of the reading back into what the line says, in the text of a word and

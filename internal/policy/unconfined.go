@@ -43,6 +43,10 @@ var privateDirs = map[string]bool{
 // A project's `.motita` directory (its anchor, its skills) is the project's and stays readable.
 var motitaPrivate = map[string]bool{"auth": true, "motita.env": true, "motita.yaml": true}
 
+// printing are the programs that only repeat what they are given: a value in it is a text, not a file
+// they would open.
+var printing = map[string]bool{"echo": true, "printf": true, ":": true, "true": true, "false": true, "exit": true}
+
 // unconfinedDecision turns an Allow that only the sandbox kept small into a question, when
 // nothing confines the command. Any other verdict, and every verdict under confinement, is
 // returned as it is.

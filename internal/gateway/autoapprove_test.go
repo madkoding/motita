@@ -106,6 +106,29 @@ func TestTheBudgetQuestionIsStillAsked(t *testing.T) {
 	cancel()
 }
 
+// TestWhatAnMCPServerAsksIsStillAsked (F157): "allow all commands" is consent to run commands. A server
+// that asks the person to confirm something is asking them, and an "always" to one tool of a server is
+// not one to another.
+func TestWhatAnMCPServerAsksIsStillAsked(t *testing.T) {
+	srv := newTestServer(t, &fakeService{})
+	conv := srv.sessions[DefaultSession]
+	conv.setAutoApprove(true)
+	ask := agent.ApprovalRequest{Command: `answer shop: {"confirm":true}`, Rule: agent.MCPElicitRule, Background: true}
+	if got := srv.rememberApproval(conv, ask.Rule, ask.Command); got != "none" {
+		t.Errorf("an answer to a server was kept: %q", got)
+	}
+	if ok, err := srv.approverFor(conv, newRun("r", t.Context(), func() {}, ""))(t.Context(), ask); ok || err == nil {
+		t.Fatalf("a server's question was answered by allowing every command: %v %v", ok, err)
+	}
+	if got := srv.rememberApproval(conv, agent.MCPRule, `mcp_call shop list {"q":"it's"}`); got != "kept" {
+		t.Errorf("a call to a tool = %q, want kept", got)
+	}
+	if !srv.alwaysAllowed(conv, agent.MCPRule, "mcp_call shop list") ||
+		srv.alwaysAllowed(conv, agent.MCPRule, `mcp_call shop buy {"q":"mcp_call shop list"}`) {
+		t.Error("an always covers its tool, whatever the arguments, and no other")
+	}
+}
+
 // TestTheChangedGateQuestionIsStillAsked: "allow all commands" is consent to run commands, not
 // to let the run replace the check that judges it, and neither is an "always allow" kept in the
 // project. A PASS from a gate the run rewrote is still put to the user, and a background agent

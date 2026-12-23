@@ -145,7 +145,11 @@ type Mode struct {
 // it" is the difference between work and damage, and it is the only judgement here that
 // needs to know where.
 func (m Mode) DecisionFor(command string, args []string, dir string) Decision {
-	return m.unconfinedDecision(m.fullDiskDecision(m.decisionFor(command, args, dir), args), args, dir)
+	d := m.fullDiskDecision(m.decisionFor(command, args, dir), args)
+	if printing[baseName(command)] {
+		args = slices.DeleteFunc(slices.Clone(args), expandsVariable)
+	}
+	return m.unconfinedDecision(d, args, dir)
 }
 
 // namedRules are the rules judged by a program's name and arguments alone, in order: a commit whose

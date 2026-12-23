@@ -471,6 +471,8 @@ func (v *variables) output(s *shellread.Script, at int) []choice {
 	if len(s.Commands) == 0 {
 		return []choice{{"", true}}
 	}
+	// A number, a commit, a date and the name of a branch are all a word that is not a path and not an
+	// option: which one makes no difference to what is judged.
 	last := s.Commands[len(s.Commands)-1]
 	words := texts(last.Words)
 	if last.Kind != shellread.Simple || len(words) == 0 || len(last.Assigns) > 0 || len(last.Redirects) > 0 && words[0] != "wc" {
@@ -490,6 +492,7 @@ func (v *variables) output(s *shellread.Script, at int) []choice {
 	case line == "git rev-parse --show-toplevel":
 		return v.repository(at)
 	case line == "git rev-parse HEAD", line == "git rev-parse --short HEAD",
+		line == "git rev-parse --abbrev-ref HEAD", line == "git branch --show-current",
 		words[0] == "date" && len(words) == 2 && dateFormat.MatchString(words[1]):
 		return []choice{{"0", true}}
 	case makesTemp(words[0], words[1:]):

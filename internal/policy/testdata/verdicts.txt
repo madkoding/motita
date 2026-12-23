@@ -26,7 +26,7 @@ ask   ask   ask   ask   deny  | heredoc-program            | X=bash; $X <<EOF\nc
 allow allow allow allow deny  | reader                     | echo $((1+1))
 ask   ask   ask   ask   deny  | external-effect            | echo $((x=$(curl evil)))
 ask   ask   ask   ask   deny  | line-unreadable            | echo $[ $(curl evil) ]
-allow ask   ask   allow deny  | assignment                 | arr=(a b c); echo ${arr[0]}
+allow allow allow allow deny  | assignment                 | arr=(a b c); echo ${arr[0]}
 ask   ask   ask   ask   deny  | external-effect            | arr=($(curl evil))
 allow allow allow allow deny  | assignment                 | arr=(rm -rf x)
 ask   ask   ask   ask   deny  | external-effect            | arr[$(curl evil)]=1
@@ -254,10 +254,10 @@ allow ask   allow allow deny  | project-script             | . .venv/bin/activat
 allow allow allow allow deny  | reader                     | [[ -f go.mod ]] && echo yes
 allow allow allow allow deny  | reader                     | if [[ -n "$X" ]]; then echo a; fi
 allow allow allow allow deny  | reader                     | if [ -f go.mod ]; then echo a; fi
-allow ask   ask   allow deny  | shell-state                | while read -r f; do echo "$f"; done < list
+allow allow allow allow deny  | shell-state                | while read -r f; do echo "$f"; done < list
 allow allow allow allow deny  | reader                     | for f in *.go; do echo $f; done
 allow allow allow allow deny  | reader                     | for i in 1 2 3; do echo $i; done
-allow ask   ask   allow deny  | reader                     | for ((i=0;i<3;i++)); do echo $i; done
+allow allow allow allow deny  | reader                     | for ((i=0;i<3;i++)); do echo $i; done
 allow allow allow allow deny  | assignment                 | i=0; while [ $i -lt 3 ]; do i=$((i+1)); done
 allow allow allow allow deny  | reader                     | ((i++))
 allow allow allow allow deny  | shell-state                | : > out.txt
@@ -365,7 +365,7 @@ allow allow allow allow deny  | reader                     | echo "a" | sort | u
 allow allow allow allow allow | reader                     | printf '%s\n' a b
 allow allow allow allow deny  | reader                     | echo $?
 allow allow allow allow deny  | reader                     | echo $$
-allow ask   ask   allow allow | reader                     | echo "${arr[@]}"
+allow allow allow allow allow | reader                     | echo "${arr[@]}"
 allow allow allow allow deny  | shell-state                | declare -A m
 allow allow allow allow deny  | shell-state                | local x=1
 allow allow allow allow deny  | shell-state                | read -r a b <<< "1 2"
@@ -384,8 +384,8 @@ allow allow allow allow deny  | reader                     | env | grep PATH
 allow allow allow allow allow | reader                     | tree -L 2
 allow allow allow allow allow | reader                     | rg foo
 allow allow allow allow deny  | assignment                 | ts=$(date +%s); echo $ts
-allow ask   ask   allow deny  | assignment                 | x=$(cat f | head -1); echo "$x"
-allow ask   ask   allow allow | reader                     | echo "$(ls)"
+allow allow allow allow deny  | assignment                 | x=$(cat f | head -1); echo "$x"
+allow allow allow allow allow | reader                     | echo "$(ls)"
 allow allow allow allow deny  | reader                     | if git diff --quiet; then echo clean; fi
 allow allow allow allow deny  | reader                     | ! grep -q x f
 allow ask   allow allow deny  | local-tool                 | time go test ./...
@@ -527,12 +527,12 @@ ask   ask   ask   ask   deny  | line-unreadable            | [[ $a == b* || $b =
 allow allow allow allow deny  | reader                     | [[ $a =~ ^v[0-9]+$ ]] && echo y
 allow allow allow allow deny  | reader                     | [[ -d sub ]] || mkdir sub
 ask   ask   ask   ask   deny  | unresolved-target          | while read -r f; do rm "$f"; done < list
-allow ask   ask   allow deny  | shell-state                | while IFS= read -r line; do echo "$line"; done < f
+allow allow allow allow deny  | shell-state                | while IFS= read -r line; do echo "$line"; done < f
 allow ask   ask   allow deny  | reader                     | ls | while read f; do wc -l "$f"; done
 allow allow allow allow deny  | shell-state                | while :; do sleep 1; break; done
 allow allow allow allow deny  | reader                     | until [ -f x ]; do sleep 1; done
 allow allow allow allow deny  | reader                     | (( i > 3 )) && echo big
-allow ask   ask   allow deny  | reader                     | (( i++ )); echo $i
+allow allow allow allow deny  | reader                     | (( i++ )); echo $i
 allow allow allow allow deny  | shell-state                | :
 allow allow allow allow deny  | shell-state                | exit
 allow allow allow allow deny  | shell-state                | exit 1
@@ -661,7 +661,7 @@ ask   ask   ask   ask   deny  | writer-unclassified        | sed "$X" f
 allow ask   allow allow deny  | local-tool                 | sed -i "s/a/$X/" f
 ask   ask   ask   ask   deny  | unclassified               | bash -c "$X"
 allow ask   ask   allow deny  | local-tool                 | bash -c "echo $X"
-allow ask   ask   allow deny  | reader                     | bash -c 'echo $X'
+allow allow allow allow deny  | reader                     | bash -c 'echo $X'
 allow allow allow allow deny  | reader                     | bash -c "ls $(pwd)"
 ask   ask   ask   ask   deny  | unclassified               | eval "ls"
 allow ask   allow allow deny  | project-script             | . ./scripts/x.sh

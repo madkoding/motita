@@ -142,10 +142,10 @@ func TestAlwaysAllowOnABatchKeepsEachLine(t *testing.T) {
 }
 
 // "Always" is never kept for the questions that are not commands (a changed gate, another step
-// budget): the gateway excludes them, and so does the terminal.
+// budget, what an MCP server asks): the gateway excludes them, and so does the terminal.
 func TestAlwaysIsNeverKeptForAChangedGateOrBudget(t *testing.T) {
 	tu := newFakeTUI("", &fakeRunner{})
-	for _, rule := range []string{agent.GateRule, agent.BudgetRule} {
+	for _, rule := range []string{agent.GateRule, agent.BudgetRule, agent.MCPElicitRule} {
 		req := agent.ApprovalRequest{Command: "go test ./...", Rule: rule}
 		if tu.rememberApproval(req) {
 			t.Errorf("%s: an answer was remembered", rule)

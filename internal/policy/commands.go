@@ -25,15 +25,3 @@ func commandsOf(s *shellread.Script) (commands [][]string, bodies []string) {
 func IsBuiltin(word string) bool {
 	return shellBuiltins[word]
 }
-
-// Commands are the words of each command of a line, in order, with a value nobody can see written as
-// `${name}`.
-func Commands(line string) [][]string {
-	commands, _ := commandsOf(shellread.Read(line))
-	for _, words := range commands {
-		for i, w := range words {
-			words[i] = asWritten.Replace(w)
-		}
-	}
-	return commands
-}
