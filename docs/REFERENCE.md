@@ -315,7 +315,10 @@ matters — a binary that does not run on this machine.
 only a corrupted transfer. The installer also checks `SHA256SUMS.sig`, an ed25519
 signature over `SHA256SUMS` made with the project's release key. The key is built
 into the installers and the updater, so the signature is what refuses a compromised
-release.
+release. The signed file also names the release it belongs to, and the installer
+stops when that is not the version you asked for, so an old release cannot be served
+in place of a new one. A signed file that names no release (those before
+2026-11-25) counts as unverified.
 
 The signature check needs OpenSSL 3 (`openssl pkeyutl -rawin`). Most Linux
 distributions ship it; on Termux run `pkg install openssl`. Stock macOS ships
@@ -327,10 +330,15 @@ brew install openssl@3
 export PATH="$(brew --prefix openssl@3)/bin:$PATH"
 ```
 
-If OpenSSL 3 is missing, or the release has no `SHA256SUMS.sig`, the installer
-stops and installs nothing. `MOTITA_INSECURE_SKIP_VERIFY=1` installs anyway,
-without the check (not recommended). A checksum mismatch or a signature that does
-not verify always stops the install.
+If OpenSSL 3 is missing, the release has no `SHA256SUMS.sig`, or its signed file
+names no release, the installer stops and installs nothing. `MOTITA_INSECURE_SKIP_VERIFY=1` installs anyway,
+without the check (not recommended). A checksum mismatch, a signature that does
+not verify or a signed file of another version always stops the install.
+
+An update from motita itself (`/update`, or the web interface) makes the same checks,
+runs the new binary once before putting it in place, and changes nothing when it does
+not start here or is not the version it should be. The binary it replaces is kept
+beside it as `motita.old`: rename it back to undo the update.
 
 **On Windows**, in PowerShell:
 
@@ -736,7 +744,14 @@ or by moving to the panel. When the answer does not reach the gateway the questi
 The panel's second answer, **Always allow this here**, runs it
 and keeps that shape of command (its policy rule and program, `git push`, `npm install`) allowed
 in the project: later sessions of the project run it without asking, and the run says so
-(`approved (always allowed in this project): …`). The decision is kept in `approvals.json`
+(`approved (always allowed in this project): …`). It covers what was approved and not what stands
+beside it: every part of a later line, also inside a `$(…)`, a loop or a function, has to be silent on
+its own or have an "always" of its own. `git push --force` (and `--delete`, `--mirror`), an address
+written in the line, each server of a `curl` and each folder a `cd` leaves for are kept apart, and an
+MCP call is kept by its server and tool. There is no "always" for a program that runs whatever it is
+handed (`bash`, `python3`, `env`, `find`, `npx`…), a line that sets a variable which changes what
+runs, a redirection outside the workspace, a question an MCP server asks, a change to what git runs
+(rule `git-internals`) or a path among your keys (`protected-path`). The decision is kept in `approvals.json`
 beside the sessions (`scope: "project"` on `POST /v1/sessions/{id}/runs/approval` and on
 `/shell`). The gateway answers such a request with `Motita-Always-Allow: kept` (or `none` when the
 line has no shape to keep); a gateway from before the choice sends no header, and the page, when it
@@ -891,6 +906,33 @@ Unix socket that lives at a path it can reach (a local daemon's socket under
 `isolate_network` does not close it either, since path sockets are files, not
 network. Abstract sockets are cut off by the namespace. Keep sockets of
 services you do not want a command to talk to out of reachable directories.
+
+**What git runs.** The hooks and the configuration of a repository (`.git/hooks`, `.git/config`,
+`.git/info` and the same files of its submodules) say what git runs, also when you type `git`
+yourself. A command that names one of them is asked about (rule `git-internals`), and so are
+`write_file` and `edit_file`. A script can write there without the line saying so, and the kernel's
+rules cannot leave a folder out of one git has to write in, so motita remembers those files before
+every command nobody approved and, when it is over, puts back what git would obey. What is harmless
+stays: the upstream of a branch, a remote, `user.name`, a new worktree or clone. What was undone is
+said in the command's output and kept in `.git/motita-undone/`. An approved command changes them
+freely. It looks at the working directory, the repositories in its folders and the agent's own HOME,
+on every platform. Two consequences: `npm install` in a project whose `prepare` script installs git
+hooks (husky, lefthook) leaves them out, and the agent, which is told, has to ask you for them (`git
+config core.hooksPath …`); and a change you make to those files by hand while such a command runs is
+undone too, and kept aside.
+
+**A value nobody can see.** The guardrails follow the variables, loops, `cd` and substitutions a line
+gives a value to, and judge the value: `D=build; rm -rf "$D"` is `rm -rf build`. When a deletion, a
+move, a copy or a redirection goes to a value that is only known when it runs (`rm -rf "$DIR"`, with
+`DIR` from the environment), it is asked about, on the whole disk too (rule `unresolved-target`).
+
+**Work that is not kept anywhere else.** A git command that throws away more than a file is asked
+about, as `git reset --hard` and `git clean` are (rule `discards-work`): the changes of the whole tree
+(`git checkout -- .`, `git restore .`, `git switch --discard-changes`, `git rm -rf .`), a stash
+(`stash clear`, `stash drop`), a branch by force (`branch -D`), a worktree by force, the reflog
+(`expire`, `delete`), and an `rm` of everything in the working directory. One file (`git checkout -- f`,
+`rm f`), a folder (`rm -rf build`) and `git restore --staged .` stay silent. A relative path is taken
+from where the line's own `cd` leads, so `cd web && rm -rf dist && cd ..` is not asked about.
 
 Under `cmd.exe` (the Windows fallback when PowerShell is missing) only a line of
 plain words (letters, digits, `.`, `_`, `-` and blanks) is classified. Anything
@@ -1990,11 +2032,15 @@ Settings → **Security** in the browser interface chooses how much of the disk 
   session's folder and, on Linux with Landlock and `confine_writes` on, a command can neither write
   outside the directories it works in nor read or list your files elsewhere (the home directory,
   `/home`, `/root`, `/mnt`, `/media`, `/srv`). The system, the tools directory, your git
-  configuration and the repository of a worktree stay readable.
+  configuration and the repository of a worktree stay readable. When the folder is your home directory,
+  motita's logins, git's credential store and the private gpg keys stay hidden inside it. The price is
+  that a command you did not approve can change what is in its folders but not create a file directly in
+  the home, nor in a folder that holds one of them (`~/.config`): `write_file` and approved commands can.
 - **Whole disk**: both reach anywhere your user account can. motita's logins and keys stay hidden
-  from its commands. The page asks first and spells out the risk. A command that leaves the
-  workspace, writes outside it or runs a script from elsewhere is then not asked about; one that
-  names a path among your keys (`.ssh`, `.aws`, `.netrc`…) still is.
+  from its commands, and `write_file` and `edit_file` refuse them. The page asks first and spells out
+  the risk. A command that leaves the workspace, writes outside it or runs a script from elsewhere is
+  then not asked about; one that names a path among your keys (`.ssh`, `.aws`, `.netrc`…) still is,
+  and so is a file action that writes one (rule `protected-path`).
 
 A command you approve one by one may write anywhere in both modes, but still cannot read motita's
 configuration, stored keys or model logins (git's logins stay readable for `git push`); a line that
@@ -2393,12 +2439,18 @@ The boundary cases are deliberate, and each one is a test:
 | `find . -name '*.go' \| xargs grep TODO`                              | silent    | xargs handing its input to a reader whose arguments can only name what it reads (grep, cat, head, wc, ls...)     |
 | `export CI=1 && go test ./...`, `CI=1 go test ./...`                  | silent    | setting a variable, by export, by a `NAME=value` prefix or by `env`, is silent for a name that only describes      |
 | `export GIT_SSH_COMMAND=x; git fetch`, `GIT_EXTERNAL_DIFF=x git diff` | **asked** | a variable that names what a program runs or loads: `PATH`, `LD_*`, `DYLD_*`, `GIT_*`, `NODE_OPTIONS`, `BASH_ENV`... |
-| `rm -rf "$HOME"`, `cp f "$X"`, `cd "$DIR"`                            | asked     | a path with a variable in it is wherever the shell puts it; only a `for` loop over paths inside the workspace binds its own variable |
-| `set -euo pipefail`, `unset X`, `shopt -s nullglob`, `umask 022`       | silent    | the shell's own options, variables and limits; `eval`, `exec`, `source`, `trap`, `alias` still asked, and so is `declare -x LD_PRELOAD=...` |
+| `rm -rf "$HOME"`, `cp f "$X"`, `cd "$DIR"`                            | asked     | a path with a variable in it is judged by every value the line gives it (`X=out; rm -rf $X` is silent); one the line does not set is wherever the shell puts it |
+| `set -euo pipefail`, `unset X`, `shopt -s nullglob`, `umask 022`       | silent    | the shell's own options, variables and limits; `trap` is judged by the commands it runs and `source` by its file; `eval`, `exec`, `alias` still asked, and so is `declare -x LD_PRELOAD=...` |
 | `echo $HOME`, `ls $DIR`, `tail -n $N`, `echo ${X:-a}`                | silent    | a `$` is not a question: an unquoted variable is read like `"$X"`, so it is judged by what the command does with it |
 | `ls $(pwd)`, `echo "$(git rev-parse HEAD)"`, `` echo `date` ``      | silent    | a command substitution is judged as the command it is; its output is an unseen value, like a variable            |
 | `rm -rf $(find ...)`, `echo $(curl -X POST ...)`, `$EDITOR f`          | **asked** | a write to an unseen value, a substitution that reaches out, or a program named by a variable                     |
 | `git fetch`                                                           | silent    | it only updates the remote-tracking references, as in plan mode; the sandbox still decides about the network      |
+| `mktemp -d`, `tar tzf x.tgz`, `tar xzf x.tgz -C out`, `unzip -l x.zip` | silent    | the run's own temporary directory, the list of an archive, or a write inside the workspace; an option that runs a program or keeps absolute names is asked |
+| `find . -exec grep -n x {} +`, `git ls-files \| xargs gofmt -l`       | silent    | the program that gets the files only reads |
+| `npm start & sleep 2; curl -s http://localhost:3000/health`           | silent    | a GET or HEAD of the server the line starts; on its own it is asked, because a command that was not approved has a loopback of its own; data, another method or host, `-L`, or a file to write is asked too |
+| `PYTHONPATH=src pytest`, `GOFLAGS=-mod=mod go test ./...`             | silent    | folders of the workspace, and options that name no program or file; any other value is asked |
+| `git reset HEAD f`, `git cherry-pick`, `git revert`, `git apply`      | silent    | the index and the working tree, as `git restore --staged` and `git rebase`; a reset to another commit is asked |
+| `npm start`, `pnpm build`, `yarn lint`, `go tool cover -func=c.out`   | silent    | the project's own scripts, as `npm run start`, and a report |
 | `sort -o out.txt in.txt`, `uniq in.txt out.txt`, `xxd in.bin out.hex` | **asked** | a reader whose second operand is an output file                                                                   |
 | `pip install x`, `git push`                                           | asked     | it reaches the network                                                                                            |
 | `htop`, an unknown binary                                             | asked     | nobody can classify it; with `strict` on, refused                                                                 |
@@ -2645,6 +2697,10 @@ internal/semantic/      Conventional Commits check for commit subjects and pull 
 internal/webui/         the browser interface's built assets
 internal/logx/        JSON logging with rotation
 internal/readonly/    structural read-only guarantee (no shell + allowlist)
+internal/shellread/   the one reader of command lines: commands, words, heredocs, substitutions
+internal/policy/      what is silent, asked about and refused, for each command of a line
+internal/approvals/   what an "always allow" covers
+internal/protect/     the person's keys and what git runs: which files they are, and their guard
 tools/mockapi/        OpenAI-compatible API for end-to-end tests
 tools/mockllm/        simulated LLM for the agent's E2E
 configs/              example configuration + 4 use cases

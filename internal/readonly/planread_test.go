@@ -93,7 +93,8 @@ func TestPlanReadsAreAllowedAndTheirWritingFormsAreNot(t *testing.T) {
 		"go test -overlay=/tmp/o.json ./...", "go test ./... -args -test.coverprofile=/tmp/x",
 		"go test -cover -test.coverprofile=/tmp/x", "pytest -o addopts=-p", "dotnet test -o /tmp/out",
 		// F106: the GitHub token must not reach the transcript.
-		"gh auth status --show-token", "gh auth status -t", "gh auth token",
+		"gh auth status --show-token", "gh auth status -t", "gh auth status -at",
+		"gh auth status --show-token=true", "gh auth token",
 	}
 	for _, line := range refused {
 		if d := check(t, line); d.Allowed {

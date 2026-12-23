@@ -12,9 +12,10 @@
 #   MOTITA_INSECURE_SKIP_VERIFY=1
 #                              install even when the release cannot be verified
 #                              (no SHA256SUMS, no entry for this platform, no
-#                              SHA256SUMS.sig, or no OpenSSL 3 to check it).
-#                              A checksum MISMATCH or a BAD signature is refused
-#                              regardless.
+#                              SHA256SUMS.sig, no version in what is signed, or
+#                              no OpenSSL 3 to check it). A checksum MISMATCH, a
+#                              BAD signature or one for ANOTHER release is
+#                              refused regardless.
 #   MOTITA_NO_MODIFY_PATH=1    do not add the install directory to the shell's
 #                              rc file when it is not on the PATH
 #
@@ -156,8 +157,20 @@ verify_signature() {
 		die "SHA256SUMS.sig does not verify against the release key.
   The release may have been tampered with. Nothing was installed."
 	fi
+	# The signature says who made the file and not which release it is of: an old
+	# release, signed too, could be served as a new one. The version is inside
+	# what is signed, and it must be the one asked for.
+	SIGNED_FOR="$(sed -n 's/^# motita //p' "${TMP}/SHA256SUMS" | head -1)"
+	if [ -z "$SIGNED_FOR" ]; then
+		unverified "SHA256SUMS is signed but does not say which release it is of"
+		return 0
+	fi
+	if [ "$VERSION" != latest ] && [ "$SIGNED_FOR" != "$VERSION" ]; then
+		die "SHA256SUMS is signed for ${SIGNED_FOR}, not for ${VERSION}.
+  Another release is being served in its place. Nothing was installed."
+	fi
 	SIGNED=1
-	say "  signature: ok"
+	say "  signature: ok (${SIGNED_FOR})"
 }
 
 # --- 6a. put the directory on the PATH for the next shells ----------------------

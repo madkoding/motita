@@ -735,9 +735,9 @@ func (s *Server) approverFor(c *conversation, rn *run) agent.Approver {
 // run, so what ran on that answer is still visible.
 func (s *Server) alreadyAnswered(c *conversation, rn *run, req agent.ApprovalRequest) bool {
 	// "Allow all commands for this session". Said once, it answers every later command question. The
-	// questions of spending another step budget and of accepting a PASS from a gate the run
-	// rewrote are not commands and are still asked.
-	notCommand := req.Rule == agent.BudgetRule || req.Rule == agent.GateRule
+	// questions of spending another step budget, of accepting a PASS from a gate the run rewrote
+	// and of an MCP server to the person are not commands and are still asked.
+	notCommand := req.Rule == agent.BudgetRule || req.Rule == agent.GateRule || req.Rule == agent.MCPElicitRule
 	if !notCommand && c.autoApproving() {
 		who := ""
 		if req.Background {

@@ -3,9 +3,11 @@ package policy
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/madkoding/motita/internal/readonly"
+	"github.com/madkoding/motita/internal/shellread"
 )
 
 // Two lines the policy used to ask about although it already allows what they do.
@@ -24,23 +26,31 @@ var shellScriptFlags = regexp.MustCompile(`^-[euxvn]+$`)
 // projectLocalDecision). Asked about, it was the same program behind a second question. A script
 // outside the workspace, a line handed with `-c`, or a shell reading its standard input is not
 // this rule's and is still asked about.
-func shellScriptDecision(name string, args []string, dir string) (Decision, bool) {
-	if !posixShells[name] {
+func (m Mode) shellScriptDecision(name string, args []string, dir string) (Decision, bool) {
+	if !posixShells[name] && name != "source" && name != "." {
 		return Decision{}, false
 	}
 	i := 0
 	for i < len(args) && shellScriptFlags.MatchString(args[i]) {
 		i++
 	}
-	if i >= len(args) || args[i] == "" || args[i][0] == '-' || !isInsideWorkspace(args[i], dir) {
+	if i >= len(args) || args[i] == "" || args[i][0] == '-' || strings.HasPrefix(args[i], tempMark) ||
+		!m.isInsideWorkspace(args[i], dir) || m.maybeOnPath(args[i], dir) {
 		return Decision{}, false
 	}
-	if outside := firstOutside(rmTargets(args[i+1:]), dir); outside != "" {
+	if outside := m.outside(rmTargets(args[i+1:]), dir); outside != "" {
 		return Decision{Ask, fmt.Sprintf("%q takes %q, which is outside the directory this task "+
 			worksInFormat, args[i], outside, dir), "project-script-arg-outside", false}, true
 	}
 	return Decision{Allow, fmt.Sprintf("%q runs the script %q, which is inside the workspace (%s), so "+
 		"its work stays where the task is", name, args[i], dir), "project-script", false}, true
+}
+
+// maybeOnPath says a shell may take a script's name for a program of the PATH: bash looks there for a
+// name without a folder that is not in the one it runs in. A name with an extension is a file of the
+// project that is still to be written, more likely than not by this same line.
+func (m Mode) maybeOnPath(script, dir string) bool {
+	return !strings.ContainsAny(script, "/.") && !slices.ContainsFunc(m.places(script, dir), exists)
 }
 
 // gitFetchDecision answers `git fetch`, which plan mode - the mode that changes nothing - already
@@ -102,7 +112,7 @@ func xargsDecision(name string, args []string) (Decision, bool) {
 
 // xargsProgram decides the program xargs runs, given as the first of rest.
 func xargsProgram(rest []string) (Decision, bool) {
-	if len(rest) == 0 || !xargsReaders[baseName(rest[0])] {
+	if len(rest) == 0 || !(xargsReaders[baseName(rest[0])] || len(rest) == 2 && rest[0] == "gofmt" && rest[1] == "-l") {
 		return Decision{}, false
 	}
 	return Decision{Allow, fmt.Sprintf("xargs hands its input to %q, which only reads", rest[0]),
@@ -117,7 +127,7 @@ var exportVar = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(=.*)?$`)
 // that changes which program runs or what one loads (readonly.RunnerVariable: PATH, the dynamic
 // loader's LD_*/DYLD_*, the shell's start-up files, GIT_*, NODE_OPTIONS...) and an export with
 // options are still asked about.
-func exportDecision(name string, args []string) (Decision, bool) {
+func (m Mode) exportDecision(name string, args []string, dir string) (Decision, bool) {
 	if name != "export" || len(args) == 0 {
 		return Decision{}, false
 	}
@@ -127,7 +137,7 @@ func exportDecision(name string, args []string) (Decision, bool) {
 		}
 		// `export NAME` alone publishes the value NAME already has; only `NAME=value` sets one.
 		if _, _, set := strings.Cut(a, "="); set {
-			if _, runs := readonly.RunnerAssignment(a); runs {
+			if _, runs := m.runnerValue(a, dir); runs {
 				return Decision{}, false
 			}
 		}
@@ -166,23 +176,31 @@ func (m Mode) shellLineDecision(name string, args []string, dir string) (Decisio
 	if i >= len(args) || !shellLineOption.MatchString(args[i]) || len(args) != i+2 {
 		return Decision{}, false
 	}
-	line := args[i+1]
+	// A value of the outer line that nobody can see is a part of the code nobody can see either: the
+	// rest is judged as it reads, and what is left is run as a script of the project would be.
+	line := strings.ReplaceAll(args[i+1], shellread.Dynamic, "$")
 	if strings.TrimSpace(line) == "" {
 		return Decision{}, false
 	}
 	d := m.DecideLine(line, dir)
 	d.Reason = fmt.Sprintf("the line %s runs is judged as written: %s", name, d.Reason)
+	if line != args[i+1] && d.Verdict == Allow {
+		d.Rule = "local-tool"
+	}
 	return d, true
 }
 
 // shellStateBuiltins change only the shell that runs the line: its options (`set -euo pipefail`,
 // `shopt -s nullglob`), its variables (`unset`, `declare`, `local`, `readonly`, `typeset`) and the
-// limits and mask of what it starts (`ulimit`, `umask`). They write no file, reach nothing and
+// limits and mask of what it starts (`ulimit`, `umask`), and `:`, `exit`, `wait`, `read` and their
+// kind, which only steer the line. They write no file, reach nothing and
 // start no program, so the line is judged by the commands around them. `eval`, `exec`, `source`,
 // `trap`, `alias` and `command` do run or rewire programs, and stay out of this table.
 var shellStateBuiltins = map[string]bool{
 	"set": true, "unset": true, "shopt": true, "declare": true, "typeset": true, "local": true,
-	"readonly": true, "ulimit": true, "umask": true,
+	"readonly": true, "ulimit": true, "umask": true, ":": true, "exit": true, "return": true,
+	"break": true, "continue": true, "shift": true, "wait": true, "times": true, "jobs": true,
+	"read": true, "getopts": true, "let": true,
 }
 
 // shellStateDecision allows a shellStateBuiltins command. A variable it sets goes through the

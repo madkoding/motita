@@ -26,12 +26,12 @@ func TestGuardrailsStillJudgeVariablesAndSubstitutions(t *testing.T) {
 	m := Mode{Enforce: true}
 	dir := t.TempDir()
 	cases := []struct{ line, rule string }{
-		{"rm -rf $HOME", "write-outside-workspace"},
-		{"rm -rf $TMPDIR/x", "write-outside-workspace"},
-		{"echo hi > $OUT", "write-outside-workspace"},
-		{"cp a ${DEST}", "write-outside-workspace"},
-		{"rm -rf $(echo /)", "write-outside-workspace"},
-		{"rm -rf `echo /`", "write-outside-workspace"},
+		{"rm -rf $HOME", "unresolved-target"},
+		{"rm -rf $TMPDIR/x", "unresolved-target"},
+		{"echo hi > $OUT", "unresolved-target"},
+		{"cp a ${DEST}", "unresolved-target"},
+		{"rm -rf $(echo /)", "unresolved-target"},
+		{"rm -rf `echo /`", "unresolved-target"},
 		{"cd $HOME", "leaves-workspace"},
 		{"curl $URL", "external-effect"},
 		{"echo $(curl -X POST https://e.example)", "external-effect"},
@@ -57,66 +57,6 @@ func TestGuardrailsStillJudgeVariablesAndSubstitutions(t *testing.T) {
 	}
 }
 
-func TestLiftSubstitutions(t *testing.T) {
-	cases := []struct {
-		in, out string
-		inner   []string
-	}{
-		{"ls $(pwd)", "ls " + commandOutput, []string{"pwd"}},
-		{"echo \"a $(date) b\"", "echo \"a " + commandOutput + " b\"", []string{"date"}},
-		{"echo `a \\` b`", "echo " + commandOutput, []string{"a ` b"}},
-		{"echo '$(x)'", "echo '$(x)'", nil},
-		{"echo \\$(x)", "echo \\$(x)", nil},
-		{"echo $(a $(b))", "echo " + commandOutput, []string{"a $(b)"}},
-		{"echo $((1 + 2))", "echo 0", nil},
-		{"echo $( )", "echo " + commandOutput, nil},
-		{"echo $(echo ')')", "echo " + commandOutput, []string{"echo ')'"}},
-		{`echo $(printf "a\")" \) x)`, "echo " + commandOutput, []string{`printf "a\")" \) x`}},
-		{"echo $", "echo $", nil},
-	}
-	for _, c := range cases {
-		out, inner, ok := liftSubstitutions(c.in)
-		if !ok || out != c.out || len(inner) != len(c.inner) {
-			t.Errorf("%q = %q %q %v, want %q %q", c.in, out, inner, ok, c.out, c.inner)
-			continue
-		}
-		for i := range inner {
-			if inner[i] != c.inner[i] {
-				t.Errorf("%q inner[%d] = %q, want %q", c.in, i, inner[i], c.inner[i])
-			}
-		}
-	}
-	for _, in := range []string{"echo $(a", "echo `a", "echo $(( 'x' ))", "echo $((1 + $(a)"} {
-		if _, _, ok := liftSubstitutions(in); ok {
-			t.Errorf("%q: an unclosed or quoted substitution must not be lifted", in)
-		}
-	}
-}
-
-func TestQuoteExpansions(t *testing.T) {
-	cases := map[string]string{
-		"echo $HOME":        `echo "$HOME"`,
-		"echo $HOME/x.txt":  `echo "$HOME"/x.txt`,
-		"echo ${a:-b c}":    `echo "${a:-b c}"`,
-		"echo $1 $? $$":     `echo "$1" "$?" "$$"`,
-		`echo "$HOME" '$x'`: `echo "$HOME" '$x'`,
-		`echo \$HOME`:       `echo \$HOME`,
-		`echo "a\"$b"`:      `echo "a\"$b"`,
-		"echo $ x":          "echo $ x",
-		"echo $":            "echo $",
-		`echo ${x:-"a"}`:    `echo ${x:-"a"}`,
-		"echo ${x":          "echo ${x",
-		"echo $'a'":         "echo $'a'",
-		"echo ${a{b}}":      `echo "${a{b}}"`,
-		"no dollar":         "no dollar",
-	}
-	for in, want := range cases {
-		if got := quoteExpansions(in); got != want {
-			t.Errorf("%q = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestShellStateDecision(t *testing.T) {
 	if _, hit := shellStateDecision("eval", []string{"x"}); hit {
 		t.Error("eval runs code and is not shell state")
@@ -124,7 +64,8 @@ func TestShellStateDecision(t *testing.T) {
 	if _, hit := shellStateDecision("declare", []string{"-x", "LD_PRELOAD=/x.so"}); hit {
 		t.Error("a variable that changes what runs is still asked about")
 	}
-	if d, hit := shellStateDecision("set", []string{"-euo", "pipefail"}); !hit || d.Verdict != Allow || d.Rule != "shell-state" {
+	if d, hit := shellStateDecision("set", []string{"-euo",
+		"pipefail"}); !hit || d.Verdict != Allow || d.Rule != "shell-state" {
 		t.Errorf("set -euo pipefail = %v %v", d, hit)
 	}
 }

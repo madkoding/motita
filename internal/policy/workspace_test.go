@@ -43,7 +43,7 @@ func TestStayingInTheWorkspaceIsNotAQuestion(t *testing.T) {
 			t.Errorf("%q: %+v", line, d)
 		}
 	}
-	if _, hit := leavesWorkspace("cd", []string{"/etc"}, ""); hit {
+	if _, hit := (Mode{}).leavesWorkspace("cd", []string{"/etc"}, ""); hit {
 		t.Error("with no workspace there is nothing to leave")
 	}
 }

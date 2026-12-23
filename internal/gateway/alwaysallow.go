@@ -42,7 +42,7 @@ func approvalScope(c *conversation) string {
 
 // alwaysAllowed says whether the person already allowed this shape of command here.
 func (s *Server) alwaysAllowed(c *conversation, rule, command string) bool {
-	keys, ok := approvals.KeysOf(rule, command)
+	keys, ok := approvals.KeysOf(rule, command, c.gitDir())
 	return ok && s.approvals.AllowedAll(approvalScope(c), keys)
 }
 
@@ -76,7 +76,7 @@ const headerAlwaysAllow = "Motita-Always-Allow"
 // rememberApproval keeps this shape of command allowed here from now on, and says what the client
 // is told about it (the value of headerAlwaysAllow).
 func (s *Server) rememberApproval(c *conversation, rule, command string) string {
-	keys, ok := approvals.KeysOf(rule, command)
+	keys, ok := approvals.KeysOf(rule, command, c.gitDir())
 	if !ok {
 		return "none"
 	}

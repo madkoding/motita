@@ -44,6 +44,17 @@ func TestFullDiskStillAsksAboutKeysAndTheRest(t *testing.T) {
 	}
 }
 
+// TestAPathAmongTheKeysIsAQuestionOfItsOwn: a yes to writing outside the workspace is not one to the
+// folder of the keys.
+func TestAPathAmongTheKeysIsAQuestionOfItsOwn(t *testing.T) {
+	other := t.TempDir()
+	for _, m := range []Mode{{Enforce: true}, {Enforce: true, FullDisk: true}} {
+		if d := m.DecideLine("cp x "+other+"/.ssh/config", t.TempDir()); d.Verdict != Ask || d.Rule != SecretsRule {
+			t.Errorf("got %s/%s, want ask/%s", d.Verdict, d.Rule, SecretsRule)
+		}
+	}
+}
+
 // Without the whole disk, the same commands ask as before.
 func TestWorkspaceOnlyStillAsksOutside(t *testing.T) {
 	dir := t.TempDir()

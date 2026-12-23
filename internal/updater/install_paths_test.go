@@ -96,6 +96,7 @@ func TestDownloadAndInstallSuccess(t *testing.T) {
 		ExePath:    target,
 		HTTPClient: srv.Client(),
 		AssetHosts: testHosts,
+		Try:        saysItIs("v0.7.0"),
 	}
 
 	var events []ProgressEvent

@@ -100,8 +100,10 @@ func TestAlwaysAllowWithNothingToRememberIsAPlainYes(t *testing.T) {
 	if got := lastMessage(tui); got != "[approved by the user] rm -rf build" {
 		t.Errorf("recorded %q, want a plain yes", got)
 	}
-	if tui.alwaysAllowed(agent.ApprovalRequest{Command: "rm -rf build", Rule: "shell"}) {
-		t.Error("nothing was remembered")
+	for _, line := range []string{"rm -rf build", "git push"} {
+		if tui.alwaysAllowed(agent.ApprovalRequest{Command: line, Rule: "shell"}) {
+			t.Errorf("%s: nothing was remembered", line)
+		}
 	}
 }
 
@@ -142,10 +144,10 @@ func TestAlwaysAllowOnABatchKeepsEachLine(t *testing.T) {
 }
 
 // "Always" is never kept for the questions that are not commands (a changed gate, another step
-// budget): the gateway excludes them, and so does the terminal.
+// budget, what an MCP server asks): the gateway excludes them, and so does the terminal.
 func TestAlwaysIsNeverKeptForAChangedGateOrBudget(t *testing.T) {
 	tu := newFakeTUI("", &fakeRunner{})
-	for _, rule := range []string{agent.GateRule, agent.BudgetRule} {
+	for _, rule := range []string{agent.GateRule, agent.BudgetRule, agent.MCPElicitRule} {
 		req := agent.ApprovalRequest{Command: "go test ./...", Rule: rule}
 		if tu.rememberApproval(req) {
 			t.Errorf("%s: an answer was remembered", rule)

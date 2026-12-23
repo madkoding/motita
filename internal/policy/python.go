@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/madkoding/motita/internal/protect"
 )
 
 // pythons are the names a Python interpreter is run under.
@@ -73,7 +75,7 @@ func (m Mode) pythonModuleDecision(name, module string, rest []string, dir strin
 			paths = append(paths, p)
 		}
 	}
-	if outside := firstOutside(paths, dir); outside != "" {
+	if outside := m.outside(paths, dir); outside != "" {
 		return Decision{Ask, fmt.Sprintf("%s -m %s works on %q, which is outside the directory this "+
 			"task works in (%s)", name, module, outside, dir), "script-outside-workspace", false}, true
 	}
@@ -144,7 +146,7 @@ func pythonInlineDecision(name, code string, rest []string, dir string) (Decisio
 		}
 	}
 	for _, p := range paths {
-		if firstOutside([]string{p}, dir) != "" || privatePath(p) {
+		if firstOutside([]string{p}, dir) != "" || protect.Secret(p) {
 			return Decision{}, false
 		}
 	}

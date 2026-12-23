@@ -145,13 +145,18 @@ func confine(spec Spec) error {
 	if readable == nil && private {
 		return fmt.Errorf("could not work out what stays readable around %s", strings.Join(spec.PrivatePaths, ", "))
 	}
-	readGrants := readable
+	readGrants, listed := readable, []string(nil)
 	if readable != nil {
 		handled |= readAccess
 	}
 	if private {
 		// What the command works in is read as well as written, wherever it is.
-		readGrants = append(append(readGrants, spec.WriteRoots...), spec.ReadRoots...)
+		works, around, err := readableRoots(append(append([]string(nil), spec.WriteRoots...), spec.ReadRoots...),
+			spec.HiddenPaths)
+		if err != nil {
+			return err
+		}
+		readGrants, listed = append(readGrants, works...), around
 	}
 	attr := make([]byte, 8)
 	binary.NativeEndian.PutUint64(attr, handled)
@@ -175,6 +180,11 @@ func confine(spec Spec) error {
 	}
 	for _, path := range readGrants {
 		if err := allowWrites(ruleset, path, readAccess); err != nil {
+			return err
+		}
+	}
+	for _, root := range listed {
+		if err := allowWrites(ruleset, root, accessReadDir); err != nil {
 			return err
 		}
 	}
@@ -208,7 +218,7 @@ func writeGrantRoots(writeRoots, protected []string) []string {
 			out = append(out, root)
 			continue
 		}
-		around := readableAround(protected)
+		around := aroundIn(resolved, protected)
 		if around == nil {
 			out = append(out, root)
 			continue
@@ -216,6 +226,30 @@ func writeGrantRoots(writeRoots, protected []string) []string {
 		out = append(out, around...)
 	}
 	return out
+}
+
+// readableRoots are the directories to grant reads on: each root as given, except one that holds a
+// hidden path (the workspace is the home directory), which is replaced by everything in it around that
+// path. It is not given up on: a command that would read a key because a folder could not be listed
+// does not run.
+//
+// listed are those folders: the names of all they hold are still seen, for without them neither `ls`
+// nor `git status` would work in a home that is the workspace.
+func readableRoots(roots, hidden []string) (out, listed []string, err error) {
+	targets, _ := hiddenTargets(hidden)
+	for _, root := range roots {
+		resolved := resolveExisting(filepath.Clean(root))
+		if !rootCovers(resolved, targets) {
+			out = append(out, root)
+			continue
+		}
+		around := aroundIn(resolved, hidden)
+		if around == nil {
+			return nil, nil, fmt.Errorf("could not work out what stays readable in %s", root)
+		}
+		out, listed = append(out, around...), append(listed, root)
+	}
+	return out, listed, nil
 }
 
 // rootCovers reports whether root is one of targets or an ancestor of one: a write grant on root
@@ -374,12 +408,15 @@ func hiddenAndPrivate(spec Spec) []string {
 // directory on the way to one. It returns nil, hiding nothing, when there is nothing to hide or a
 // directory on the way cannot be listed: what it holds could not be granted, and denying it every
 // read would break the commands that only read there.
-func readableAround(hidden []string) []string {
+func readableAround(hidden []string) []string { return aroundIn("/", hidden) }
+
+// aroundIn is readableAround for what is in root alone.
+func aroundIn(root string, hidden []string) []string {
 	targets, onTheWay := hiddenTargets(hidden)
 	isHidden := func(p string) bool { return underAny(p, targets) }
 	var dirs []string
 	for p := range onTheWay {
-		if !isHidden(p) {
+		if !isHidden(p) && (root == "/" || underAny(p, []string{root})) {
 			dirs = append(dirs, p)
 		}
 	}

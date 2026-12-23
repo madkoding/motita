@@ -30,6 +30,7 @@ import (
 
 	"github.com/madkoding/motita/internal/readonly"
 	"github.com/madkoding/motita/internal/semantic"
+	"github.com/madkoding/motita/internal/shellread"
 )
 
 // Literals used more than once in this file.
@@ -131,6 +132,9 @@ type Mode struct {
 	// word division the POSIX reading does not know. Only a line of plain words is classified;
 	// anything else is approved as a whole. See cmdLine.
 	Cmd bool
+	// at is where in the line's own movements (`cd sub && …`) the command being judged runs; nil when
+	// it runs in the workspace.
+	at *place
 }
 
 // DecisionFor decides one command.
@@ -141,17 +145,22 @@ type Mode struct {
 // it" is the difference between work and damage, and it is the only judgement here that
 // needs to know where.
 func (m Mode) DecisionFor(command string, args []string, dir string) Decision {
-	return m.unconfinedDecision(m.fullDiskDecision(m.decisionFor(command, args, dir), args), args, dir)
+	name := baseName(command)
+	d := m.codeOnGit(m.fullDiskDecision(m.decisionFor(command, args, dir), args), name, args, dir)
+	if printing[name] {
+		args = slices.DeleteFunc(slices.Clone(args), expandsVariable)
+	}
+	return m.unconfinedDecision(namedByPath(d, command, args), args, dir)
 }
 
 // namedRules are the rules judged by a program's name and arguments alone, in order: a commit whose
 // message is not semantic, the commands motita gives the agent for pull requests, installing what the
 // project's own manifest declares and running its own dev tools (without them the run stops to ask
-// before `npm ci` on a run with nobody to answer), then `git fetch`, `xargs` into a reader and plain
-// exports.
+// before `npm ci` on a run with nobody to answer), then `git fetch`, `xargs` into a reader and the
+// shell's own state.
 var namedRules = []func(name string, args []string) (Decision, bool){
 	commitMessageDecision, forgeDecision, ghReadDecision, versionQueryDecision, projectToolDecision,
-	gitFetchDecision, xargsDecision, exportDecision, shellStateDecision,
+	gitFetchDecision, xargsDecision, shellStateDecision,
 }
 
 // namedRuleDecision is the first of namedRules that has a say about the line.
@@ -164,38 +173,8 @@ func namedRuleDecision(name string, args []string) (Decision, bool) {
 	return Decision{}, false
 }
 
-// assignmentDecision answers a segment that is only `NAME=value`: the shell sets the variable
-// for the rest of the line (`PATH=/tmp/x; make`), exactly as `export NAME=value` does. It used
-// to be read as a program called NAME=value, and a value with a slash in it made it a "program
-// inside the workspace" that ran in silence. A variable that changes what runs is a question,
-// through the same table as export; any other is allowed as the export is.
-func assignmentDecision(command string, args []string) (Decision, bool) {
-	if len(args) != 0 || !exportVar.MatchString(command) || !strings.ContainsRune(command, '=') {
-		return Decision{}, false
-	}
-	if reason, runs := readonly.RunnerAssignment(command); runs {
-		return Decision{Ask, reason + ", so the commands after it cannot be checked, and it needs " +
-			"the user's approval before it is set", "environment-runs-code", false}, true
-	}
-	return Decision{Allow, "this only sets a variable for the commands after it", "assignment", false}, true
-}
-
 // decisionFor is DecisionFor before what the lack of confinement changes.
 func (m Mode) decisionFor(command string, args []string, dir string) Decision {
-	// Leading `VAR=value` assignments are the environment, not the program: `FOO=1 ls` runs
-	// `ls`. The floor scan already skips them, and classifying them as a program name made the
-	// policy ask about a plain reader.
-	for strings.ContainsRune(command, '=') && len(args) > 0 && !strings.HasPrefix(command, "/") {
-		// The value is for the program, but the NAME can be the program's back door:
-		// `GIT_EXTERNAL_DIFF=x git diff` runs x. The same table as `export` says which.
-		if reason, runs := readonly.RunnerAssignment(command); runs {
-			return m.unclassified(reason+", so the commands after it cannot be checked", "environment-runs-code")
-		}
-		command, args = args[0], args[1:]
-	}
-	if d, hit := assignmentDecision(command, args); hit {
-		return d
-	}
 	// A wrapper (`env`, `command`, `nice`, `timeout`…) is judged by the program it runs: every
 	// rule below reads the program's name and arguments, and `env curl -d @~/.ssh/id_rsa …`
 	// judged as `env` was a reader that ran in silence. A wrapper whose options hide what runs
@@ -217,15 +196,27 @@ func (m Mode) decisionFor(command string, args []string, dir string) Decision {
 	// A task works in the directory it was given. Moving the command's directory elsewhere
 	// (`cd /other && git commit`, `git -C /other push`) runs the rest of the line against a
 	// different tree, which no path check on the arguments can see, so it is judged first.
-	if d, hit := leavesWorkspace(name, args, dir); hit {
+	if d, hit := m.leavesWorkspace(name, args, dir); hit {
 		return d
 	}
 	// The rules about the work the agent does for the user's repository are judged before the
 	// generic ones, because the generic ones cannot see them.
+	if d, hit := discardsWork(name, args, dir); hit {
+		return d
+	}
 	if d, hit := namedRuleDecision(name, args); hit {
 		return d
 	}
+	if d, hit := m.exportDecision(name, args, dir); hit {
+		return d
+	}
+	if d, hit := m.ordinaryDecision(command, args, dir); hit {
+		return d
+	}
 	if d, hit := m.pythonDecision(name, args, dir); hit {
+		return d
+	}
+	if d, hit := m.shellScriptDecision(name, args, dir); hit {
 		return d
 	}
 	switch kind {
@@ -238,9 +229,6 @@ func (m Mode) decisionFor(command string, args []string, dir string) Decision {
 		// until it is interpreted, and `sh -c 'ls'` and `sh -c 'rm -rf /'` have the same
 		// shape. It is offered to the user rather than refused, because they can read the
 		// line and decide — but it is never run unreviewed.
-		if d, hit := shellScriptDecision(name, args, dir); hit {
-			return d
-		}
 		if d, hit := m.shellLineDecision(name, args, dir); hit {
 			return d
 		}
@@ -263,13 +251,23 @@ func (m Mode) writerDecision(command, name string, args []string, dir string) De
 			"as a whole, which is not something a task should do unannounced", baseName(command)),
 			categoryExternalEffect, false}
 	}
-	if d, hit := writingForm(command, args, dir); hit {
+	targets := writeTargets(name, args)
+	if d, hit := m.gitInternals(fmt.Sprintf("%q", name), targets, dir); hit {
+		return d
+	}
+	if d, hit := m.emptiesWorkspace(name, targets, dir); hit {
+		return d
+	}
+	if d, hit := m.unseenPlace(name, targets); hit {
+		return d
+	}
+	if d, hit := m.writingForm(command, args, dir); hit {
 		return d
 	}
 	// A known local build tool before the unclassified rule: `make`, `go build`, `python3
 	// script.py`. Without this the default would ask about the ordinary work of a project,
 	// which is the policy that gets switched off.
-	if d, hit := localToolDecision(name, args, dir); hit {
+	if d, hit := m.localToolDecision(name, args, dir); hit {
 		return d
 	}
 	return m.unclassified(fmt.Sprintf("%q changes the system and its target could not be "+
@@ -284,13 +282,13 @@ func (m Mode) unknownDecision(command, name string, args []string, dir string) D
 	}
 	// The same for the unknown branch: a binary whose name we do not know a verdict for
 	// may still be a build tool the project needs.
-	if d, hit := localToolDecision(name, args, dir); hit {
+	if d, hit := m.localToolDecision(name, args, dir); hit {
 		return d
 	}
 	// A program that lives INSIDE the workspace is the project's own — `./scripts/deploy.sh`,
 	// `./bin/mytool`. It is the same judgement the writers get: the work stays where the
 	// user pointed the agent. A path outside is not this branch's to allow.
-	if d, hit := projectLocalDecision(command, args, dir); hit {
+	if d, hit := m.projectLocalDecision(command, args, dir); hit {
 		return d
 	}
 	return m.unclassified(fmt.Sprintf("%q is not a command this program knows, so what it "+
@@ -314,7 +312,9 @@ func commitMessageDecision(name string, args []string) (Decision, bool) {
 	if !ok {
 		return Decision{}, false
 	}
-	if err := semantic.LintSubject(subject); err != nil {
+	// A message a value of the line completes cannot be read here: git or the repository's own hook
+	// says what is wrong with it.
+	if err := semantic.LintSubject(subject); err != nil && !strings.Contains(subject, shellread.Dynamic) {
 		return Decision{Deny, "the commit message is not semantic: " + err.Error(), "semantic-commit", false}, true
 	}
 	return Decision{}, false
@@ -371,11 +371,11 @@ var ghReads = map[string]map[string]bool{
 
 // ghReadDecision allows `gh pr view 12`, `gh run list` and the other reads of ghReads. They were
 // asked about as an unknown program, a question about reading the pull request the task is
-// about. `--web` opens a browser on the person's screen, so a read that carries it is not this
-// rule's.
+// about. `--web` opens a browser on the person's screen and `gh auth status --show-token` prints the
+// login, so a read that carries either is not this rule's.
 func ghReadDecision(name string, args []string) (Decision, bool) {
 	if name != "gh" || len(args) < 2 || !ghReads[args[0]][args[1]] ||
-		slices.Contains(args, "--web") || slices.Contains(args, "-w") {
+		slices.Contains(args, "--web") || slices.Contains(args, "-w") || readonly.ShowsToken(args) {
 		return Decision{}, false
 	}
 	return Decision{Allow, "gh " + args[0] + " " + args[1] + " only reads from the git host", "reader", false}, true
@@ -410,7 +410,7 @@ func (m Mode) missingTool(name string) (Decision, bool) {
 // unjudgeableTool reports a name that no PATH lookup can answer for: none at all, a shell
 // builtin, a path or an assignment.
 func unjudgeableTool(name string) bool {
-	return name == "" || shellBuiltins[name] || strings.ContainsAny(name, "/=$~")
+	return name == "" || shellBuiltins[name] || strings.ContainsAny(name, "/=$~"+shellread.Dynamic)
 }
 
 // leavesWorkspace asks about a command that points itself at a directory outside dir: `cd` and
@@ -421,7 +421,7 @@ func unjudgeableTool(name string) bool {
 //
 // A bare `cd` (home) and `cd -` (the previous directory) are outside by construction. It answers
 // false for a command that stays inside, and for one with no workspace to compare against.
-func leavesWorkspace(name string, args []string, dir string) (Decision, bool) {
+func (m Mode) leavesWorkspace(name string, args []string, dir string) (Decision, bool) {
 	if dir == "" {
 		return Decision{}, false
 	}
@@ -437,7 +437,10 @@ func leavesWorkspace(name string, args []string, dir string) (Decision, bool) {
 		targets = dirFlagTargets(dirFlags[name], args)
 	}
 	for _, target := range targets {
-		if target == "-" || firstOutside([]string{target}, dir) != "" {
+		if target == "-" && m.at != nil && m.at.back != "" {
+			target = m.at.back
+		}
+		if target == "-" || m.outside([]string{target}, dir) != "" {
 			return Decision{Ask, fmt.Sprintf("%q moves to %q, which is outside the directory this task "+
 				worksInFormat, name, target, dir), "leaves-workspace", false}, true
 		}
@@ -467,6 +470,7 @@ var dirFlags = map[string][]string{
 	"yarn":  {"--cwd"},
 	"cargo": {"--manifest-path"},
 	"tar":   {"-C", longDirectoryFlag},
+	"unzip": {"-d"},
 }
 
 // dirFlagTargets are the directories (or files) the given flags name in args, every occurrence:
@@ -498,16 +502,16 @@ func dirFlagTargets(flags []string, args []string) []string {
 // allow any same-named binary anywhere). And its arguments are checked like a writer's: an
 // operand pointing outside makes it a question, so `./build.sh /etc/passwd` does not ride in
 // on the script's location.
-func projectLocalDecision(command string, args []string, dir string) (Decision, bool) {
+func (m Mode) projectLocalDecision(command string, args []string, dir string) (Decision, bool) {
 	if dir == "" || !strings.ContainsRune(command, filepath.Separator) {
 		return Decision{}, false
 	}
 	targets := rmTargets(args)
-	if outside := firstOutside(targets, dir); outside != "" {
+	if outside := m.outside(targets, dir); outside != "" {
 		return Decision{Ask, fmt.Sprintf("%q takes %q, which is outside the directory this task "+
 			worksInFormat, baseName(command), outside, dir), "project-script-arg-outside", false}, true
 	}
-	if !isInsideWorkspace(command, dir) {
+	if !m.isInsideWorkspace(command, dir) {
 		return Decision{}, false
 	}
 	return Decision{Allow, fmt.Sprintf("%q is a program inside the workspace (%s), so its work "+
@@ -586,7 +590,7 @@ var inlineProgramFlags = map[string]map[string]bool{
 // It is consulted before the unclassified rule, and it is what makes the default policy
 // usable: without it, asking about everything the tables do not list would put a question in
 // front of `make` and `go build`. With it, the questions land on the lines nobody can predict.
-func localToolDecision(name string, args []string, dir string) (Decision, bool) {
+func (m Mode) localToolDecision(name string, args []string, dir string) (Decision, bool) {
 	if !localTools[name] {
 		return Decision{}, false
 	}
@@ -600,7 +604,7 @@ func localToolDecision(name string, args []string, dir string) (Decision, bool) 
 	// The interpreter's script decides what runs. A script outside the workspace is not the
 	// workspace's work — and it is exactly the case the earlier policy ran in silence.
 	if scripts := scriptOperands(name, args); len(scripts) > 0 {
-		if outside := firstOutside(scripts, dir); outside != "" {
+		if outside := m.outside(scripts, dir); outside != "" {
 			return Decision{Ask, fmt.Sprintf("%q runs %q, which is outside the directory this "+
 				"task works in (%s)", name, outside, dir), "script-outside-workspace", false}, true
 		}
@@ -730,6 +734,7 @@ var gitLocalVerbs = map[string]bool{
 	"show-ref": true, "for-each-ref": true, "count-objects": true, "add": true, "commit": true,
 	"checkout": true, "switch": true, "restore": true, "stash": true, "merge": true,
 	"rebase": true, "clone": true, "worktree": true, "rm": true, "mv": true,
+	"cherry-pick": true, "revert": true, "apply": true,
 }
 
 // gitReachesOutside decides git by its subcommand, and - for `config` - by whether that
@@ -740,6 +745,9 @@ func gitReachesOutside(args []string) bool {
 	sub, rest := gitSubcommand(args)
 	if sub == "config" {
 		return gitConfigWrites(rest)
+	}
+	if sub == "reset" {
+		return !gitResetsIndex(rest) || gitGlobalRunsCode(args)
 	}
 	if !(gitLocalVerbs[sub] || gitPlumbingReads[sub]) || gitGlobalRunsCode(args) {
 		return true
@@ -796,7 +804,7 @@ var subcommandScoped = map[string]func(sub string) bool{
 	},
 	"npm": func(sub string) bool {
 		switch sub {
-		case "test", "run", "run-script", "ls", "list", "view", "outdated", "audit":
+		case "test", "run", "run-script", "start", "ls", "list", "view", "outdated", "audit":
 			return false
 		default:
 			return true
@@ -820,7 +828,7 @@ var subcommandScoped = map[string]func(sub string) bool{
 	"pip3":   func(sub string) bool { return sub != "list" && sub != "show" && sub != "freeze" },
 	"pnpm": func(sub string) bool {
 		switch sub {
-		case "test", "t", "run", "run-script", "list", "ls", "why", "outdated", "audit":
+		case "test", "t", "run", "run-script", "start", "build", "lint", "list", "ls", "why", "outdated", "audit":
 			return false
 		default:
 			return true
@@ -828,7 +836,7 @@ var subcommandScoped = map[string]func(sub string) bool{
 	},
 	"yarn": func(sub string) bool {
 		switch sub {
-		case "test", "run", "list", "why", "outdated":
+		case "test", "run", "start", "build", "lint", "list", "why", "outdated":
 			return false
 		default:
 			return true
@@ -945,59 +953,18 @@ func (m Mode) DecideLine(line, dir string) Decision {
 		return d
 	}
 
-	// The line is judged by its WORST segment, and the seed is the first segment's own
-	// verdict rather than a guess about the line. A seed of "it only reads" would be a
-	// claim nobody made, and it would win every comparison against an equally-permissive
-	// segment (`touch f` inside the workspace) — the line would then be reported as a read
-	// that changed nothing while a file was created.
-	var (
-		worst Decision
-		found bool
-	)
-	// A heredoc BODY is data handed to a program, not commands of the line. Reading it as
-	// commands is what refused `cat > f << 'EOF'`, the ordinary way a model writes a file: the
-	// first word of the body became an "unknown program" and the whole write was asked about.
-	// The body is taken out before the line is cut into segments, and what makes it dangerous
-	// is judged separately below.
-	main, docs := splitHeredocs(line)
-	if d, hit := m.heredocVerdict(main, docs); hit {
-		return m.Relaxing(d)
-	}
-	// A loop's variable stands for the words it loops over; when those are all inside the
-	// workspace, so is every path made from it. See loopvars.go.
-	// A command substitution is a command of the line like any other: it is taken out, judged
-	// on its own, and its output is a value nobody here can see (see expansions.go).
-	main, subs, readable := liftSubstitutions(main)
-	main = bindLoopVariables(main, dir)
-	if readable {
-		main = quoteExpansions(main)
-	}
-	for _, seg := range lineSegments(main) {
-		d, skip, final := m.segmentDecision(seg, dir)
-		if final {
-			// A segment that cannot be read decides the line, and the mode still has its say:
-			// `ls $(pwd)` asked even with every command allowed in the settings.
-			return m.Relaxing(d)
-		}
-		if skip {
-			continue
-		}
-		if m.PowerShell {
-			d = powerShellVerdict(d, seg.words)
-		}
-		if !found {
-			worst, found = d, true
-			continue
-		}
-		worst = worse(worst, d)
-	}
-	if !found {
+	// The line is judged by its WORST part, and the seed is the first part's own verdict rather than a
+	// guess about the line. A seed of "it only reads" would be a claim nobody made, and it would win
+	// every comparison against an equally-permissive part (`touch f` inside the workspace).
+	parts, _ := m.Parts(line, dir)
+	if len(parts) == 0 {
 		return Decision{Deny, "there is no command to run", "missing", false}
 	}
-	for _, sub := range subs {
-		worst = worse(worst, m.DecideLine(sub, dir))
+	worst := m.Relaxing(parts[0].Decision)
+	for _, p := range parts[1:] {
+		worst = worse(worst, m.Relaxing(p.Decision))
 	}
-	return m.Relaxing(worst)
+	return worst
 }
 
 // windowsLine prepares a line for the POSIX reading when a Windows shell will run it. Under
@@ -1023,68 +990,10 @@ func (m Mode) windowsLine(line, dir string) (string, Decision, bool) {
 	return line, d, hit
 }
 
-// segmentDecision decides one segment of a line. skip reports a segment that runs nothing, and
-// final a verdict that decides the whole line on its own.
-func (m Mode) segmentDecision(seg lineSegment, dir string) (d Decision, skip, final bool) {
-	if seg.unreadable != "" {
-		return m.unclassified(seg.unreadable+", and that command cannot be checked", "line-unreadable"), false, true
-	}
-	if seg.redirect {
-		return m.redirectTarget(seg, dir), false, false
-	}
-	words, syntax := stripShellKeyword(seg.words)
-	if syntax {
-		// `for f in a b`, `done`, `fi`: the control syntax of a loop or a branch runs
-		// nothing by itself. What it wraps is a segment of its own and is judged as one.
-		return Decision{}, true, false
-	}
-	name, args, err := readonly.SplitCommand(strings.Join(words, " "))
-	if err != nil {
-		// A segment that still cannot be read: an unclosed quote, a trailing
-		// backslash. It is offered whole, or refused in strict mode, with the
-		// tokeniser's own reason.
-		return m.unclassified(fmt.Sprintf("%s: this part of the line cannot be read as one "+
-			"program with arguments", err), "line-unreadable"), false, true
-	}
-	if missing, hit := m.missingTool(name); hit {
-		return missing, false, false
-	}
-	return m.Decide(name, args, dir), false, false
-}
-
-// shellKeywords are the words that shape a compound command and are not programs. A loop such
-// as `for f in server/test/*.mjs; do head -70 "$f"; done` reaches the segment reader as three
-// segments whose first words are `for`, `do` and `done`; taking those for unknown programs made
-// every read-only loop a question to the user, and on a run with nobody at the keyboard that
-// question stops the whole task. Measured on a real session: the same loop asked twice, for 85 s
-// and 14 s, in a run whose every other command was a plain read.
-var (
-	// keywordsBeforeCommand are followed by the command they introduce, which is judged on its own.
-	keywordsBeforeCommand = map[string]bool{"do": true, "then": true, "else": true, "elif": true,
-		"if": true, "while": true, "until": true, "!": true, "time": true}
-	// keywordsAlone carry no command: they open or close the construct, or list what it iterates.
-	keywordsAlone = map[string]bool{"done": true, "fi": true, "esac": true, "in": true}
-)
-
-// stripShellKeyword removes the control word a segment starts with. It reports syntax=true when
-// nothing executable is left: a bare `done`, or the header `for NAME in WORDS`, whose words are
-// data (a substitution inside them is stopped earlier, by the floor scan of the raw line).
-func stripShellKeyword(words []string) (rest []string, syntax bool) {
-	for len(words) > 0 {
-		w := words[0]
-		switch {
-		case keywordsAlone[w]:
-			return nil, true
-		case w == "for" || w == "select" || w == "case":
-			return nil, true
-		case keywordsBeforeCommand[w]:
-			words = words[1:]
-		default:
-			return words, false
-		}
-	}
-	return nil, true
-}
+// keywordsBeforeCommand are the words of a compound command that a command follows. The floor scans
+// the raw text, where they stand in front of the program.
+var keywordsBeforeCommand = map[string]bool{"do": true, "then": true, "else": true, "elif": true,
+	"if": true, "while": true, "until": true, "!": true, "time": true}
 
 // worse returns the more cautious of two verdicts. Deny beats Ask beats Allow, and the
 // reason of the winner travels with it so the user is told the reason that actually decided.
@@ -1098,25 +1007,19 @@ func worse(a, b Decision) Decision {
 	return a
 }
 
-// redirectTarget decides the segment that follows a redirection: `> file`, `>> log`,
-// `2> errors`.
+// redirectTarget decides one redirection: `> file`, `>> log`, `2> errors`.
 //
 // A redirection writes, and the policy's job is to notice when what it writes to is not the
 // workspace. Two cases are worse than that and are refused outright: a device — `> /dev/sda`
 // destroys a disk as thoroughly as `dd` does, and it is one keystroke — and anything that
 // resolves to a system tree.
-func (m Mode) redirectTarget(seg lineSegment, dir string) Decision {
-	// `2>&1`, `>&2`, `-` are file-descriptor plumbing, not files.
-	target := unquote(strings.TrimSpace(strings.Join(seg.words, " ")))
-	if target == "" || strings.HasPrefix(target, "&") || target == "-" {
-		return Decision{Allow, "the redirection does not name a file", "line-redirect-fd", false}
-	}
+func (m Mode) redirectTarget(writes bool, target, dir string) Decision {
 	// An INPUT redirection reads: `grep x < file` is a reader, and the only thing that
 	// could go wrong is reading something the user did not mean, which the sandbox already
 	// bounds. It is not a write and must not be judged as one — `< /etc/shadow` in the
 	// output would be a false alarm here, and the real read is refused elsewhere if the
 	// permissions say so.
-	if strings.HasPrefix(seg.op, "<") {
+	if !writes {
 		return m.unconfinedDecision(Decision{Allow, fmt.Sprintf("the line reads from %q", target),
 			"line-redirect-input", false}, []string{target}, dir)
 	}
@@ -1144,7 +1047,16 @@ func (m Mode) redirectTarget(seg lineSegment, dir string) Decision {
 			Mandatory: true,
 		}
 	}
-	if outside := firstOutside([]string{target}, dir); outside != "" {
+	if d, hit := m.gitInternals("the line", []string{target}, dir); hit {
+		return d
+	}
+	if d, hit := m.unseenPlace("tee", []string{target}); hit {
+		return d
+	}
+	if expandsVariable(target) {
+		return unresolvedTarget("the line", target)
+	}
+	if outside := m.outside([]string{target}, dir); outside != "" {
 		return m.fullDiskDecision(Decision{Ask, fmt.Sprintf("the line writes to %q, which is outside the "+
 			"directory this task works in (%s)", outside, dir), "write-outside-workspace", false}, []string{target})
 	}
@@ -1175,19 +1087,6 @@ func isDigits(s string) bool {
 		}
 	}
 	return true
-}
-
-// isBreakRune reports the characters that start a new command rather than a new word.
-//
-// It is the same set the tokeniser refuses: one definition is what stops the policy's
-// segmentation and the read-only policy from disagreeing about where a line divides.
-func isBreakRune(r rune) bool {
-	switch r {
-	case '|', '&', ';', '\n', '\r', '(', ')', '`', '{', '}':
-		return true
-	default:
-		return false
-	}
 }
 
 func baseName(command string) string {

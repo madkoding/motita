@@ -316,4 +316,6 @@ func TestCloneGitRepoClonesALocalRepository(t *testing.T) {
 func trustTestRelease(u *updater.Updater, ts *httptest.Server) {
 	u.HTTPClient.Transport = ts.Client().Transport
 	u.AssetHosts = []string{"127.0.0.1"}
+	// What these releases serve is not a program; internal/updater tests that the real one is run.
+	u.Try = func(context.Context, string) (string, error) { return "motita v9.9.9 (test/test)", nil }
 }
