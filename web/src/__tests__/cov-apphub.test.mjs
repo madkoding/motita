@@ -7,7 +7,8 @@ import { installDom, source } from "./cov-stream-helpers.mjs";
 
 installDom();
 
-const { useHub, useHubStore, makeHub, stale } = await source("appHub.ts");
+const { useHub, useHubStore, useHubValue, makeHub, stale } =
+  await source("appHub.ts");
 const { h, render, createContext } = await import("preact");
 const { act } = await import("preact/test-utils");
 
@@ -301,4 +302,76 @@ test("a reader that fails does not keep the others from being told", async () =>
   assert.deepEqual(draws, { Bad: 1, Good: 2 });
   assert.deepEqual(logged, ["cannot be read"]);
   await ctl.done();
+});
+
+test("a reader of one value draws again only when that value changed", async () => {
+  const { memo } = await import("preact/compat");
+  const draws = {};
+  const seen = {};
+  const row = (id) => {
+    const Row = memo(function Row() {
+      draws[id] = (draws[id] ?? 0) + 1;
+      seen[id] = useHubValue(Ctx, (s) => s.menus.open?.id === id);
+      return null;
+    });
+    Object.defineProperty(Row, "name", { value: id });
+    return Row;
+  };
+  const s0 = { ...base(), menus: { open: null } };
+  const ctl = await mount(s0, [row("a"), row("b")]);
+  assert.deepEqual(seen, { a: false, b: false });
+  // Opening the menu of one row draws that row, not the other one.
+  await ctl.set({ ...s0, menus: { open: { id: "a" } } });
+  assert.deepEqual(seen, { a: true, b: false });
+  assert.deepEqual(draws, { a: 2, b: 1 });
+  // Another menu object for the same row changes nothing.
+  await ctl.set({ ...s0, menus: { open: { id: "a" } } });
+  assert.deepEqual(draws, { a: 2, b: 1 });
+  await ctl.set({ ...s0, menus: { open: { id: "b" } } });
+  assert.deepEqual(seen, { a: false, b: true });
+  assert.deepEqual(draws, { a: 3, b: 2 });
+  // Gone from the page, it is told nothing more.
+  const { hub } = ctl;
+  assert.equal(hub.readers.size, 2);
+  await ctl.done();
+  assert.equal(hub.readers.size, 0);
+});
+
+test("the value is picked with the function of the latest draw", async () => {
+  const seen = [];
+  let choose;
+  function Pick() {
+    const [key, setKey] = hooks.useState("a");
+    choose = setKey;
+    seen.push(useHubValue(Ctx, (s) => s.rs[key]));
+    return null;
+  }
+  const hooks = await import("preact/hooks");
+  const s0 = { ...base(), rs: { a: 1, b: 2 } };
+  const ctl = await mount(s0, [Pick]);
+  await act(() => choose("b"));
+  assert.equal(seen.at(-1), 2);
+  const n = seen.length;
+  await ctl.set({ ...s0, rs: { a: 1, b: 3 } });
+  assert.equal(seen.at(-1), 3);
+  assert.ok(seen.length > n);
+  await ctl.done();
+});
+
+test("a plain store answers the value too", async () => {
+  let seen;
+  function Plain() {
+    seen = useHubValue(Ctx, (s) => s.rs.running);
+    return null;
+  }
+  const root = document.createElement("div");
+  const draw = (running) =>
+    act(() =>
+      render(h(Ctx.Provider, { value: { rs: { running } } }, h(Plain)), root),
+    );
+  await draw(true);
+  assert.equal(seen, true);
+  await draw(false);
+  assert.equal(seen, false);
+  await act(() => render(null, root));
 });

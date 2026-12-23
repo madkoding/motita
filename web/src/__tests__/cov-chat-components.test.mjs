@@ -317,7 +317,6 @@ function turnView(over = {}) {
   const calls = [];
   const view = {
     running: false,
-    activityKind: "",
     cpInfo: {},
     cpMenu: null,
     cpArmed: false,
@@ -788,8 +787,11 @@ test("a command that was announced in words shows the words, not the command", a
   assert.equal(text(row), "Running the testsok");
   await t.m.unmount();
   const line = await inTurn(
-    h(P.ActivityLine, { activity: "Running the tests", shown: [] }),
-    { activityKind: "doing" },
+    h(P.ActivityLine, {
+      activity: "Running the tests",
+      kind: "doing",
+      shown: [],
+    }),
   );
   assert.equal(line.q(".msg.activity").className, "msg activity doing");
   assert.ok(line.q(".spin-doing"));
@@ -802,9 +804,9 @@ test("the activity line shows what the agent is doing at once, with a command's 
   const cmd = await inTurn(
     h(P.ActivityLine, {
       activity: "running: npm test",
+      kind: "command",
       shown: [{ key: 1, kind: "command", exit: 1 }],
     }),
-    { activityKind: "command" },
   );
   const line = cmd.q(".msg.activity");
   assert.equal(line.className, "msg activity command");
@@ -814,7 +816,11 @@ test("the activity line shows what the agent is doing at once, with a command's 
   assert.equal(text(cmd.q(".term-exit")), "failed · exit 1");
   await cmd.m.unmount();
   const idle = await inTurn(
-    h(P.ActivityLine, { activity: "reading   the\nfiles", shown: [] }),
+    h(P.ActivityLine, {
+      activity: "reading   the\nfiles",
+      kind: "",
+      shown: [],
+    }),
   );
   assert.ok(idle.q(".spin-default"));
   const typed = idle.q(".activity-typed");
@@ -823,10 +829,7 @@ test("the activity line shows what the agent is doing at once, with a command's 
   await idle.m.unmount();
   // A command with no steps yet is still running.
   const first = await inTurn(
-    h(P.ActivityLine, { activity: "running: ls", shown: [] }),
-    {
-      activityKind: "command",
-    },
+    h(P.ActivityLine, { activity: "running: ls", kind: "command", shown: [] }),
   );
   assert.equal(text(first.q(".term-exit")), "running");
   await first.m.unmount();

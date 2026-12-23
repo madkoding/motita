@@ -16,7 +16,6 @@ import { flagAnswer } from "./frictionApi";
 
 export interface TurnView {
   running: boolean;
-  activityKind: string;
   cpInfo: Record<number, CheckpointInfo>;
   cpMenu: number | null;
   cpArmed: boolean;
@@ -115,7 +114,6 @@ export function useTurnView(store: Store): TurnView {
     () => ({
       ...actions,
       running: rs.running,
-      activityKind: rs.activityKind,
       cpInfo: rs.cpInfo,
       cpMenu: checkpoints.cpMenu,
       cpArmed: checkpoints.cpArmed,
@@ -127,7 +125,6 @@ export function useTurnView(store: Store): TurnView {
     [
       actions,
       rs.running,
-      rs.activityKind,
       rs.cpInfo,
       checkpoints.cpMenu,
       checkpoints.cpArmed,
@@ -145,6 +142,7 @@ export interface TurnInput {
   steps: StepView[] | undefined;
   liveHere: boolean;
   activity: string | null;
+  activityKind: string;
 }
 
 /**
@@ -164,7 +162,8 @@ function sameRunState(a: TurnInput, b: TurnInput): boolean {
   return (
     a.steps === b.steps &&
     a.liveHere === b.liveHere &&
-    a.activity === b.activity
+    a.activity === b.activity &&
+    a.activityKind === b.activityKind
   );
 }
 

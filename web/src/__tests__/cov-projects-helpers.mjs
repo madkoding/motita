@@ -45,6 +45,9 @@ export const AppCtx = createContext(null);
 export function useApp() {
   return useContext(AppCtx);
 }
+export function useAppValue(pick) {
+  return pick(useContext(AppCtx));
+}
 `,
 );
 

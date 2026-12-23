@@ -1,6 +1,6 @@
 // The skill library: the documents the agent wrote for itself, the ones it archived and the ones
 // the background review proposed, and what a person can do to each of them.
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { choose } from "./choose";
 import { filterSkills, patchNamed } from "./appFormat";
 import type { Api } from "./prApi";
@@ -303,9 +303,13 @@ export function useSkills(api: Api, sessionId: string, setState: SetStatus) {
 
   // filteredSkills is what the list draws: the query filters by name, title and summary, in
   // memory, over the index already fetched. It is computed here and not in the JSX because
-  // nothing in a render should be doing work the reader has to trace.
+  // nothing in a render should be doing work the reader has to trace. It is the same list while
+  // the skills and the query are, so the open library is not drawn on every change of the page.
   const skillQueryNorm = skillQuery.trim().toLowerCase();
-  const filteredSkills = filterSkills(skills, skillQueryNorm);
+  const filteredSkills = useMemo(
+    () => filterSkills(skills, skillQueryNorm),
+    [skills, skillQueryNorm],
+  );
 
   const closeSkillLibrary = useCallback(() => setShowSkillLibrary(false), []);
 

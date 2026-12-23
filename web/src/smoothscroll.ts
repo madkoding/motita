@@ -43,10 +43,13 @@ export function createFollower(
     }
     const dt = Math.min(64, Math.max(1, now - last));
     last = now;
-    const gap = end(el) - el.scrollTop;
+    // The one measure of the frame: each of these may make the browser lay the page out.
+    const goal = end(el);
+    const top = el.scrollTop;
+    const gap = goal - top;
     if (gap <= 0.5) {
       // Arrived. It is not left running: the next growth kicks it again.
-      el.scrollTop = end(el);
+      el.scrollTop = goal;
       return;
     }
     // The time constant SHORTENS with the distance: near the end the ease is soft, and when the
@@ -55,7 +58,7 @@ export function createFollower(
     const k = tau / (1 + gap / HALVING_GAP_PX);
     // A floor of 1px per frame so the tail of the ease finishes instead of asymptoting.
     const move = Math.min(gap, Math.max(1, gap * (1 - Math.exp(-dt / k))));
-    el.scrollTop += move;
+    el.scrollTop = top + move;
     raf = requestAnimationFrame(step);
   };
 

@@ -7,7 +7,7 @@
 //   - whatever changes the box's content - a typed character, a new entry - is what asks to
 //     follow, so no writer has to remember to;
 //   - opening the drawer lands on the end at once; the glide is for what arrives afterwards.
-import { useCallback, useEffect, useRef } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef } from "preact/hooks";
 import { createFollower } from "./smoothscroll";
 
 // How long after the reader's own wheel, touch or drag a scroll is still taken as theirs.
@@ -37,11 +37,14 @@ export function useFollowEnd(open: boolean, tau = 110) {
     if (!el) {
       return;
     }
+    const theirs =
+      dragging.current || performance.now() - userAt.current < USER_SCROLL_MS;
+    if (pinned.current && !theirs) {
+      // The follower's own scroll: it changes nothing, so the box is not measured for it.
+      return;
+    }
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (
-      dragging.current ||
-      performance.now() - userAt.current < USER_SCROLL_MS
-    ) {
+    if (theirs) {
       pinned.current = gap < 24;
       // The reader has taken the scroll: whatever glide is under way stops with it.
       if (!pinned.current) {
@@ -88,15 +91,20 @@ export function useFollowEnd(open: boolean, tau = 110) {
     follower.current.jump();
   }, [open]);
 
-  return {
-    ref,
-    stick,
-    handlers: {
-      onScroll,
-      onWheel: markUser,
-      onTouchStart: markUser,
-      onTouchMove: markUser,
-      onPointerDown,
-    },
-  };
+  // One object for the box's whole life: it goes into the store, and a new one per render drew
+  // both drawers again on every change of the page.
+  return useMemo(
+    () => ({
+      ref,
+      stick,
+      handlers: {
+        onScroll,
+        onWheel: markUser,
+        onTouchStart: markUser,
+        onTouchMove: markUser,
+        onPointerDown,
+      },
+    }),
+    [stick, onScroll, markUser, onPointerDown],
+  );
 }

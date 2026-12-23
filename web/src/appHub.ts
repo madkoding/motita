@@ -223,6 +223,37 @@ export function useHubStore<S>(ctx: Context<unknown>): S {
   return storeView(views.current, seen, hub.current);
 }
 
+// useHubValue is one value worked out from the store, for a component that draws again only when
+// that value changes. A row of a list wants to know whether it is the open one: reading the open
+// row's id (useHubStore) draws every row each time it moves, and asking "is it me?" draws two.
+export function useHubValue<S, T>(
+  ctx: Context<unknown>,
+  pick: (store: S) => T,
+): T {
+  const value = useContext(ctx);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const hub = choose(isHub<S>(value), value as Hub<S>, null);
+  const picked = pick((hub ?? { current: value as S }).current);
+  // What the last draw saw, and how it asked: the function may close over newer props.
+  const last = useRef({ pick, picked });
+  last.current = { pick, picked };
+  useLayoutEffect(() => {
+    if (!hub) {
+      return undefined;
+    }
+    const read = () => {
+      if (!Object.is(last.current.pick(hub.current), last.current.picked)) {
+        redraw(0);
+      }
+    };
+    hub.readers.add(read);
+    return () => {
+      hub.readers.delete(read);
+    };
+  }, [hub]);
+  return picked;
+}
+
 function choose<T>(cond: boolean, a: T, b: T): T {
   return cond ? a : b;
 }

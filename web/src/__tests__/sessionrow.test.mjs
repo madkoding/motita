@@ -41,7 +41,7 @@ function order(body, markers) {
 }
 
 test("a session row's click target is drawn above its text and under its actions", () => {
-  const row = component(SESSION_ROW, "SessionRow");
+  const row = component(SESSION_ROW, "SessionRowBody");
   const [text, hit, actions] = order(row, [
     "<SessionSummary",
     ROW_HIT,
@@ -53,7 +53,7 @@ test("a session row's click target is drawn above its text and under its actions
 });
 
 test("the row buttons carry the tooltips of the labels they cover", () => {
-  const row = component(SESSION_ROW, "SessionRow");
+  const row = component(SESSION_ROW, "SessionRowBody");
   const hit = row.slice(row.indexOf(ROW_HIT));
   assert.match(
     hit.slice(0, hit.indexOf("/>")),

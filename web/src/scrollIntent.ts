@@ -24,7 +24,7 @@ export interface ScrollIntent {
   userAt: number;
   // Whether the reader is holding the scroll now: a drag on the bar, a finger on the screen.
   holding: boolean;
-  // The scroll position at the last scroll event, so a move has a direction.
+  // The scroll position when the reader last acted or scrolled, so a move has a direction.
   lastTop: number;
 }
 
@@ -42,9 +42,22 @@ export function readerActs(
   top: number,
 ): void {
   s.userAt = now;
+  s.lastTop = top;
   if (up && top > 0) {
     s.pinned = false;
   }
+}
+
+// theirs says a scroll at this moment is the reader's own.
+function theirs(s: ScrollIntent, now: number): boolean {
+  return s.holding || now - s.userAt < USER_SCROLL_MS;
+}
+
+// matters says a scroll event can change the intent. The follower gliding down scrolls the view on
+// every frame, and that never does: asking first spares measuring the page for each of them, which
+// makes the browser lay out an answer that is being written once more than it needs to.
+export function matters(s: ScrollIntent, now: number): boolean {
+  return !s.pinned || theirs(s, now);
 }
 
 // scrolled updates the intent for a scroll event at position top, gap pixels from the end.
@@ -55,14 +68,13 @@ export function scrolled(
   now: number,
   slack: number,
 ): void {
-  const theirs = s.holding || now - s.userAt < USER_SCROLL_MS;
   const delta = top - s.lastTop;
   s.lastTop = top;
   if (gap <= AT_END_PX) {
     s.pinned = true;
     return;
   }
-  if (!theirs) {
+  if (!theirs(s, now)) {
     return;
   }
   if (delta < 0) {

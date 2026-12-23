@@ -997,16 +997,28 @@ export function useSpeech({
     say,
   });
 
+  // The voices to choose from, the same lists while nothing about them changed: the settings read
+  // them, and new ones per render drew the open dialog on every step of a run.
+  const language = lang();
+  const gatewayVoices = useMemo(
+    () => gatewayVoicesOf(gatewayOn, tts),
+    [gatewayOn, tts],
+  );
+  const ownVoices = useMemo(
+    () => voicesFor(voices, language),
+    [voices, language],
+  );
+
   return {
     supported,
     // device says the device has voices of its own; gatewayVoices are the gateway's, when it has one.
     device,
-    gatewayVoices: gatewayVoicesOf(gatewayOn, tts),
+    gatewayVoices,
     // local says the gateway offers local voices and this browser can run them.
     local: localOn,
     prefs,
     setPrefs,
-    voices: voicesFor(voices, lang()),
+    voices: ownVoices,
     allVoices: voices,
     speakingId,
     speak,

@@ -2,7 +2,7 @@
 // there, and the "Loading session" card stays up until the page has stopped changing.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { createFollower } from "./smoothscroll";
-import { newIntent, readerActs, scrolled } from "./scrollIntent";
+import { matters, newIntent, readerActs, scrolled } from "./scrollIntent";
 import { hydrationState, hydrationLog, noteActivity } from "./hydration";
 import type { Message, StepView } from "./appTypes";
 import { BOTTOM_SLACK, CHAT_QUIET_EVENT, MODAL_EXIT_MS } from "./appConst";
@@ -196,13 +196,11 @@ function useReaderIntent(
     };
     const onScroll = () => {
       intent.pinned = pinnedRef.current;
-      scrolled(
-        intent,
-        el.scrollTop,
-        gapToEnd(el),
-        performance.now(),
-        BOTTOM_SLACK,
-      );
+      const now = performance.now();
+      if (!matters(intent, now)) {
+        return;
+      }
+      scrolled(intent, el.scrollTop, gapToEnd(el), now, BOTTOM_SLACK);
       sync();
     };
     onScroll();

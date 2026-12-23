@@ -280,9 +280,33 @@ func TestTheKnowledgeToolsAreAdvertised(t *testing.T) {
 	if got := names(&Planner{}); got != "list_directory read_file execute_command search_in_files recall remember" {
 		t.Errorf("a planner offers %q", got)
 	}
-	got := names(&Planner{IsReviewFork: true})
-	if !strings.HasSuffix(got, "list_skills search_skills read_skill save_skill") {
+	if got := names(&Planner{IsReviewFork: true}); got != "list_skills search_skills read_skill save_skill" {
 		t.Errorf("the review fork offers %q", got)
+	}
+}
+
+// TestTheReviewForkRunsNothingButTheLibraryTools: the fork is built without a runner, so a model
+// that asked for a command all the same took the whole gateway down. A call to a tool it was not
+// offered is answered with an error the model can read.
+func TestTheReviewForkRunsNothingButTheLibraryTools(t *testing.T) {
+	fork := (&Planner{IsReviewFork: true}).WithLibrary(libOf(t, map[string]string{"deploy": "# Deploy\n"}))
+	call := func(name, args string) string {
+		return fork.runTool(context.Background(),
+			llm.ToolCall{Function: llm.FunctionCall{Name: name, Arguments: raw(args)}})
+	}
+	for name, args := range map[string]string{
+		"execute_command": `{"command":"ls"}`,
+		"search_in_files": `{"pattern":"x"}`,
+		"read_file":       `{"path":"skills_test.go"}`,
+		"list_directory":  `{"path":"."}`,
+		"recall":          `{"query":"x"}`,
+	} {
+		if got := call(name, args); !strings.HasPrefix(got, "Error: ") || !strings.Contains(got, name) {
+			t.Errorf("%s answered %.80q, want an error that names it", name, got)
+		}
+	}
+	if got := call("list_skills", `{}`); !strings.Contains(got, "deploy") {
+		t.Errorf("list_skills answered %q, want the library", got)
 	}
 }
 

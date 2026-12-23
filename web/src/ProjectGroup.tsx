@@ -1,9 +1,10 @@
 // A project in the sidebar: a collapsible container with its sessions nested inside. The header
 // toggles the session list; its action buttons are separate so they do not toggle on touch.
 import { useCallback, useRef } from "preact/hooks";
+import { memo } from "preact/compat";
 import { t, tf } from "./i18n";
 import { choose } from "./choose";
-import { useApp } from "./appStore";
+import { useApp, useAppValue } from "./appStore";
 import { groupThreads } from "./threads";
 import { useLongPress } from "./domHooks";
 import { projectTooltip } from "./appFormat";
@@ -176,7 +177,8 @@ function GateFacts({ p }: { p: ProjectInfo }) {
 function ProjectActions({ p }: { p: ProjectInfo }) {
   const { menus, actions } = useApp();
   const { createSession } = actions;
-  const open = menus.rowMenu?.id === p.id;
+  const open = useAppValue((app) => app.menus.rowMenu?.id === p.id);
+  const creating = useAppValue((app) => app.actions.creatingSession === p.id);
   const newSession = useCallback(
     (e: MouseEvent) => {
       e.stopPropagation();
@@ -188,7 +190,7 @@ function ProjectActions({ p }: { p: ProjectInfo }) {
     <>
       <NewSessionButton
         compact
-        loading={actions.creatingSession === p.id}
+        loading={creating}
         onClick={newSession}
         title={t("New session in project")}
       />
@@ -277,7 +279,7 @@ function ProjectHeader({
   );
 }
 
-// ProjectGroup is a project and its sessions.
+// ProjectGroupBody is a project and its sessions.
 //
 // The container does NOT clip. It must not: the "⋯" menu is
 // absolutely positioned and overflows the box, so any
@@ -287,7 +289,7 @@ function ProjectHeader({
 // collapsed, and the list's own padding keeps the inner hover
 // backgrounds off the rounded corners. It was purely cosmetic and
 // it broke the menu.
-export function ProjectGroup({ p }: { p: ProjectInfo }) {
+function ProjectGroupBody({ p }: { p: ProjectInfo }) {
   const { lists } = useApp();
   const isCollapsed = lists.collapsedProjects.has(p.id);
   const projectSessions = groupThreads(
@@ -322,3 +324,7 @@ export function ProjectGroup({ p }: { p: ProjectInfo }) {
     </div>
   );
 }
+
+// Memoized: the projects are read again on every change of one of them (keepRows), and the ones
+// that did not change are left alone.
+export const ProjectGroup = memo(ProjectGroupBody);

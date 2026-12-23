@@ -64,12 +64,13 @@ function body(html) {
 }
 
 // mount draws a Markdown component, brings it into view and waits for its deferred half.
-async function mount(content) {
+// draft says the message is an answer still being written.
+async function mount(content, draft) {
   const root = document.createElement("div");
   document.body.appendChild(root);
   const hydrated = [];
   root.addEventListener("motita:hydrated", () => hydrated.push(1));
-  await act(() => render(h(md.Markdown, { content }), root));
+  await act(() => render(h(md.Markdown, { content, draft }), root));
   const el = root.firstElementChild;
   report(near(), el, true);
   await flush(10);
@@ -77,8 +78,10 @@ async function mount(content) {
     root,
     el,
     hydrated,
-    async update(next) {
-      await act(() => render(h(md.Markdown, { content: next }), root));
+    async update(next, stillDraft) {
+      await act(() =>
+        render(h(md.Markdown, { content: next, draft: stillDraft }), root),
+      );
       report(near(), root.firstElementChild, true);
       await flush(10);
     },
@@ -572,4 +575,176 @@ test("releaseMessage leaves an unbuilt message alone and restores a built one", 
   assert.equal(md.releaseMessage(el, html, "**b**"), true);
   assert.equal(el.querySelector(".markdown-body").dataset.raw, "**b**");
   assert.equal(el.querySelector("strong").textContent, "b");
+});
+
+// ── an answer being written ───────────────────────────────────────────────────
+
+const LONG = [
+  "# Plan",
+  "",
+  "First [the docs][d] and a note[^1], with *stress* and `code`.",
+  "",
+  "- one",
+  "- two",
+  "",
+  "  still two",
+  "",
+  "1. [ ] open",
+  "2. [x] done",
+  "",
+  "> quoted",
+  "> twice",
+  "",
+  "> [!NOTE]",
+  "> an alert",
+  "",
+  "| a | b |",
+  "|---|:-:|",
+  "| 1<br>2 | 3 |",
+  "",
+  "```go",
+  "func main() {",
+  "",
+  "}",
+  "```",
+  "",
+  "$$",
+  "x^2",
+  "$$",
+  "",
+  "Setext",
+  "======",
+  "",
+  "Term",
+  ": its meaning",
+  "",
+  "    indented",
+  "",
+  "---",
+  "",
+  "<details><summary>More</summary>",
+  "",
+  "inside **it**",
+  "",
+  "</details>",
+  "",
+  "An <b>open tag",
+  "",
+  "goes on here.",
+  "",
+  "[d]: https://docs.test",
+  "[^1]: The note.",
+].join("\n");
+
+const inside = (html) => {
+  const wrap = body(html).querySelector(".markdown-body");
+  wrap.querySelector(".copy-msg-btn").remove();
+  return wrap.innerHTML;
+};
+
+test("the blocks of a message are the message, however much of it has arrived", () => {
+  for (let n = 1; n <= LONG.length; n++) {
+    const part = LONG.slice(0, n);
+    const blocks = md.renderBlocks(part);
+    assert.equal(
+      blocks.map(md.sanitizeMessage).join(""),
+      inside(md.renderMessage(part)),
+      "after " + JSON.stringify(part.slice(-30)),
+    );
+  }
+  assert.ok(md.renderBlocks(LONG).length > 10);
+  assert.deepEqual(md.renderBlocks(""), []);
+});
+
+test("raw HTML may reach over the blocks after it, so they are one", () => {
+  const before = "one\n\ntwo<br>lines\n\n";
+  assert.equal(
+    md.renderBlocks(before + "<div>\n\nin\n\n</div>\n\nout").length,
+    3,
+  );
+  assert.equal(md.renderBlocks(before + "an <i>open\n\ntag\n\nmore").length, 3);
+});
+
+test("a growing answer keeps what it already drew, and builds only what is new", async () => {
+  const first = "Intro.\n\n```js\nlet x\n```\n\nThe first li";
+  const m = await mount(first, true);
+  const wrap = m.el.querySelector(".markdown-body");
+  const [intro, last] = wrap.querySelectorAll("p");
+  const code = wrap.querySelector("pre");
+  assert.equal(code.dataset.done, "ok");
+  assert.equal(wrap.firstElementChild.className, "copy-msg-btn");
+  assert.equal(wrap.dataset.raw, first);
+  const announced = m.hydrated.length;
+
+  await m.update(first + "ne ends.\n\nAnother", true);
+  assert.equal(m.root.firstElementChild, m.el);
+  assert.equal(m.el.querySelector(".markdown-body"), wrap);
+  const now = wrap.querySelectorAll("p");
+  assert.equal(now[0], intro, "the paragraph before is the same element");
+  assert.equal(wrap.querySelector("pre"), code, "and so is the coloured code");
+  assert.equal(code.dataset.done, "ok");
+  assert.notEqual(now[1], last);
+  assert.deepEqual([...now].map(text), [
+    "Intro.",
+    "The first line ends.",
+    "Another",
+  ]);
+  assert.equal(wrap.dataset.raw, first + "ne ends.\n\nAnother");
+  assert.equal(
+    m.hydrated.length,
+    announced,
+    "nothing was built: the page need not look for its end again",
+  );
+
+  // A new code block is built, and that is announced.
+  const longer = first + "ne ends.\n\n```js\nlet y\n```";
+  await m.update(longer, true);
+  const blocks = wrap.querySelectorAll("pre");
+  assert.equal(blocks[0], code);
+  assert.equal(blocks[1].dataset.done, "ok");
+  assert.equal(m.hydrated.length, announced + 1);
+
+  // The answer that ends the run takes the draft's place without being drawn again.
+  await m.update(longer + "\n\nDone 😀", false);
+  assert.equal(m.root.firstElementChild, m.el);
+  assert.equal(wrap.querySelector("p"), intro);
+  assert.equal(wrap.querySelectorAll("pre")[1], blocks[1]);
+  assert.equal(wrap.querySelector("img.emoji").alt, "😀");
+  const fresh = await mount(longer + "\n\nDone 😀");
+  assert.equal(
+    wrap.innerHTML,
+    fresh.el.querySelector(".markdown-body").innerHTML,
+    "it reads as the same message opened later",
+  );
+  await fresh.done();
+
+  // A shorter text, or another one, is drawn from where it differs.
+  await m.update("Intro.", false);
+  assert.equal(text(wrap), "copyIntro.");
+  assert.equal(wrap.querySelector("p"), intro);
+  await m.update("Other.", false);
+  assert.equal(text(wrap), "copyOther.");
+  await m.done();
+});
+
+test("an answer that was written on screen is released and built again like any other", async () => {
+  const m = await mount("Text\n\n```js\nlet x\n```", true);
+  const { el } = m;
+  el.getBoundingClientRect = () => ({ height: 90 });
+  report(near(), el, false);
+  report(far(), el, false);
+  assert.equal(el.querySelector("pre").dataset.done, undefined);
+  assert.equal(el.style.minHeight, "90px");
+  report(near(), el, true);
+  await flush(10);
+  assert.equal(el.querySelector("pre").dataset.done, "ok");
+  await m.update("Text\n\n```js\nlet x\n```\n\nmore", true);
+  assert.deepEqual([...el.querySelectorAll("p")].map(text), ["Text", "more"]);
+  assert.equal(el.querySelectorAll("pre").length, 1);
+  // With nothing heavy built there is nothing to release.
+  await m.update("Text", true);
+  report(near(), el, false);
+  report(far(), el, false);
+  assert.equal(el.dataset.released, undefined);
+  await m.done();
 });

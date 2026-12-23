@@ -63,6 +63,7 @@ test("a turn whose messages and steps did not change is the same turn", () => {
     steps,
     liveHere: false,
     activity: null,
+    activityKind: "",
   };
   // The groups are rebuilt on every render: a new group holding the same messages is the same turn.
   assert.ok(
@@ -82,6 +83,10 @@ test("a turn whose messages and steps did not change is the same turn", () => {
   assert.ok(
     !TV.sameTurn(base, { ...base, liveHere: true }),
     "the run reaching it renders it",
+  );
+  assert.ok(
+    !TV.sameTurn(base, { ...base, activityKind: "command" }),
+    "a new kind of activity renders the live turn",
   );
   assert.ok(
     !TV.sameTurn(base, { ...base, g: { key: 1, turn: 1, items: [a] } }),
@@ -160,6 +165,22 @@ test("the turn view keeps its identity while only a streaming answer changes", (
     seen[2].stopRun,
     "the actions never change identity",
   );
+  act(() =>
+    render(
+      h(Probe, {
+        store: fakeStore({
+          rs: {
+            cpInfo,
+            messages: msgs("ab"),
+            running: true,
+            activityKind: "command",
+          },
+        }),
+      }),
+      root,
+    ),
+  );
+  assert.equal(seen[2], seen[3], "the kind of each step does not");
   render(null, root);
 });
 
