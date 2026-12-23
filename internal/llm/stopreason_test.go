@@ -22,10 +22,29 @@ type stopWire struct {
 	limit string
 }
 
-func anthropicMessage(content, stop, details string) string {
-	return fmt.Sprintf(`{"type":"message","role":"assistant","content":[%s],"stop_reason":%q%s,`+
-		`"usage":{"input_tokens":3,"output_tokens":2}}`, content, stop, details)
+// anthropicMessage is a message as the Messages API streams it. Each block is given as its start,
+// then its deltas.
+func anthropicMessage(blocks [][]string, stop, details string) string {
+	events := []string{`{"type":"message_start","message":{"content":[],"stop_reason":null,` +
+		`"usage":{"input_tokens":3,"cache_read_input_tokens":7,"output_tokens":1}}}`, `{"type":"ping"}`}
+	for i, block := range blocks {
+		events = append(events, fmt.Sprintf(`{"type":"content_block_start","index":%d,"content_block":%s}`, i, block[0]))
+		for _, delta := range block[1:] {
+			events = append(events, fmt.Sprintf(`{"type":"content_block_delta","index":%d,"delta":%s}`, i, delta))
+		}
+		events = append(events, fmt.Sprintf(`{"type":"content_block_stop","index":%d}`, i))
+	}
+	return sse(append(events, fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":%q%s},`+
+		`"usage":{"output_tokens":20}}`, stop, details), `{"type":"message_stop"}`)...)
 }
+
+// The blocks the recordings of the Messages API are made of.
+var (
+	anthropicHi = []string{`{"type":"text","text":""}`, `{"type":"text_delta","text":"h"}`,
+		`{"type":"text_delta","text":"i"}`}
+	anthropicThought = []string{`{"type":"thinking","thinking":"","signature":""}`,
+		`{"type":"thinking_delta","thinking":"hmm"}`, `{"type":"signature_delta","signature":"s1g"}`}
+)
 
 func geminiAnswer(parts, reason string) string {
 	return `{"candidates":[{"content":{"role":"model","parts":[` + parts + `]},"finishReason":"` + reason + `"}]}`
@@ -51,11 +70,11 @@ var stopWires = []stopWire{
 			responsesEnd("completed", "")),
 		empty: sse(responsesEnd("completed", ""))},
 	{provider: "anthropic", limit: `"max_tokens":%d`,
-		ok:      anthropicMessage(`{"type":"text","text":"hi"}`, "end_turn", ""),
-		cut:     anthropicMessage(`{"type":"text","text":"hi"}`, "max_tokens", ""),
-		spent:   anthropicMessage(`{"type":"thinking","thinking":"hmm","signature":"s"}`, "max_tokens", ""),
-		refused: anthropicMessage(``, "refusal", `,"stop_details":{"type":"refusal","explanation":"I cannot help"}`),
-		empty:   anthropicMessage(``, "end_turn", "")},
+		ok:      anthropicMessage([][]string{anthropicHi}, "end_turn", ""),
+		cut:     anthropicMessage([][]string{anthropicHi}, "max_tokens", ""),
+		spent:   anthropicMessage([][]string{anthropicThought}, "max_tokens", ""),
+		refused: anthropicMessage(nil, "refusal", `,"stop_details":{"type":"refusal","explanation":"I cannot help"}`),
+		empty:   anthropicMessage(nil, "end_turn", "")},
 	{provider: "gemini", limit: `"maxOutputTokens":%d`,
 		ok:      geminiAnswer(`{"text":"hi"}`, "STOP"),
 		cut:     geminiAnswer(`{"text":"hi"}`, "MAX_TOKENS"),

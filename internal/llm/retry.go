@@ -29,18 +29,20 @@ const (
 //
 // Two budgets, because two kinds of failure say different things. A failure of the connection
 // or an overloaded provider (transient) says nothing about the request, so it does not spend
-// llm.max_attempts; it is bounded by the time spent waiting for it (llm.transient_budget).
+// llm.max_attempts; it is bounded by the time spent on it, waiting for the provider and between
+// attempts (llm.transient_budget).
 // Anything else that is worth asking again for spends one attempt.
 type retryState struct {
 	c        *Client
 	attempts int           // failures that spent llm.max_attempts
 	wait     time.Duration // the backoff before the next pause is jittered
-	spent    time.Duration // time paused for transient failures
+	spent    time.Duration // time the transient failures took, their pauses included
+	began    time.Time     // when the attempt being made started
 	last     error
 }
 
 func (c *Client) newRetry() *retryState {
-	return &retryState{c: c, wait: c.cfg.BackoffInitial}
+	return &retryState{c: c, wait: c.cfg.BackoffInitial, began: time.Now()}
 }
 
 // after judges the failed attempt err and, to retry, the pause before the next one.
@@ -50,11 +52,15 @@ func (s *retryState) after(err error) (time.Duration, verdict) {
 		return 0, verdictFatal
 	}
 	pause := s.pause(err)
+	took := time.Since(s.began)
+	s.began = time.Now().Add(pause)
 	if budget := s.c.cfg.TransientBudget; budget > 0 && transient(err) {
-		if s.spent+pause > budget {
+		// The attempt counts too: a provider that takes the request and says nothing costs a whole
+		// llm.timeout each time, and counting the pauses alone made a dozen of those fit in the budget.
+		s.spent += took + pause
+		if s.spent > budget {
 			return 0, verdictExhausted
 		}
-		s.spent += pause
 		return pause, verdictRetry
 	}
 	s.attempts++

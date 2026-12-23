@@ -160,12 +160,24 @@ func Friendly(code int, body string) string {
 	}
 }
 
+// errorTypes is the status Anthropic answers each of its error types with, for the ones it sends inside
+// a stream, by their name alone.
+var errorTypes = map[string]int{
+	"invalid_request_error": 400, "authentication_error": 401, "billing_error": 402, "permission_error": 403,
+	"not_found_error": 404, "request_too_large": 413, "rate_limit_error": 429, "api_error": 500,
+	"timeout_error": 504, "overloaded_error": 529,
+}
+
 // streamedError is a failure a provider sent as a line of a stream that had already begun. It carries
 // no status of its own unless its code is one; without one it is the provider's fault.
 func streamedError(raw json.RawMessage) error {
 	body := `{"error":` + string(raw) + `}`
-	code, err := strconv.Atoi(parseProviderError(body).Code)
-	if err != nil || code < 400 || code > 599 {
+	said := parseProviderError(body)
+	code, err := strconv.Atoi(said.Code)
+	if err != nil {
+		code = errorTypes[said.Type]
+	}
+	if code < 400 || code > 599 {
 		code = 500
 	}
 	return &HTTPError{Code: code, Body: body}

@@ -4,29 +4,34 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"net/http"
 	"strings"
 )
 
+// anthropicResponse is a whole message.
 type anthropicResponse struct {
 	Content []anthropicContent `json:"content"`
 	Usage   *anthropicUsage    `json:"usage"`
-	// StopReason says why the message ended; StopDetails explains a refusal.
+	Error   json.RawMessage    `json:"error"`
+	anthropicStop
+}
+
+// anthropicStop says why a message ended, and explains a refusal.
+type anthropicStop struct {
 	StopReason  string `json:"stop_reason"`
 	StopDetails struct {
 		Explanation string `json:"explanation"`
 	} `json:"stop_details"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error,omitempty"`
 }
 
 // anthropicContent is one content block of an Anthropic answer.
 type anthropicContent struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	// Thinking is what a thinking block says, when the API shows it.
+	Thinking string `json:"thinking"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
 	// Input is the Anthropic function arguments object.
 	Input map[string]any `json:"input"`
 }
@@ -95,18 +100,44 @@ func (c *Client) setAnthropicSampling(body map[string]any) {
 	}
 }
 
-// postAnthropic posts a Messages request. If the API refuses the temperature for this model
-// (HTTP 400 naming it), the request is repeated once without it, so a model released after
+// anthropicBody is the request of one message. A conversation without tools is sent as text alone.
+func (c *Client) anthropicBody(ctx context.Context, messages []Message, tools []Tool) map[string]any {
+	body := map[string]any{"model": c.cfg.Model, "max_tokens": maxInt(c.cfg.MaxTokens, 1), "stream": true}
+	system, conversation := "", []map[string]any(nil)
+	if len(tools) == 0 {
+		system, conversation = anthropicTextConversation(messages)
+	} else {
+		system, conversation = toAnthropicMessages(messages)
+		cacheConversation(conversation)
+		body["tools"] = toAnthropicTools(tools)
+	}
+	body["messages"] = conversation
+	if system != "" {
+		body["system"] = system
+	}
+	c.setAnthropicSampling(body)
+	c.setAnthropicReasoning(body, len(tools) > 0)
+	c.placeCacheMarks(body, messages)
+	c.giveRoom(ctx, body)
+	return body
+}
+
+// postAnthropic opens the stream of a Messages request. If the API refuses the temperature for this
+// model (HTTP 400 naming it), the request is repeated once without it, so a model released after
 // acceptsTemperature was written still works.
-func (c *Client) postAnthropic(ctx context.Context, body map[string]any) ([]byte, error) {
-	data, err := c.post(ctx, "/v1/messages", body)
+func (c *Client) postAnthropic(ctx context.Context, body map[string]any) (*http.Response, error) {
+	post := func() (*http.Response, error) {
+		resp, _, err := c.send(ctx, "/v1/messages", body, true)
+		return resp, err
+	}
+	resp, err := post()
 	if refusedReasoning(body, err) {
 		c.log.Warn("the model refuses the reasoning level; asking again without it and not sending it again",
 			"model", c.cfg.Model)
 		c.noEffort.Store(true)
 		delete(body, "output_config")
 		delete(body, "thinking")
-		data, err = c.post(ctx, "/v1/messages", body)
+		resp, err = post()
 	}
 	var he *HTTPError
 	if _, has := body["temperature"]; has && errors.As(err, &he) && he.Code == 400 &&
@@ -115,122 +146,9 @@ func (c *Client) postAnthropic(ctx context.Context, body map[string]any) ([]byte
 			" (remove llm.temperature from the configuration)", "model", c.cfg.Model)
 		c.noTemperature.Store(true)
 		delete(body, "temperature")
-		return c.post(ctx, "/v1/messages", body)
+		return post()
 	}
-	return data, err
-}
-
-func (c *Client) callAnthropic(ctx context.Context, messages []Message) (string, error) {
-	system, conversation := anthropicTextConversation(messages)
-
-	body := map[string]any{
-		"model":      c.cfg.Model,
-		"messages":   conversation,
-		"max_tokens": maxInt(c.cfg.MaxTokens, 1),
-	}
-	c.setAnthropicSampling(body)
-	c.setAnthropicReasoning(body, false)
-	if system != "" {
-		body["system"] = system
-	}
-	c.placeCacheMarks(body, messages)
-	c.giveRoom(ctx, body)
-
-	data, err := c.postAnthropic(ctx, body)
-	if err != nil {
-		return "", err
-	}
-	var resp anthropicResponse
-	if err := json.Unmarshal(data, &resp); err != nil {
-		return "", fmt.Errorf("unreadable Anthropic response: %w", err)
-	}
-	recordUsage(ctx, c.source(), resp.Usage.usage())
-	if resp.Error != nil && resp.Error.Message != "" {
-		return "", &HTTPError{Code: 400, Body: resp.Error.Message}
-	}
-	text := anthropicText(resp.Content)
-	if err := resp.reply(Reply{Content: text}).Failure(); err != nil {
-		return "", err
-	}
-	if text == "" {
-		return "", errors.New("anthropic returned a response with no text")
-	}
-	return text, nil
-}
-
-// anthropicText is the text of an answer's text blocks.
-func anthropicText(content []anthropicContent) string {
-	var sb strings.Builder
-	for _, part := range content {
-		if part.Type == "text" || part.Type == "" {
-			sb.WriteString(part.Text)
-		}
-	}
-	return sb.String()
-}
-
-func (c *Client) callAnthropicTools(ctx context.Context, messages []Message, tools []Tool) (Reply, error) {
-	system, conversation := toAnthropicMessages(messages)
-	cacheConversation(conversation)
-
-	body := map[string]any{
-		"model":      c.cfg.Model,
-		"messages":   conversation,
-		"max_tokens": maxInt(c.cfg.MaxTokens, 1),
-		"tools":      toAnthropicTools(tools),
-	}
-	c.setAnthropicSampling(body)
-	c.setAnthropicReasoning(body, true)
-	if system != "" {
-		body["system"] = system
-	}
-	c.placeCacheMarks(body, messages)
-	c.giveRoom(ctx, body)
-
-	data, err := c.postAnthropic(ctx, body)
-	if err != nil {
-		return Reply{}, err
-	}
-	var resp anthropicResponse
-	if err := json.Unmarshal(data, &resp); err != nil {
-		return Reply{}, fmt.Errorf("unreadable Anthropic response: %w", err)
-	}
-	recordUsage(ctx, c.source(), resp.Usage.usage())
-	if resp.Error != nil && resp.Error.Message != "" {
-		return Reply{}, &HTTPError{Code: 400, Body: resp.Error.Message}
-	}
-
-	reply := Reply{Usage: resp.Usage.usage()}
-	for _, part := range resp.Content {
-		switch part.Type {
-		case "text":
-			reply.Content += part.Text
-		case "tool_use":
-			reply.Calls = append(reply.Calls, anthropicToolCall(part))
-		default:
-			// Thinking and other blocks are not part of the reply.
-		}
-	}
-	return resp.reply(reply), nil
-}
-
-// reply is r with the reason the message ended.
-func (resp anthropicResponse) reply(r Reply) Reply {
-	r.Refusal = resp.StopDetails.Explanation
-	return r.stopped(resp.StopReason)
-}
-
-// anthropicToolCall is a tool_use block as a tool call.
-func anthropicToolCall(part anthropicContent) ToolCall {
-	args, _ := json.Marshal(part.Input)
-	return ToolCall{
-		ID:   part.ID,
-		Type: "function",
-		Function: FunctionCall{
-			Name:      part.Name,
-			Arguments: args,
-		},
-	}
+	return resp, err
 }
 
 func toAnthropicTools(tools []Tool) []map[string]any {

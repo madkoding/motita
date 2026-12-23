@@ -184,10 +184,12 @@ func (c *Client) openStreamOr() func(context.Context, []Message, []Tool) (<-chan
 		return c.callClaudeCodeStream
 	case "codex":
 		return c.callResponsesStream
-	case "anthropic", "gemini":
-		// Neither speaks /chat/completions. Both used to be sent there anyway - a plan-mode
-		// turn with either provider was a request to the wrong API - and they are answered
-		// by their own non-streaming call instead, delivered through the same channel.
+	case "anthropic":
+		return c.callAnthropicStream
+	case "gemini":
+		// It does not speak /chat/completions. It used to be sent there anyway - a plan-mode
+		// turn was a request to the wrong API - and is answered by its own non-streaming call
+		// instead, delivered through the same channel.
 		return c.callAsStream
 	default:
 		// openai, ollama, qwen and copilot all speak /chat/completions.
@@ -522,7 +524,7 @@ func (c *Client) callCodexText(ctx context.Context, messages []Message) (string,
 func (c *Client) callTools(ctx context.Context, messages []Message, tools []Tool) (Reply, error) {
 	switch strings.ToLower(c.cfg.Provider) {
 	case "anthropic":
-		return c.callAnthropicTools(ctx, messages, tools)
+		return c.anthropicReply(ctx, messages, tools)
 	case "gemini":
 		return c.callGeminiTools(ctx, messages, tools)
 	case providerClaudeCode:

@@ -95,7 +95,8 @@ reports `cache_read` and `cache_write`.
   `5xx` and network errors are retried; `401`/`400` are **not**, because retrying
   an invalid credential only burns time and quota. Network failures and an
   overloaded provider (`408`, `425`, `429`, `502`-`504`, `529`) do not spend
-  `max_attempts`: they are bounded by `transient_budget` of waiting instead. A
+  `max_attempts`: they are bounded by `transient_budget` instead, the time spent
+  on failed attempts and between them. A
   `Retry-After` header is honoured up to `retry_after_max`, and every backoff is
   cut by a random share (`jitter`) so clients that failed together do not return
   together.

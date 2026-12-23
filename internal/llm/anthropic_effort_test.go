@@ -32,6 +32,9 @@ func anthropicCapture(t *testing.T, refusals int, refuse string) (*httptest.Serv
 	return srv, &bodies
 }
 
+// oneTool makes a call one with tools.
+var oneTool = []Tool{NewTool("look", "looks", ObjectSchema(nil))}
+
 func reasoningClient(t *testing.T, url, model, level string) *Client {
 	t.Helper()
 	c, err := New(config.LLM{Provider: "anthropic", Model: model, APIKey: "k", BaseURL: url,
@@ -66,7 +69,7 @@ func TestAnthropicSendsTheReasoningLevel(t *testing.T) {
 		if err != nil || text != "ok" {
 			t.Fatalf("%s: %q, %v", tc.model, text, err)
 		}
-		if _, err := c.CompleteTools(context.Background(), msgs, nil); err != nil {
+		if _, err := c.CompleteTools(context.Background(), msgs, oneTool); err != nil {
 			t.Fatal(err)
 		}
 		for i, body := range *bodies {
