@@ -809,7 +809,8 @@ jobs:
           MOTITA_VERSION="$TAG" MOTITA_INSTALL_DIR="$RUNNER_TEMP/bin" MOTITA_NO_MODIFY_PATH=1 \
             sh "$RUNNER_TEMP/install.sh" > "$RUNNER_TEMP/install.log"
           cat "$RUNNER_TEMP/install.log"
-          grep -q '^  signature: ok$' "$RUNNER_TEMP/install.log" || { echo "::error::the installer did not check SHA256SUMS.sig"; exit 1; }
+          # The installer names the release the signature was made for: it must be this one.
+          grep -qxF "  signature: ok ($TAG)" "$RUNNER_TEMP/install.log" || { echo "::error::the installer did not check SHA256SUMS.sig for $TAG"; exit 1; }
           "$RUNNER_TEMP/bin/motita" -version
 
       - name: Mark the release latest
