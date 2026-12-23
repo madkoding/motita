@@ -14,7 +14,7 @@ func (t *TUI) homeRows() [][2]string {
 	return append(rows,
 		[2]string{"/models", "choose another model"},
 		[2]string{"/config", "change provider, key or check"},
-		[2]string{"/git", "connect GitHub, GitLab or Bitbucket"},
+		[2]string{"/git", "connect GitHub, GitLab or a git server of your own"},
 		[2]string{"?", "every command and key"},
 	)
 }

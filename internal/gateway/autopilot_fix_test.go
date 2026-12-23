@@ -176,13 +176,14 @@ func TestEachProjectThatCannotGetADraftPullRequestSaysWhy(t *testing.T) {
 	add("plain", "", false)
 	add("noremote", "", true)
 	add("unknownhost", "https://nowhere.example/o/r.git", true)
+	add("badaddress", "https://github.com/alone", true)
 	add("gitlab", "https://gitlab.com/o/r.git", true)
 	// The seeded project is not what this test is about: its repository answers an error.
 	rig.host.set(pullsOpen, `STATUS 500 {"message":"down"}`)
 	out := rig.srv.fixProjects(ctx, cfg)
 	for _, want := range []string{
 		"plain: it is not a git repository", "noremote: it has no remote named origin",
-		"unknownhost: nowhere.example is not a git host", "gitlab: GitLab is not connected", "repo:",
+		"unknownhost: nowhere.example is not a git host", "badaddress: \"https://github.com/alone\" does not name", "gitlab: GitLab is not connected", "repo:",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("outcome lacks %q: %q", want, out)

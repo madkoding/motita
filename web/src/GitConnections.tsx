@@ -1,12 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { t, tf } from "./i18n";
-import {
-  type Api,
-  type GitAccount,
-  listAccounts,
-  disconnect,
-  trimTrailingSlashes,
-} from "./gitApi";
+import { type Api, type GitAccount, listAccounts, disconnect } from "./gitApi";
 import { choose } from "./choose";
 import { errorMessage } from "./errors";
 import { IconBranch } from "./SettingsIcons";
@@ -75,6 +69,20 @@ function accountState(a: GitAccount): string {
   return t("Not connected");
 }
 
+// serverAddress is the server in what was typed, which may be the address of a repository on it:
+// its host and port, with the scheme only when it is http.
+export function serverAddress(typed: string): string {
+  const address = typed.trim().toLowerCase();
+  const host = address
+    .replace(/^https?:\/\//, "")
+    .split("/")[0]
+    .replace(/^.*@/, "");
+  if (host && address.startsWith("http://")) {
+    return "http://" + host;
+  }
+  return host;
+}
+
 // GitConnections lists every git host with its state, and connects, disconnects or adds one.
 export function GitConnections({
   api,
@@ -86,7 +94,7 @@ export function GitConnections({
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState("");
   const [adding, setAdding] = useState(false);
-  const [kind, setKind] = useState("gitlab");
+  const [kind, setKind] = useState("git");
   const [host, setHost] = useState("");
   const [reload, setReload] = useState(0);
 
@@ -121,9 +129,7 @@ export function GitConnections({
     setReload((n) => n + 1);
   };
 
-  const cleanHost = trimTrailingSlashes(
-    host.trim().replace(/^https?:\/\//, ""),
-  );
+  const cleanHost = serverAddress(host);
   return (
     <section
       class="settings-group"
@@ -231,6 +237,7 @@ export function GitConnections({
               aria-label={t("Server type")}
               onChange={(e) => setKind((e.target as HTMLSelectElement).value)}
             >
+              <option value="git">{t("Any git server")}</option>
               <option value="gitlab">GitLab</option>
               <option value="github">GitHub Enterprise</option>
               <option value="gitea">Gitea / Forgejo</option>
@@ -245,6 +252,11 @@ export function GitConnections({
               onInput={(e) => setHost((e.target as HTMLInputElement).value)}
             />
           </div>
+          <p class="text-xs text-[#7a7a8c]">
+            {t(
+              "Its name, with the port if it has one: git.example.com:8443. Start with http:// if it has no https.",
+            )}
+          </p>
           <div class="flex justify-end gap-2">
             <button
               type="button"

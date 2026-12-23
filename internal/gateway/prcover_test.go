@@ -96,10 +96,22 @@ func TestThePRNeedsAWayToTalkToTheHost(t *testing.T) {
 		t.Errorf("no store: %d %s", w.Code, w.Body.String())
 	}
 
-	// An origin that is not an address.
-	srv2, _, ss2 := prSession(t, "nonsense")
+	// An origin that is not an address of the host it is on.
+	srv2, _, ss2 := prSession(t, "https://github.com/alone")
 	if w := get(t, srv2, sessionPath(srv2, ss2.ID, "/pr"), testToken); w.Code != http.StatusBadGateway {
 		t.Errorf("an origin nobody can read: %d %s", w.Code, w.Body.String())
+	}
+
+	// A server with no API motita speaks, however it names its repositories: there is nothing wrong.
+	for origin, says := range map[string]string{
+		"git@git.corp:app.git": "git.corp is not a git host", "/srv/git/app.git": "origin is a folder",
+	} {
+		plain, _, ps := prSession(t, origin)
+		w := get(t, plain, sessionPath(plain, ps.ID, "/pr"), testToken)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), errPRNoHost) ||
+			!strings.Contains(w.Body.String(), says) {
+			t.Errorf("%s: %d %s", origin, w.Code, w.Body.String())
+		}
 	}
 
 	// A saved login that cannot be read.

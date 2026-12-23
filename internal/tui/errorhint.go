@@ -50,10 +50,16 @@ func (t *TUI) errorHint(err error) string {
 		return "hint: the previous task is still stopping. Wait a moment and send it again."
 	case has("key is missing"):
 		return t.trf("hint: there is no API key for %s. Type /config to add one.", providerName(llmCfg.Provider))
+	case has("host key verification failed"):
+		return "hint: this computer has never connected to that server, so ssh does not trust it yet. Run ssh to it " +
+			"once in your terminal, check the key it shows and accept it."
+	case has("ssl certificate problem", "certificate verification failed"):
+		return "hint: this computer does not trust the server's certificate. Tell git which authority signed it, " +
+			"with http.sslCAInfo in your git configuration."
 	case has("authentication failed", "could not read username", "could not read password", "terminal prompts disabled",
-		"permission denied (publickey)", "http basic: access denied"):
+		"permission denied (publickey", "http basic: access denied"):
 		return "hint: git could not sign in to the host with the logins and keys of this computer. Sign in with git " +
-			"in your terminal, or type /git connect to connect GitHub, GitLab or Bitbucket."
+			"in your terminal, or type /git connect to connect GitHub, GitLab, Bitbucket or your own server."
 	case has("401", "403", "unauthorized", "forbidden", "invalid api key", "invalid_api_key", "incorrect api key"):
 		return "hint: the provider refused the key or the login. Type /config to enter a new one."
 	case has("429", "rate limit", "quota", "insufficient_quota"):

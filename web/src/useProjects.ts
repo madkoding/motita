@@ -7,6 +7,7 @@ import { folderNameOf } from "./appParse";
 import { newProjectDraft } from "./newProjectDraft";
 import { useFolderPicker } from "./useFolderPicker";
 import { createdToast } from "./projectToast";
+import { cloneMessage, connectionFor, type CloneRefusal } from "./cloneErrors";
 import type { SessionList } from "./useSessionList";
 import type { Api } from "./prApi";
 import type {
@@ -194,6 +195,8 @@ function useNewProjectForm() {
   // A project either uses a folder or clones a repository, never both: the dialog shows one.
   const [source, setSource] = useState<NewProjectSource>("folder");
   const [newProjectGitUrl, setNewProjectGitUrl] = useState("");
+  // Why the last attempt did not make the project, shown in the dialog.
+  const [newProjectError, setNewProjectError] = useState("");
 
   // setNewProjectSource switches between the two. Cloning has no folder to pick, so the one chosen
   // before is let go and nothing of it is sent.
@@ -222,6 +225,7 @@ function useNewProjectForm() {
     setNewProjectSure(false);
     setNewProjectSource("folder");
     setNewProjectGitUrl("");
+    setNewProjectError("");
     setCreatingProject(false);
   };
 
@@ -229,7 +233,10 @@ function useNewProjectForm() {
   const openNewProject = () => {
     setShowNewProject(true);
   };
-  const closeNewProject = useCallback(() => setShowNewProject(false), []);
+  const closeNewProject = useCallback(() => {
+    setShowNewProject(false);
+    setNewProjectError("");
+  }, []);
 
   return {
     showNewProject,
@@ -252,6 +259,8 @@ function useNewProjectForm() {
     setNewProjectSource,
     newProjectGitUrl,
     setNewProjectGitUrl,
+    newProjectError,
+    setNewProjectError,
     resetNewProject,
   };
 }
@@ -263,7 +272,7 @@ type NewProjectForm = ReturnType<typeof useNewProjectForm>;
 function useGitHosts(setToast: SetToast) {
   const [gitConnect, setGitConnect] = useState<GitConnectRequest | null>(null);
   const [gitRev, setGitRev] = useState(0);
-  const onGitConnected = useCallback((_service: string, account: string) => {
+  const onGitConnected = (_service: string, account: string) => {
     setGitRev((n) => n + 1);
     setToast({
       message: choose(
@@ -273,7 +282,8 @@ function useGitHosts(setToast: SetToast) {
       ),
       type: "success",
     });
-  }, []);
+    gitConnect?.then?.();
+  };
   const closeGitConnect = useCallback(() => setGitConnect(null), []);
   return { gitConnect, setGitConnect, closeGitConnect, onGitConnected, gitRev };
 }
@@ -283,16 +293,18 @@ function useCreateProject(
   api: Api,
   form: NewProjectForm,
   fetchProjects: () => Promise<unknown>,
-  setState: SetStatus,
+  setGitConnect: (request: GitConnectRequest) => void,
   setToast: SetToast,
 ) {
-  // createProject sends a new project to the gateway.
+  // createProject sends a new project to the gateway. What goes wrong is said in the dialog, which
+  // is still open; a repository that needs a login offers to connect its server and then goes on.
   const createProject = useCallback(async () => {
     const { title, dir, gitUrl, ready } = newProjectDraft(form);
     if (!ready) {
       return;
     }
     form.setCreatingProject(true);
+    form.setNewProjectError("");
     try {
       const res = await api("/v1/projects", {
         method: "POST",
@@ -307,9 +319,15 @@ function useCreateProject(
         }),
       });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
+        const refusal: CloneRefusal = await res.json().catch(() => ({}));
         form.setCreatingProject(false);
-        setState(err.error || "could not create the project", true);
+        form.setNewProjectError(
+          cloneMessage(refusal) || t("could not create the project"),
+        );
+        const connection = connectionFor(refusal);
+        if (connection) {
+          setGitConnect({ ...connection, then: () => void createProject() });
+        }
         return;
       }
       const data = await res.json();
@@ -322,9 +340,8 @@ function useCreateProject(
       setToast(createdToast(title));
       form.resetNewProject();
     } catch (e) {
-      setState(
+      form.setNewProjectError(
         tf("could not create the project: {err}", { err: String(e) }),
-        true,
       );
       form.setCreatingProject(false);
     }
@@ -502,7 +519,7 @@ export function useProjects({ api, lists, setState, setToast }: Deps) {
     api,
     form,
     fetchProjects,
-    setState,
+    git.setGitConnect,
     setToast,
   );
   const admin = useProjectAdmin(api, lists, setState);
@@ -531,6 +548,7 @@ export function useProjects({ api, lists, setState, setToast }: Deps) {
     setNewProjectSource: form.setNewProjectSource,
     newProjectGitUrl: form.newProjectGitUrl,
     setNewProjectGitUrl: form.setNewProjectGitUrl,
+    newProjectError: form.newProjectError,
     ...folders,
     ...edit,
     ...git,

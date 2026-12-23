@@ -302,3 +302,10 @@ test("the edit dialog saves, cancels and closes", async () => {
   assert.equal(buttonByText(m.root, "Save").disabled, true);
   await m.unmount();
 });
+
+test("why the project was not created is said in the dialog", async () => {
+  const s = store({ newProjectError: "no clone" });
+  const m = await mount(AppCtx, s.value, h(NewProjectModal));
+  assert.equal(m.q("[data-testid=new-project-error]").textContent, "no clone");
+  await m.unmount();
+});

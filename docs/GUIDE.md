@@ -787,8 +787,7 @@ it. Settings → Git connections and `/git` say when a host is used this way.
 
 Connect a host when git cannot sign in to it, when you only use SSH keys and want pull requests
 (a key does not open the API), or to use another account. For that, connect motita to **GitHub,
-GitLab, Bitbucket** (or a self-hosted GitLab,
-Gitea or GitHub Enterprise) from **Settings → Git connections** in the browser, or with
+GitLab, Bitbucket** or [any git server of your own](#a-git-server-of-your-own) from **Settings → Git connections** in the browser, or with
 `/git connect` in the terminal. GitHub logs in with one click (a device code: open the
 page, type the code, done); the other hosts do the same as soon as you give motita an OAuth
 application of yours (`MOTITA_GITLAB_CLIENT_ID`, `MOTITA_BITBUCKET_CLIENT_ID` +
@@ -814,9 +813,33 @@ Settings → Git connections, or run `/git connect <host> token` in the terminal
 Tokens are stored in `~/.motita/auth/` (`git-<host>.json`, mode 0600), never in the
 configuration file. Disconnecting a host deletes its file.
 
-- **Creating a project** offers your own repositories: pick one from a list (search,
-  private repos marked) instead of typing a URL. A clone refused for
-  credentials opens the login and retries.
+#### A git server of your own
+
+A repository can live on any server git can reach: a GitLab, Gitea, Forgejo or GitHub Enterprise of
+your company, or a plain git server with nothing around it. Give its address where motita asks for a
+repository, in any spelling git takes (`https://`, `http://`, `ssh://`, `user@server:path`, a folder).
+
+- **If git on your computer already signs in to it, there is nothing to connect.** motita then asks
+  the server what it is, and when it is a GitLab, a Gitea or a GitHub Enterprise it opens pull requests
+  and follows their CI with the login git has.
+- **If it does not, creating the project asks for the login** and goes on once you give it. You can also
+  connect the server beforehand, with **Any git server** in Settings → Git connections or
+  `/git connect git.example.com:8443` in the terminal: a user name, and a password or an access token.
+  Write the port when it has one, and start with `http://` when it has no https. An access token is
+  what lets motita open pull requests; a password signs git in and no more.
+- **On a server with no API motita speaks**, everything git does works (clone, branches, commits, push)
+  and the pull request, if the server has them, is opened on its own page.
+- **Over SSH** the server has to know your key and your computer has to know the server: the first time,
+  run `ssh git@git.example.com` in a terminal and accept its key.
+- **A certificate of your own authority** works when git is told about it:
+  `git config --global http.https://git.example.com/.sslCAInfo /path/to/ca.pem`. motita uses the same file
+  to reach the server's API.
+
+A login connected over https is never sent over http.
+
+#### What a connection gives you
+
+- **Creating a project** from a private repository asks for its login when git has none, and retries.
 - **Worktrees see your credentials.** A session's git used to run with a `HOME` of its own
   and so found neither your `~/.gitconfig` nor any login. Now your global git configuration
   is passed through and motita acts as a credential helper (`motita git-credential`) for the
@@ -1110,7 +1133,7 @@ ports — they are **two views of one conversation**.
 | `/sidebar` or `Ctrl+B`                                                             | show or hide the side panel: what the model is thinking and the commands it runs                                                                                                                                                                                                                                                                                                  |
 | `/sessions` `/attach <id>` `/back`                                                 | the conversations the gateway holds, move to another one, or back to the one you left last (a run in flight keeps going)                                                                                                                                                                                                                                                          |
 | `/config`                                                                          | run the setup again; the new configuration applies to the session you are in                                                                                                                                                                                                                                                                                                      |
-| `/git` `/git connect [host] [token]` `/git disconnect <host>` `/git repos [query]` | connect GitHub, GitLab or Bitbucket (or a self-hosted `gitlab:git.example.com`) so motita can clone, push and open pull requests: a browser login with a code when the host offers it, otherwise a token typed in without echo; `/git` alone shows who you are connected as, `/git repos` lists the repositories you can reach. motita says so on start when git has no login yet |
+| `/git` `/git connect [host] [token]` `/git disconnect <host>` `/git repos [query]` | connect GitHub, GitLab, Bitbucket or a git server of your own (`git.example.com`) so motita can clone, push and open pull requests: a browser login with a code when the host offers it, otherwise a token typed in without echo; `/git` alone shows who you are connected as, `/git repos` lists the repositories you can reach. motita says so on start when git has no login yet |
 | `/approvals [ask\|all]`                                                            | ask before the commands that need your approval, or run every one without asking for the rest of this session                                                                                                                                                                                                                                                                     |
 | `/language [en\|es\|auto]`                                                         | choose the language of the interfaces, or set it at once; it is saved in the configuration                                                                                                                                                                                                                                                                                        |
 | `/update`                                                                          | install the newest release (the welcome screen says when there is one; the download must match the release's `SHA256SUMS` and run on this system, or nothing is installed; the binary it replaces stays as `motita.old`); a `-serve` gateway restarts itself on the new binary, an interface tells you to restart it                                                              |

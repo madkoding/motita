@@ -114,7 +114,7 @@ func (s Store) All() []Service {
 		kind, host, _ := strings.Cut(id, "@")
 		// Custom answers a default host with the default service, so the id is
 		// checked after it: a stray "gitlab@gitlab.com" file must not list GitLab twice.
-		if svc, err := Custom(Kind(kind), host, s.Env); err == nil && !have[svc.ID] {
+		if svc, err := Custom(Kind(kind), addressOfID(host), s.Env); err == nil && !have[svc.ID] {
 			have[svc.ID] = true
 			all = append(all, svc)
 		}
@@ -132,26 +132,75 @@ func (s Store) ByID(id string) (Service, bool) {
 	return Service{}, false
 }
 
-// ForHost finds the service whose git host is host.
-func (s Store) ForHost(host string) (Service, bool) {
-	host = strings.ToLower(host)
+// at finds the service of a host. When there are several, for a server that is on http and https or
+// was connected twice, the one of the scheme asked for comes first and then one that has an API.
+// exact is false for an ssh remote, whose port is not the one the service was connected on: any
+// service of the machine is it.
+func (s Store) at(host string, insecure, exact bool) (Service, bool) {
+	var found Service
+	best := 0
 	for _, svc := range s.All() {
-		if svc.Host == host {
-			return svc, true
+		if svc.Host != host && (exact || hostOnly(svc.Host) != host) {
+			continue
+		}
+		rank := 1
+		if svc.Insecure == insecure {
+			rank += 2
+		}
+		if svc.HasAPI() {
+			rank++
+		}
+		if rank > best {
+			found, best = svc, rank
 		}
 	}
-	return Service{}, false
+	return found, best > 0
 }
 
-// ForRemote finds the service for a repository address.
+// isWeb reports whether a repository address is an http(s) one.
+func isWeb(raw string) bool {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://")
+}
+
+// remoteHost is the host of a repository address, whatever its path looks like, and whether it is
+// reached over http. It is "" for an address with no host, such as a folder.
+func remoteHost(raw string) (host string, insecure bool) {
+	if host, insecure, ok := splitAddress(raw); ok && isWeb(raw) {
+		return host, insecure
+	}
+	if _, rest, ok := strings.Cut(raw, "://"); ok {
+		rest, _, _ = strings.Cut(rest, "/")
+		return strings.ToLower(hostOnly(rest[strings.LastIndexByte(rest, '@')+1:])), false
+	}
+	host, _, ok := strings.Cut(strings.TrimSpace(raw), ":")
+	if !ok || strings.ContainsAny(host, `/\`) {
+		return "", false
+	}
+	return strings.ToLower(host[strings.LastIndexByte(host, '@')+1:]), false
+}
+
+// HostOf is the host of a repository's address, with its port when it is an http(s) one on a port of
+// its own. It is "" for a repository in a folder.
+func HostOf(raw string) string {
+	host, _ := remoteHost(raw)
+	return host
+}
+
+// ForRemote finds the service whose API a repository address is on. ErrNoService is the answer for
+// every address of a server motita speaks no API with, whatever the address looks like: a plain git
+// server names its repositories as it likes. The Remote then has the host and, when it could be
+// read, the path; the service is the one that signs git in to the host, when there is one.
 func (s Store) ForRemote(raw string) (Service, Remote, error) {
+	host, insecure := remoteHost(raw)
+	svc, ok := s.at(host, insecure, isWeb(raw))
 	r, err := ParseRemote(raw)
+	if !ok || !svc.HasAPI() {
+		r.Host = host
+		return svc, r, ErrNoService
+	}
 	if err != nil {
 		return Service{}, Remote{}, err
-	}
-	svc, ok := s.ForHost(r.Host)
-	if !ok {
-		return Service{}, r, ErrNoService
 	}
 	return svc, r, nil
 }

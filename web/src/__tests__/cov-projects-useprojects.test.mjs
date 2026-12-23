@@ -177,9 +177,57 @@ test("a refused create is reported and the dialog stays open", async () => {
   await run(() => s.p.openNewProject());
   await run(() => s.p.setNewProjectTitle("Taken"));
   await run(() => s.p.createProject());
-  assert.deepEqual(s.states.at(-1), ["that folder is taken", true]);
+  assert.equal(s.p.newProjectError, "that folder is taken");
   assert.equal(s.p.showNewProject, true);
   assert.equal(s.p.creatingProject, false);
+  assert.equal(s.p.gitConnect, null);
+  // Closing the dialog lets go of the reason.
+  await run(() => s.p.closeNewProject());
+  assert.equal(s.p.newProjectError, "");
+  await s.m.unmount();
+});
+
+test("a refusal with no reason still says that nothing was created", async () => {
+  const s = await setup({
+    "POST /v1/projects": res(500, new Error("not JSON")),
+  });
+  await run(() => s.p.openNewProject());
+  await run(() => s.p.setNewProjectTitle("Odd"));
+  await run(() => s.p.createProject());
+  assert.equal(s.p.newProjectError, "could not create the project");
+  await s.m.unmount();
+});
+
+test("a private repository offers to connect its server, and is cloned once it is", async () => {
+  let connected = false;
+  const s = await setup({
+    "POST /v1/projects": () =>
+      connected
+        ? res(201, { id: "p7" })
+        : res(409, {
+            error: "login",
+            code: "git_auth_required",
+            kind: "git",
+            host: "git.corp:8443",
+          }),
+  });
+  await run(() => s.p.openNewProject());
+  await run(() => {
+    s.p.setNewProjectSource("clone");
+    s.p.setNewProjectGitUrl("https://git.corp:8443/team/app.git");
+  });
+  await run(() => s.p.createProject());
+  assert.match(s.p.newProjectError, /needs a login/);
+  assert.deepEqual(s.p.gitConnect.selfHosted, {
+    kind: "git",
+    host: "git.corp:8443",
+  });
+  connected = true;
+  await run(() => s.p.onGitConnected("git@git.corp_8443", "ana"));
+  await flush();
+  assert.equal(callsTo(s, "POST /v1/projects").length, 2);
+  assert.equal(s.p.showNewProject, false);
+  assert.equal(s.p.newProjectError, "");
   await s.m.unmount();
 });
 
@@ -193,7 +241,7 @@ test("a create that cannot reach the gateway is reported", async () => {
   await run(() => s.p.setNewProjectTitle("Lost"));
   await run(() => s.p.createProject());
   assert.match(
-    s.states.at(-1)[0],
+    s.p.newProjectError,
     /could not create the project: Error: offline/,
   );
   assert.equal(s.p.creatingProject, false);

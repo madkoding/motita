@@ -52,6 +52,11 @@ If it says the host is not connected, neither motita nor this computer's git has
 the web interface, or `/git connect` in the terminal) and try again afterwards. Do not look for a
 token, do not try `gh`, and do not edit git configuration to get around it.
 
+If it says the server has no API motita can open pull requests with, that is a private git server and
+nothing is wrong: push the branch as usual, give the user its name and what goes in the pull request, and
+say that it is opened on the server's own page, if it has them. When the push prints a link to do it, pass
+that link on.
+
 ## CI: offer to watch it, then watch it
 
 After the pull request exists, **offer to follow it** ("Want me to watch the CI and fix it if

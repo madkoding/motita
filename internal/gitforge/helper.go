@@ -44,7 +44,7 @@ func (s Store) RunHelper(ctx context.Context, action string, in io.Reader, out i
 	if req["host"] == "" {
 		return
 	}
-	if svc, ok := s.ForHost(hostOnly(req["host"])); ok && req["protocol"] == "https" {
+	if svc, ok := s.forQuestion(req["protocol"], req["host"]); ok {
 		if cred, err := s.stored(ctx, svc); err == nil && cred.AccessToken != "" {
 			fmt.Fprintf(out, "username=%s\npassword=%s\n", GitUser(svc, cred), cred.AccessToken)
 			return
@@ -57,6 +57,24 @@ func (s Store) RunHelper(ctx context.Context, action string, in io.Reader, out i
 	if user, pass := fillCredential(ctx, MachineEnv(os.Environ()), req); pass != "" {
 		fmt.Fprintf(out, "username=%s\npassword=%s\n", user, pass)
 	}
+}
+
+// forQuestion is the service of a host git asks about. Its login only goes where it was connected:
+// one for an https server is never sent over http. A server connected without a port is the same one
+// on another https port.
+func (s Store) forQuestion(protocol, host string) (Service, bool) {
+	insecure := protocol == "http"
+	if !insecure && protocol != "https" {
+		return Service{}, false
+	}
+	if svc, ok := s.at(strings.ToLower(host), insecure, true); ok && svc.Insecure == insecure {
+		return svc, true
+	}
+	if insecure {
+		return Service{}, false
+	}
+	svc, ok := s.at(strings.ToLower(hostOnly(host)), false, true)
+	return svc, ok && !svc.Insecure
 }
 
 // hostOnly drops the port git appends to a host that is not on 443.

@@ -129,6 +129,13 @@ func (s Store) ConnectToken(ctx context.Context, svc Service, token, username st
 	if token == "" {
 		return "", errors.New("the token is empty")
 	}
+	if !svc.HasAPI() {
+		if username == "" {
+			return "", errors.New("a user name is needed to sign in to a git server")
+		}
+		// There is nobody to ask whether it works: git finds out on the first repository.
+		return username, s.Save(svc, oauth.Token{AccessToken: token}, username, true)
+	}
 	basicAuth := svc.Kind == KindBitbucket
 	if basicAuth && username == "" {
 		return "", errors.New("an account name is needed with a Bitbucket app password")
@@ -141,7 +148,7 @@ func (s Store) ConnectToken(ctx context.Context, svc Service, token, username st
 func (s Store) finish(
 	ctx context.Context, svc Service, tok oauth.Token, username string, basicAuth bool,
 ) (string, error) {
-	api := API{Service: svc, HTTP: s.HTTP, Cred: oauth.Credential{
+	api := API{Service: svc, HTTP: s.clientFor(ctx, svc), Cred: oauth.Credential{
 		AccessToken: tok.AccessToken, Username: username, Basic: basicAuth,
 	}}
 	who, err := api.Whoami(ctx)

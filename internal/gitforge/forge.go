@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/madkoding/motita/internal/oauth"
@@ -26,13 +27,16 @@ import (
 // Kind is the API dialect of a host.
 type Kind string
 
-// The four dialects. GitHub Enterprise speaks github, a self-hosted GitLab
-// speaks gitlab, and Forgejo speaks gitea.
+// The four dialects, and no dialect at all. GitHub Enterprise speaks github, a
+// self-hosted GitLab speaks gitlab, and Forgejo speaks gitea. KindGit is any other
+// server git can talk to: motita signs git in to it and there is no API to open a
+// pull request with.
 const (
 	KindGitHub    Kind = "github"
 	KindGitLab    Kind = "gitlab"
 	KindBitbucket Kind = "bitbucket"
 	KindGitea     Kind = "gitea"
+	KindGit       Kind = "git"
 )
 
 // Method is a way of connecting.
@@ -55,13 +59,16 @@ const ghCLIClientID = "178c6fc778ccc68e1d6a"
 // Service is one git host motita can connect to.
 type Service struct {
 	// ID names the login on disk and in the API: "github", "gitlab", "bitbucket",
-	// or "<kind>@<host>" for a self-hosted one.
+	// or "<kind>@<host>" for a self-hosted one, with "_<port>" and "_http" after the
+	// host when it has them (see addressOfID).
 	ID   string
 	Name string
 	Kind Kind
-	// Host is the host git talks to ("github.com"), the key a remote URL is
-	// matched against.
+	// Host is the host git talks to ("github.com"), with its port when it is not the
+	// usual one of its scheme ("git.corp:8443"): the key a remote URL is matched against.
 	Host string
+	// Insecure is a server reached over http:// because its user said so.
+	Insecure bool
 	// APIBase is where the REST API lives, without a trailing slash.
 	APIBase   string
 	Endpoints oauth.Endpoints
@@ -87,6 +94,26 @@ func (s Service) Methods() []Method {
 		m = append(m, MethodCode)
 	}
 	return append(m, MethodToken)
+}
+
+// HasAPI reports whether motita can do more on this host than sign git in to it: list
+// repositories, open pull requests, read their checks.
+func (s Service) HasAPI() bool { return s.Kind != KindGit }
+
+// Address is the host as its user writes it: the scheme is there only when it is http.
+func (s Service) Address() string {
+	if s.Insecure {
+		return "http://" + s.Host
+	}
+	return s.Host
+}
+
+// protocol is the scheme git names in its questions about this host.
+func (s Service) protocol() string {
+	if s.Insecure {
+		return "http"
+	}
+	return "https"
 }
 
 // OAuthReady reports whether the service can be connected without pasting a token.
@@ -157,26 +184,33 @@ func configure(s Service, env Lookup) Service {
 }
 
 // Custom builds the service of a self-hosted instance: a GitLab on the user's
-// own server, a Gitea, a GitHub Enterprise. It can only be connected with a
-// token unless the user configured an OAuth application for it, because there
-// is no public client id for a server nobody but them runs.
-func Custom(kind Kind, host string, env Lookup) (Service, error) {
+// own server, a Gitea, a GitHub Enterprise, or any other git server. It can only be
+// connected with a token (or a password) unless the user configured an OAuth
+// application for it, because there is no public client id for a server nobody but
+// them runs.
+//
+// address is a host, with a port when it needs one, or an address with its scheme, of
+// which only the scheme and the host are kept: the URL of a repository will do.
+func Custom(kind Kind, address string, env Lookup) (Service, error) {
 	if env == nil {
 		env = OSEnv
 	}
-	host = strings.ToLower(strings.TrimSpace(host))
-	if !validHost(host) {
-		return Service{}, fmt.Errorf("%q is not a host name", host)
+	host, insecure, ok := splitAddress(address)
+	if !ok {
+		return Service{}, fmt.Errorf("%q is not a host name", strings.TrimSpace(address))
 	}
 	for _, d := range Defaults(env) {
 		if d.Host == host {
 			return d, nil
 		}
 	}
-	base := "https://" + host
 	s := Service{
-		ID: string(kind) + "@" + host, Kind: kind, Host: host,
+		ID: string(kind) + "@" + strings.ReplaceAll(host, ":", "_"), Kind: kind, Host: host, Insecure: insecure,
 		EnvPrefix: "MOTITA_" + strings.ToUpper(string(kind)),
+	}
+	base := s.protocol() + "://" + host
+	if insecure {
+		s.ID += insecureMark
 	}
 	switch kind {
 	case KindGitHub:
@@ -193,10 +227,61 @@ func Custom(kind Kind, host string, env Lookup) (Service, error) {
 		s.TokenURL = base + "/-/user_settings/personal_access_tokens"
 	case KindGitea:
 		setGiteaEndpoints(&s, base, host)
+	case KindGit:
+		s.Name = host
+		return s, nil // no OAuth application to configure
 	default:
-		return Service{}, fmt.Errorf("a self-hosted %s is not supported: use github, gitlab or gitea", kind)
+		return Service{}, fmt.Errorf("a self-hosted %s is not supported: use github, gitlab, gitea or git", kind)
 	}
 	return configure(s, env), nil
+}
+
+// insecureMark ends the ID of a server reached over http.
+const insecureMark = "_http"
+
+// addressOfID turns the part of an ID after the "@" back into the address Custom takes. The port is
+// written after "_", which no host name has, because Windows allows no ":" in a file name.
+func addressOfID(s string) string {
+	s, insecure := strings.CutSuffix(s, insecureMark)
+	s = strings.Replace(s, "_", ":", 1)
+	if insecure {
+		return "http://" + s
+	}
+	return s
+}
+
+// splitAddress reads the host, with its port when it is not the scheme's own, out of what a user
+// types: "git.corp", "git.corp:8443", "http://10.0.0.5:3000/team/app.git".
+func splitAddress(raw string) (host string, insecure, ok bool) {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	rest, isHTTP := strings.CutPrefix(raw, "http://")
+	rest, isHTTPS := strings.CutPrefix(rest, "https://")
+	if isHTTP || isHTTPS {
+		rest, _, _ = strings.Cut(rest, "/")
+		rest = rest[strings.LastIndexByte(rest, '@')+1:] // the user of a clone URL is not part of the host
+	}
+	name, port, hasPort := strings.Cut(rest, ":")
+	if !validHost(name) || hasPort && !validPort(port) {
+		return "", false, false
+	}
+	if !hasPort || port == defaultPort(isHTTP) {
+		return name, isHTTP, true
+	}
+	return name + ":" + port, isHTTP, true
+}
+
+// defaultPort is the port of http or https, which an address does not carry.
+func defaultPort(insecure bool) string {
+	if insecure {
+		return "80"
+	}
+	return "443"
+}
+
+// validPort accepts a port number written the one way there is to write it.
+func validPort(p string) bool {
+	n, err := strconv.Atoi(p)
+	return err == nil && n > 0 && n < 1<<16 && strconv.Itoa(n) == p
 }
 
 // setGiteaEndpoints fills in the name, API and OAuth endpoints of a self-hosted Gitea at base.
@@ -230,6 +315,8 @@ var ErrNoService = errors.New("no git host is connected for this address")
 
 // Remote is a repository address taken apart.
 type Remote struct {
+	// Host carries the port of an http(s) address that is not on its usual one. The port of an ssh
+	// address is dropped: it says nothing about where the host's API is.
 	Host string
 	// Path is "owner/repo" for GitHub and Gitea, "group/subgroup/repo" for GitLab,
 	// "workspace/repo" for Bitbucket, without ".git".
@@ -262,6 +349,9 @@ func ParseRemote(raw string) (Remote, error) {
 			return Remote{}, fmt.Errorf("%q is not a repository address", raw)
 		}
 		host, path = u.Hostname(), u.Path
+		if web, _, ok := splitAddress(raw); ok {
+			host = web
+		}
 	case strings.Contains(raw, "@") && strings.Contains(raw, ":"):
 		rest := raw[strings.IndexByte(raw, '@')+1:]
 		host, path, _ = strings.Cut(rest, ":")

@@ -77,11 +77,14 @@ func (c *ETagCache) put(key string, e etagEntry) {
 
 // Open returns the API of a connected service, renewing its token if needed.
 func (s Store) Open(ctx context.Context, svc Service) (API, error) {
+	if !svc.HasAPI() {
+		return API{}, ErrNoService
+	}
 	cred, err := s.Credential(ctx, svc)
 	if err != nil {
 		return API{}, err
 	}
-	return API{Service: svc, Cred: cred, HTTP: s.HTTP}, nil
+	return API{Service: svc, Cred: cred, HTTP: s.clientFor(ctx, svc)}, nil
 }
 
 // authHeader is how this token is presented to the host.

@@ -67,6 +67,11 @@ function RepoField() {
         autocapitalize="off"
         spellcheck={false}
       />
+      <p class="text-xs text-[#7a7a8c] mt-1">
+        {t(
+          "On any git server: https://, ssh:// or user@server:path. A private one asks for its login.",
+        )}
+      </p>
     </div>
   );
 }
@@ -249,6 +254,15 @@ function CreateButtons() {
           <IconSpinner class="animate-spin flex-none text-accent" size={16} />
           <span>{t("Creating the project…")}</span>
         </div>
+      )}
+      {p.newProjectError && (
+        <p
+          class="mt-4 text-sm text-danger whitespace-pre-wrap break-words"
+          role="alert"
+          data-testid="new-project-error"
+        >
+          {p.newProjectError}
+        </p>
       )}
       <div class="flex gap-2 mt-5">
         <button

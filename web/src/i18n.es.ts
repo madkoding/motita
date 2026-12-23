@@ -834,6 +834,27 @@ const first: Record<string, string> = {
   Reconnect: "Reconectar",
   "Disconnect {host}": "Desconectar {host}",
   Disconnect: "Desconectar",
+  "Any git server": "Cualquier servidor git",
+  "Its name, with the port if it has one: git.example.com:8443. Start with http:// if it has no https.":
+    "Su nombre, con el puerto si lo tiene: git.example.com:8443. Empieza con http:// si no tiene https.",
+  "User name": "Nombre de usuario",
+  "The login is stored on this machine and used only with this server.":
+    "El acceso se guarda en esta máquina y solo se usa con este servidor.",
+  "Password or access token": "Contraseña o token de acceso",
+  "The user name and password git asks for on {host}. An access token works as the password, and on a GitLab, Gitea or GitHub Enterprise it also opens pull requests.":
+    "El nombre de usuario y la contraseña que git pide en {host}. Un token de acceso sirve como contraseña, y en un GitLab, Gitea o GitHub Enterprise además permite abrir pull requests.",
+  "On any git server: https://, ssh:// or user@server:path. A private one asks for its login.":
+    "En cualquier servidor git: https://, ssh:// o usuario@servidor:ruta. Si es privado, pide su acceso.",
+  "This repository needs a login that git does not have on this computer. Connect its server and it is tried again.":
+    "Este repositorio necesita un acceso que git no tiene en este equipo. Conecta su servidor y se intenta de nuevo.",
+  "{host} does not let this computer's SSH key read this repository. Add its public key to your account there, or use the https:// address.":
+    "{host} no deja que la llave SSH de este equipo lea este repositorio. Añade su llave pública a tu cuenta en ese servidor, o usa la dirección https://.",
+  "This computer has never connected to {host}, so ssh does not trust it yet. Run this once in its terminal, check the key it shows and accept it, then try again: {command}":
+    "Este equipo nunca se ha conectado a {host}, así que ssh aún no confía en él. Ejecuta esto una vez en su terminal, revisa la llave que muestra y acéptala, y vuelve a intentarlo: {command}",
+  "{host} is not the server ssh knew by that name. If it was reinstalled, forget the old key with this command and try again: {command}":
+    "{host} no es el servidor que ssh conocía con ese nombre. Si se reinstaló, olvida la llave anterior con este comando y vuelve a intentarlo: {command}",
+  "This computer does not trust the certificate of {host}. Tell git which authority signed it and try again: {command}":
+    "Este equipo no confía en el certificado de {host}. Dile a git qué autoridad lo firmó y vuelve a intentarlo: {command}",
   "Server type": "Tipo de servidor",
   "Server address": "Dirección del servidor",
   "Add self-hosted server": "Añadir servidor propio",

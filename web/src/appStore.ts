@@ -104,7 +104,13 @@ export function useAppStore(api: Api, machine = "") {
   useFinishedElsewhere(lists.sessions, rs.sessionId, setToast);
   const skills = useSkills(api, rs.sessionId, setState);
   const projects = useProjects({ api, lists, setState, setToast });
-  const projectHint = useProjectHint({ api, rs, lists, setToast });
+  const projectHint = useProjectHint({
+    api,
+    rs,
+    lists,
+    setToast,
+    setGitConnect: projects.setGitConnect,
+  });
   const artifacts = useArtifacts(api, rs.sessionId, setState);
   const memory = useMemory(api, setState);
   const schedules = useSchedules(api, setToast);

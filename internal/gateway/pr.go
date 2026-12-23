@@ -138,11 +138,11 @@ func (s *Server) prTargetAt(ctx context.Context, c *conversation, dir string) (p
 		return prTarget{}, &prError{status: http.StatusConflict, code: errPRNoRemote,
 			msg: "this repository has no remote named origin, so there is nowhere to open a pull request"}
 	}
-	svc, remote, err := st.ForRemote(url)
+	svc, remote, err := st.Resolve(ctx, url)
 	if err != nil {
 		if errors.Is(err, gitforge.ErrNoService) {
 			return prTarget{}, &prError{status: http.StatusConflict, code: errPRNoHost,
-				msg: remote.Host + " is not a git host motita can open pull requests on"}
+				msg: noPullRequestsOn(remote)}
 		}
 		return prTarget{}, &prError{status: http.StatusBadGateway, msg: err.Error()}
 	}
@@ -157,6 +157,15 @@ func (s *Server) prTargetAt(ctx context.Context, c *conversation, dir string) (p
 	api.Cache = &s.etags
 	return prTarget{api: api, remote: remote, dir: dir, repo: c.repoName(dir), base: gitx.DefaultBranch(ctx, dir),
 		branch: c.proposalBranch(ctx, dir)}, nil
+}
+
+// noPullRequestsOn says that a repository's server has no API motita speaks: git works with it and
+// the pull request is opened on its own page, if it has them.
+func noPullRequestsOn(remote gitforge.Remote) string {
+	if remote.Host == "" {
+		return "this repository's origin is a folder, not a git host motita can open pull requests on"
+	}
+	return remote.Host + " is not a git host motita can open pull requests on"
 }
 
 // prHostError maps a failed call to the host onto the answer the client expects.

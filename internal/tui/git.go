@@ -112,28 +112,35 @@ func (t *TUI) gitStatus(ctx context.Context) {
 	}
 	b.WriteString("\n" + t.tr("motita uses this computer's git: its settings, logins and SSH keys.") + "\n")
 	b.WriteString(t.tr("Connect a host only if git cannot sign in to it, or for another account.") + "\n")
-	b.WriteString(t.tr("/git connect <host> signs in; self-hosted: /git connect gitlab:git.example.com"))
+	b.WriteString(t.tr("/git connect <host> signs in; your own server: /git connect git.example.com"))
 	t.addPreformatted(AuthorSystem, b.String())
 }
 
 // gitHost resolves what the user typed into a service: an id or host of a known one
-// ("github", "gitlab.com"), or kind:host for a self-hosted server.
+// ("github", "gitlab.com"), kind:host for a self-hosted server, or just the address of one, which is
+// asked what it is when it is connected.
 func (t *TUI) gitHost(arg string) (gitforge.Service, error) {
 	st := t.forge()
 	arg = strings.ToLower(strings.TrimSpace(arg))
-	if kind, host, ok := strings.Cut(arg, ":"); ok {
-		if kind == "forgejo" {
-			kind = string(gitforge.KindGitea)
-		}
-		return gitforge.Custom(gitforge.Kind(kind), host, st.Env)
-	}
 	for _, svc := range st.All() {
-		if arg == svc.ID || arg == svc.Host || arg == strings.ToLower(svc.Name) {
+		if arg == svc.ID || arg == svc.Address() || arg == strings.ToLower(svc.Name) {
 			return svc, nil
 		}
 	}
+	kind, host, ok := strings.Cut(arg, ":")
+	switch kind {
+	case "forgejo":
+		kind = string(gitforge.KindGitea)
+	case "github", "gitlab", "bitbucket", "gitea", "git":
+	default:
+		// No kind before the colon: the whole of it is an address, if it looks like one.
+		kind, host, ok = string(gitforge.KindGit), arg, strings.ContainsAny(arg, ".:")
+	}
+	if ok {
+		return gitforge.Custom(gitforge.Kind(kind), host, st.Env)
+	}
 	return gitforge.Service{}, fmt.Errorf("%s", t.trf(
-		"unknown git host %q: use github, gitlab, bitbucket or kind:host (gitlab:git.example.com)", arg))
+		"unknown git host %q: use github, gitlab, bitbucket or the address of a server (git.example.com)", arg))
 }
 
 // gitDisconnect forgets a host's login.
@@ -170,6 +177,11 @@ func (t *TUI) gitRepos(ctx context.Context, query string) {
 			continue
 		}
 		connected++
+		if !a.Service.HasAPI() {
+			fmt.Fprintf(&b, "%s (%s)\n  %s\n", a.Service.Name, a.Username,
+				t.tr("this server cannot list its repositories: clone one by its address"))
+			continue
+		}
 		t.writeRepos(ctx, &b, st, a, query, &n)
 	}
 	if connected == 0 {
@@ -238,6 +250,8 @@ func (t *TUI) gitConnect(ctx context.Context, arg string) {
 	method := svc.Methods()[0]
 	if forceToken {
 		method = gitforge.MethodToken
+	} else if method == gitforge.MethodToken && !svc.HasAPI() {
+		// There is no one-click login to speak of.
 	} else if method == gitforge.MethodToken {
 		t.addMessage(AuthorSystem, t.trf(
 			"One-click login for %s needs %s_CLIENT_ID; connecting with a token instead.", svc.Name, svc.EnvPrefix))
@@ -278,7 +292,7 @@ func (t *TUI) gitPick(ctx context.Context) (gitforge.Service, bool) {
 	for i, a := range accounts {
 		fmt.Fprintf(&b, "  %d) %s\n", i+1, a.Service.Name)
 	}
-	b.WriteString(t.tr("Type a number or a name (gitlab:git.example.com for a self-hosted one); Esc cancels."))
+	b.WriteString(t.tr("Type a number, a name or the address of your own server (git.example.com); Esc cancels."))
 	t.addPreformatted(AuthorSystem, b.String())
 	for {
 		line, ok := t.gitLineIn(ctx, false)
@@ -328,21 +342,36 @@ func (t *TUI) gitCode(ctx context.Context, st gitforge.Store, svc gitforge.Servi
 
 // gitToken connects with a token typed in without echo.
 func (t *TUI) gitToken(ctx context.Context, st gitforge.Store, svc gitforge.Service) (string, error) {
-	t.addPreformatted(AuthorSystem, t.trf("Create a token for motita at:\n  %s", svc.TokenURL))
-	t.openBrowser(svc.TokenURL)
-	username := ""
-	if svc.Kind == gitforge.KindBitbucket {
-		t.addMessage(AuthorSystem, t.tr("Your Bitbucket account name:"))
+	username, question := "", ""
+	switch {
+	case !svc.HasAPI():
+		question = t.trf("Your user name on %s:", svc.Name)
+	case svc.Kind == gitforge.KindBitbucket:
+		question = t.tr("Your Bitbucket account name:")
+	default:
+		// The token says whose it is.
+	}
+	if svc.HasAPI() {
+		t.addPreformatted(AuthorSystem, t.trf("Create a token for motita at:\n  %s", svc.TokenURL))
+		t.openBrowser(svc.TokenURL)
+	}
+	if question != "" {
+		t.addMessage(AuthorSystem, question)
 		var ok bool
 		if username, ok = t.gitLineIn(ctx, false); !ok {
 			return "", errGitCancelled
 		}
 	}
-	t.addMessage(AuthorSystem, t.tr("Paste the token (it is not shown); Esc cancels:"))
+	if svc.HasAPI() {
+		t.addMessage(AuthorSystem, t.tr("Paste the token (it is not shown); Esc cancels:"))
+	} else {
+		t.addMessage(AuthorSystem, t.tr("Your password or access token (it is not shown); Esc cancels:"))
+	}
 	token, ok := t.gitLineIn(ctx, true)
 	if !ok {
 		return "", errGitCancelled
 	}
+	svc = st.Recognize(ctx, svc, token)
 	return st.ConnectToken(ctx, svc, token, username)
 }
 

@@ -134,15 +134,21 @@ var esTUI = map[string]string{
 		"no exista en este proveedor. /models lista los que puedes usar.",
 
 	// /git and the git hosts.
-	"connect GitHub, GitLab or Bitbucket": "conecta GitHub, GitLab o Bitbucket",
-	"[connect]":                           "[connect]",
+	"connect GitHub, GitLab or a git server of your own": "conecta GitHub, GitLab o un servidor git propio",
+	"[connect]": "[connect]",
 	"Git has no login or SSH key on this computer. /git connects GitHub, GitLab or Bitbucket so motita can clone, " +
 		"push and open pull requests for you.": "Git no tiene ninguna sesión ni llave SSH en este equipo. /git conecta " +
 		"GitHub, GitLab o Bitbucket para que motita pueda clonar, subir cambios y abrir pull requests por ti.",
 	"hint: git could not sign in to the host with the logins and keys of this computer. Sign in with git in your " +
-		"terminal, or type /git connect to connect GitHub, GitLab or Bitbucket.": "pista: git no pudo iniciar sesión en " +
+		"terminal, or type /git connect to connect GitHub, GitLab, Bitbucket or your own server.": "pista: git no pudo iniciar sesión en " +
 		"el host con las sesiones y llaves de este equipo. Inicia sesión con git en tu terminal, o escribe /git connect " +
-		"para conectar GitHub, GitLab o Bitbucket.",
+		"para conectar GitHub, GitLab, Bitbucket o tu propio servidor.",
+	"hint: this computer has never connected to that server, so ssh does not trust it yet. Run ssh to it once in your " +
+		"terminal, check the key it shows and accept it.": "pista: este equipo nunca se ha conectado a ese servidor, así " +
+		"que ssh aún no confía en él. Conéctate una vez con ssh desde tu terminal, revisa la llave que muestra y acéptala.",
+	"hint: this computer does not trust the server's certificate. Tell git which authority signed it, with " +
+		"http.sslCAInfo in your git configuration.": "pista: este equipo no confía en el certificado del servidor. Dile a " +
+		"git qué autoridad lo firmó, con http.sslCAInfo en tu configuración de git.",
 	"using this computer's git login": "usa la sesión de git de este equipo",
 	"using this computer's git login: Enter signs in with another": "usa la sesión de git de este equipo: Enter inicia " +
 		"sesión con otra",
@@ -154,10 +160,15 @@ var esTUI = map[string]string{
 		"[host] [token] | disconnect <host> | repos [consulta]]",
 	"not connected":   "sin conectar",
 	"connected as %s": "conectado como %s",
-	"/git connect <host> signs in; self-hosted: /git connect gitlab:git.example.com": "/git connect <host> inicia " +
-		"sesión; con servidor propio: /git connect gitlab:git.example.com",
-	"unknown git host %q: use github, gitlab, bitbucket or kind:host (gitlab:git.example.com)": "host de git " +
-		"desconocido %q: usa github, gitlab, bitbucket o tipo:host (gitlab:git.example.com)",
+	"/git connect <host> signs in; your own server: /git connect git.example.com": "/git connect <host> inicia " +
+		"sesión; con tu propio servidor: /git connect git.example.com",
+	"unknown git host %q: use github, gitlab, bitbucket or the address of a server (git.example.com)": "host de git " +
+		"desconocido %q: usa github, gitlab, bitbucket o la dirección de un servidor (git.example.com)",
+	"this server cannot list its repositories: clone one by its address": "este servidor no puede listar sus " +
+		"repositorios: clona uno por su dirección",
+	"Your user name on %s:": "Tu nombre de usuario en %s:",
+	"Your password or access token (it is not shown); Esc cancels:": "Tu contraseña o token de acceso (no se " +
+		"muestra); Esc cancela:",
 	"usage: /git disconnect <host>":                   "uso: /git disconnect <host>",
 	"%s is not connected.":                            "%s no está conectado.",
 	"could not disconnect %s: %v":                     "no se pudo desconectar %s: %v",
@@ -178,8 +189,8 @@ var esTUI = map[string]string{
 	"%s: connected as %s.": "%s: conectado como %s.",
 	"Connect to which git host?": "¿A qué host " +
 		"de git quieres conectarte?",
-	"Type a number or a name (gitlab:git.example.com for a self-hosted one); Esc cancels.": "Escribe un número o un " +
-		"nombre (gitlab:git.example.com para uno propio); Esc cancela.",
+	"Type a number, a name or the address of your own server (git.example.com); Esc cancels.": "Escribe un número, un " +
+		"nombre o la dirección de tu propio servidor (git.example.com); Esc cancela.",
 	"To connect %s:\n  1. Open  %s\n  2. Enter the code  %s\nWaiting for you to approve it in the browser... (Esc " +
 		"cancels)": "Para conectar %s:\n  1. Abre  %s\n  2. Escribe el código  %s\nEsperando a que lo apruebes en el " +
 		"navegador... (Esc cancela)",

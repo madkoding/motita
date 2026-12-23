@@ -273,12 +273,18 @@ func TestForgeRepoResolution(t *testing.T) {
 	}
 	f.remote = "https://example.org/a/b.git"
 	if code := f.run("pr", "create", "--title", "feat: x"); code != RunError ||
-		!strings.Contains(f.errs.String(), "example.org is not a git host") {
+		!strings.Contains(f.errs.String(), "example.org has no API motita can open pull requests with") {
 		t.Errorf("code %d: %s", code, f.errs.String())
 	}
-	f.remote = "nonsense"
+	// A repository in a folder has no server to name.
+	f.remote = "/srv/git/app.git"
 	if code := f.run("pr", "create", "--title", "feat: x"); code != RunError ||
-		!strings.Contains(f.errs.String(), "not a repository address") {
+		!strings.Contains(f.errs.String(), "the server of this repository has no API") {
+		t.Errorf("code %d: %s", code, f.errs.String())
+	}
+	f.remote = "https://github.com/alone"
+	if code := f.run("pr", "create", "--title", "feat: x"); code != RunError ||
+		!strings.Contains(f.errs.String(), "does not name an owner and a repository") {
 		t.Errorf("code %d: %s", code, f.errs.String())
 	}
 	// A login file that cannot be read is reported, not mistaken for "not connected".

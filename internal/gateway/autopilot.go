@@ -398,9 +398,12 @@ func (s *Server) forgeOfRepo(ctx context.Context, dir, gitURL string) (forgeTarg
 	if url == "" {
 		return forgeTarget{}, errors.New("it has no remote named origin")
 	}
-	svc, remote, err := st.ForRemote(url)
+	svc, remote, err := st.Resolve(ctx, url)
+	if errors.Is(err, gitforge.ErrNoService) {
+		return forgeTarget{}, errors.New(noPullRequestsOn(remote))
+	}
 	if err != nil {
-		return forgeTarget{}, fmt.Errorf("%s is not a git host Motita can open pull requests on", remote.Host)
+		return forgeTarget{}, err
 	}
 	api, err := st.Open(ctx, svc)
 	if err != nil {

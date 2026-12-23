@@ -15,8 +15,7 @@ export interface RepoMention {
 // this session moved into the project that already has the repository, or the repository added to
 // the project the session is in.
 export type ProjectHint =
-  | { kind: "create"; repo: RepoMention }
-  | { kind: "start"; title: string };
+  { kind: "create"; repo: RepoMention } | { kind: "start"; title: string };
 
 // Marks a text puts around an address that are not part of it.
 const EDGE = "<>()[]{}\"'`,;:!?*.";
@@ -39,13 +38,28 @@ function trimEnd(text: string, c: string): string {
   return text.slice(0, end);
 }
 
+// scpAddressIn is the other spelling of an address on a server of one's own, user@server:path. The
+// ".git" at its end is what tells it from a mail address with something after it.
+function scpAddressIn(word: string): string {
+  const address = trimMarks(word);
+  const at = address.indexOf("@");
+  if (at < 1 || !address.endsWith(".git") || address.indexOf(":", at) < 0) {
+    return "";
+  }
+  let start = 0;
+  while (EDGE.includes(address[start])) {
+    start++;
+  }
+  return address.slice(start);
+}
+
 // addressIn is the repository address a word holds, from its scheme (or "git@") on, "" for none.
 function addressIn(word: string): string {
-  const at = ["https://", "http://", "git@"]
+  const at = ["https://", "http://", "ssh://", "git@"]
     .map((scheme) => word.indexOf(scheme))
     .filter((i) => i >= 0);
   if (at.length === 0) {
-    return "";
+    return scpAddressIn(word);
   }
   return trimMarks(word.slice(Math.min(...at)));
 }
@@ -82,13 +96,13 @@ function addressOf(raw: string): string {
 export function repoKey(url: string): string {
   return trimEnd(url.trim().toLowerCase(), "/")
     .replace(/^[a-z+]+:\/\//, "")
-    .replace(/^git@/, "")
+    .replace(/^[^/@]*@/, "")
     .replace(":", "/")
     .replace(/\.git$/, "");
 }
 
 // repoMentions reads the repositories a text names, in the order it names them. A web address
-// needs an owner and a name after the host: a bare site is not a repository.
+// needs an owner and a name after the host, or to end in ".git": a bare site is not a repository.
 export function repoMentions(text: string): RepoMention[] {
   const found: RepoMention[] = [];
   const seen = new Set<string>();
@@ -99,7 +113,7 @@ export function repoMentions(text: string): RepoMention[] {
     .map(addressOf);
   for (const url of addresses) {
     const name = repoFolderOf(url);
-    const owned = repoKey(url).split("/").length > 2;
+    const owned = url.endsWith(".git") || repoKey(url).split("/").length > 2;
     if (!name || !owned || seen.has(repoKey(url))) {
       continue;
     }
