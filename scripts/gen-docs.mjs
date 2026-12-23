@@ -71,13 +71,17 @@ ${flow("The five setup steps", [["Provider", "Which model answers"], ["Connect",
     blurb: "The full-screen interface you get by typing motita.",
     body: `
 <p>Run <code>motita</code> with no arguments and you get a complete terminal interface, written against the Go standard library alone. It works in the folder you run it from: go into your project, type <code>motita</code>, and the agent reads, edits and runs commands there. Each folder keeps its own conversation.</p>
-<img src="shots/tui-welcome.webp" alt="The terminal interface right after the setup" width="948" height="632" loading="lazy" />
+<img src="shots/tui-welcome.webp" alt="The terminal interface right after the setup" width="1268" height="829" loading="lazy" />
 <h2>What you see</h2>
 <ul>
-<li><strong>Who is answering.</strong> One line names the provider and model and how hard it thinks. If there is no key, it says so in words and tells you how to add one.</li>
+<li><strong>Who is answering.</strong> The header names the provider and model and how hard it thinks. If there is no key, it says so in words and tells you how to add one.</li>
+<li><strong>What it will do and what it did.</strong> The work area shows the plan, each step in plain words with how it went, and the answer.</li>
+<li><strong>How it does it.</strong> A side panel shows the model's thinking, summed up, and every command with its result. <kbd>Ctrl+B</kbd> hides it. It needs a window of 100 columns.</li>
+<li><strong>What is going on.</strong> One row above the input says the phase, the time and the actions so far, and how much of the model's context is in use.</li>
 <li><strong>What Enter will do.</strong> The input box is titled with its mode. <strong>Task</strong> makes changes and proves them with your check. <strong>Plan</strong> only reads and explains. <kbd>Tab</kbd> switches.</li>
 <li><strong>The keys that work now.</strong> The footer changes as you type a command, while a task runs, or while you scroll back.</li>
 </ul>
+<p>Each mode has its own colour, and the whole screen turns amber while the agent waits for your answer. If you prefer it still, set <code>ui.motion: reduced</code>.</p>
 <h2>How a task runs</h2>
 ${flow("How a task runs", [["You ask", "Type a task in Task mode"], ["It works", "Reads, edits and runs commands"], ["Your check runs", "<code>make test</code>, <code>go test</code>, <code>npm test</code>…"], ["Done", "Only once the check passes"]], "If the check fails, the agent reads the failure and tries again. That loop is what gives “done” its meaning.")}
 <p>The agent never fakes a check. If a tool or its dependencies are missing it installs them the way the project does and runs the framework's own command (<code>php artisan test</code>, <code>npm test</code>, <code>pytest</code>). A stand-in that only exits 0, or an edit of a test script so it passes, is refused before it touches the disk. When the machine cannot run a check at all (no network, a tool that cannot be installed) the result says <strong>not validated</strong> and names the cause, instead of reporting a pass.</p>
@@ -98,6 +102,7 @@ ${flow("How a task runs", [["You ask", "Type a task in Task mode"], ["It works",
 <tr><td><code>/models</code></td><td>List and switch the model for this conversation.</td></tr>
 <tr><td><code>/sessions</code>, <code>/attach</code>, <code>/new</code>, <code>/back</code></td><td>See, join, open and leave conversations. A run keeps going while you look at another one.</td></tr>
 <tr><td><code>/agents</code> (<kbd>Ctrl+G</kbd>)</td><td>The background agents and what each is doing.</td></tr>
+<tr><td><code>/sidebar</code> (<kbd>Ctrl+B</kbd>)</td><td>Show or hide the thinking and the commands.</td></tr>
 <tr><td><code>/git</code></td><td>Connect GitHub, GitLab or Bitbucket.</td></tr>
 <tr><td><code>/artifacts</code></td><td>Files the agent saved in this conversation.</td></tr>
 <tr><td><code>/language</code></td><td>Switch between English and Spanish at once.</td></tr>
@@ -177,7 +182,7 @@ ${tabs("sse", sseExamples("en"))}
 <p>With the whole disk allowed in <strong>Settings &rarr; Security</strong>, a project can live in a folder you already work in, and <strong>Add another repository &rarr; Choose a folder on this computer</strong> adds a repository you have as it is. It is <strong>never cloned</strong>: each session gets a worktree of <em>your</em> repository, so the dependencies you installed there (<code>vendor/</code>, <code>node_modules/</code>) are the ones it uses. Motita only creates its own branches and worktrees in it. It never fetches into it, merges into it, switches the branch you have checked out or touches your files, and taking it out of the project deletes only what motita made.</p>
 <p>When a repository needs dependencies nobody installed (a <code>composer.json</code> with no <code>vendor/</code>, a <code>package.json</code> with no <code>node_modules/</code>), the project shows a <em>no deps</em> notice with the command that fixes it, and the agent is told to install them first. If it cannot (no network, say), it reports that the tests were <strong>not run</strong> instead of faking a pass.</p>
 <h2>Git hosts</h2>
-<p>Connect GitHub, GitLab, Bitbucket, or a self-hosted GitLab, Gitea or GitHub Enterprise once, from <strong>Settings &rarr; Git connections</strong> or <code>/git connect</code>. GitHub signs in with one click. The other hosts need either an OAuth application of yours or a token you create by hand; a token does everything the login does and is checked before it is saved.</p>
+<p>If git already works on your computer there is nothing to connect: motita uses its configuration, its saved logins (the system keychain, <code>gh</code>) and your SSH keys, in the terminal and in the browser. When git cannot sign in to a host, or you want another account, connect GitHub, GitLab, Bitbucket, or a self-hosted GitLab, Gitea or GitHub Enterprise once, from <strong>Settings &rarr; Git connections</strong> or <code>/git connect</code>. GitHub signs in with one click. The other hosts need either an OAuth application of yours or a token you create by hand; a token does everything the login does and is checked before it is saved.</p>
 <p>After that, <code>git clone</code>, <code>pull</code> and <code>push</code> work inside a session. Logins go only to commands you approved, and are stored in <code>~/.motita/auth/</code> with owner-only permissions, never in the configuration file.</p>
 <h2>Pull requests and CI</h2>
 <ul>
@@ -198,7 +203,7 @@ ${sequence("A pull request followed by the gateway", [{ name: "Session", sub: "i
 <p>A job with independent pieces does not have to run one piece at a time. The agent can start background agents, each on its own branch, up to <code>agent.max_parallel</code> (3 by default). Each one has a role: <code>code</code> writes, <code>review</code> and <code>research</code> read and change nothing. You see each one's purpose, state, time and token cost in the terminal (<kbd>Ctrl+G</kbd>) and in the browser's agents drawer.</p>`,
     more: [
       ["Guide: projects, sessions, and going back", guide("projects-sessions-and-going-back")],
-      ["Guide: git hosts", guide("git-hosts-connect-once-and-every-session-can-push")],
+      ["Guide: git hosts", guide("git-hosts-your-computers-git-or-connect-once")],
       ["Guide: background agents", guide("background-agents-side-by-side")],
       ["Manual test of the PR flow", `${REPO}/PR-CI-MANUAL-TEST.md`],
     ],

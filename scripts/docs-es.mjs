@@ -49,13 +49,17 @@ ${flow("Los cinco pasos de la configuración", [["Proveedor", "Qué modelo respo
     ],
     body: `
 <p>Ejecuta <code>motita</code> sin argumentos y obtienes una interfaz de terminal completa, escrita solo con la biblioteca estándar de Go. Trabaja en la carpeta desde donde la ejecutas: entra en tu proyecto, escribe <code>motita</code>, y el agente lee, edita y ejecuta comandos ahí. Cada carpeta conserva su propia conversación.</p>
-<img src="shots/tui-welcome.webp" alt="La interfaz de terminal justo después de la configuración" width="948" height="632" loading="lazy" />
+<img src="shots/tui-welcome.webp" alt="La interfaz de terminal justo después de la configuración" width="1268" height="829" loading="lazy" />
 <h2>Lo que ves</h2>
 <ul>
-<li><strong>Quién responde.</strong> Una línea nombra el proveedor y el modelo, y cuánto piensa. Si falta la clave, lo dice con palabras y cómo agregarla.</li>
+<li><strong>Quién responde.</strong> El encabezado nombra el proveedor y el modelo, y cuánto piensa. Si falta la clave, lo dice con palabras y cómo agregarla.</li>
+<li><strong>Qué hará y qué hizo.</strong> El área de trabajo muestra el plan, cada paso en palabras simples con su resultado, y la respuesta.</li>
+<li><strong>Cómo lo hace.</strong> Un panel lateral muestra el pensamiento del modelo, resumido, y cada comando con su resultado. <kbd>Ctrl+B</kbd> lo oculta. Necesita una ventana de 100 columnas.</li>
+<li><strong>Qué está pasando.</strong> Una fila sobre la entrada dice la fase, el tiempo y las acciones hechas, y cuánto del contexto del modelo está en uso.</li>
 <li><strong>Qué hará Enter.</strong> El cuadro de entrada lleva el modo como título. <strong>Task</strong> hace cambios y los demuestra con tu verificación. <strong>Plan</strong> solo lee y explica. <kbd>Tab</kbd> cambia de modo.</li>
 <li><strong>Las teclas que sirven ahora.</strong> El pie cambia mientras escribes un comando, mientras corre una tarea o mientras te desplazas hacia atrás.</li>
 </ul>
+<p>Cada modo tiene su propio color, y toda la pantalla pasa a ámbar mientras el agente espera tu respuesta. Si la prefieres quieta, usa <code>ui.motion: reduced</code>.</p>
 <h2>Cómo corre una tarea</h2>
 ${flow("Cómo corre una tarea", [["Tú pides", "Escribe una tarea en modo Tarea"], ["Trabaja", "Lee, edita y ejecuta comandos"], ["Corre tu verificación", "<code>make test</code>, <code>go test</code>, <code>npm test</code>…"], ["Terminado", "Solo cuando pasa la verificación"]], "Si la verificación falla, el agente lee el fallo y vuelve a intentar. Ese ciclo es lo que da sentido a “terminado”.")}
 <p>El agente nunca simula una verificación. Si falta una herramienta o sus dependencias, las instala como lo hace el proyecto y ejecuta el comando propio del framework (<code>php artisan test</code>, <code>npm test</code>, <code>pytest</code>). Un sustituto que solo devuelve 0, o editar un script de pruebas para que pase, se rechaza antes de tocar el disco. Si la máquina no puede ejecutar una verificación (sin red, una herramienta que no se puede instalar), el resultado dice <strong>no validado</strong> y da la causa, en lugar de informar un éxito.</p>
@@ -76,6 +80,7 @@ ${flow("Cómo corre una tarea", [["Tú pides", "Escribe una tarea en modo Tarea"
 <tr><td><code>/models</code></td><td>Lista y cambia el modelo de esta conversación.</td></tr>
 <tr><td><code>/sessions</code>, <code>/attach</code>, <code>/new</code>, <code>/back</code></td><td>Ver, unirse, abrir y dejar conversaciones. Una ejecución sigue mientras miras otra.</td></tr>
 <tr><td><code>/agents</code> (<kbd>Ctrl+G</kbd>)</td><td>Los agentes en segundo plano y qué hace cada uno.</td></tr>
+<tr><td><code>/sidebar</code> (<kbd>Ctrl+B</kbd>)</td><td>Muestra u oculta el pensamiento y los comandos.</td></tr>
 <tr><td><code>/git</code></td><td>Conecta GitHub, GitLab o Bitbucket.</td></tr>
 <tr><td><code>/artifacts</code></td><td>Archivos que el agente guardó en esta conversación.</td></tr>
 <tr><td><code>/language</code></td><td>Cambia entre inglés y español al instante.</td></tr>
@@ -154,7 +159,7 @@ ${tabs("sse", sseExamples("es"))}
 <p>Con el disco completo permitido en <strong>Ajustes &rarr; Seguridad</strong>, un proyecto puede vivir en una carpeta donde ya trabajas, y <strong>Agregar otro repositorio &rarr; Elegir una carpeta de este equipo</strong> añade tal cual un repositorio que tienes. <strong>Nunca se clona</strong>: cada sesión recibe un worktree de <em>tu</em> repositorio, así que usa las dependencias que instalaste ahí (<code>vendor/</code>, <code>node_modules/</code>). Motita solo crea en él sus propias ramas y worktrees. Nunca hace fetch hacia él, ni fusiona en él, ni cambia la rama que tienes activa, ni toca tus archivos, y quitarlo del proyecto borra solo lo que motita creó.</p>
 <p>Cuando un repositorio necesita dependencias que nadie instaló (un <code>composer.json</code> sin <code>vendor/</code>, un <code>package.json</code> sin <code>node_modules/</code>), el proyecto muestra un aviso <em>sin deps</em> con el comando que lo arregla, y al agente se le dice que las instale primero. Si no puede (sin red, por ejemplo), informa que las pruebas <strong>no se ejecutaron</strong> en vez de simular que pasaron.</p>
 <h2>Hosts de git</h2>
-<p>Conecta GitHub, GitLab, Bitbucket, o un GitLab, Gitea o GitHub Enterprise propio, una sola vez, desde <strong>Ajustes &rarr; Conexiones git</strong> o con <code>/git connect</code>. GitHub inicia sesión con un clic. Los otros hosts necesitan una aplicación OAuth tuya o un token que creas a mano; un token hace todo lo que hace el inicio de sesión y se valida antes de guardarse.</p>
+<p>Si git ya funciona en tu equipo no hay nada que conectar: motita usa su configuración, sus sesiones guardadas (el llavero del sistema, <code>gh</code>) y tus llaves SSH, en la terminal y en el navegador. Cuando git no puede entrar en un host, o quieres usar otra cuenta, conecta GitHub, GitLab, Bitbucket, o un GitLab, Gitea o GitHub Enterprise propio, una sola vez, desde <strong>Ajustes &rarr; Conexiones git</strong> o con <code>/git connect</code>. GitHub inicia sesión con un clic. Los otros hosts necesitan una aplicación OAuth tuya o un token que creas a mano; un token hace todo lo que hace el inicio de sesión y se valida antes de guardarse.</p>
 <p>Después, <code>git clone</code>, <code>pull</code> y <code>push</code> funcionan dentro de una sesión. Las credenciales solo van a comandos que aprobaste y se guardan en <code>~/.motita/auth/</code> con permisos solo para tu usuario, nunca en el archivo de configuración.</p>
 <h2>Pull requests y CI</h2>
 <ul>
