@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/madkoding/motita/internal/i18n"
 )
 
 // KeyMode puts the terminal into character-at-a-time input with no echo, and returns the function
@@ -40,7 +42,42 @@ type menu struct {
 	// redraw knows how far above the prompt the rows are.
 	first int
 	sel   int
+	// top is the first row shown when the list is longer than maxMenuRows and shows a window.
+	top int
+	// language lets ← and → switch the language of the setup: only the first question offers it.
+	language bool
 }
+
+// maxMenuRows is how many rows of a list the arrows move through are on screen at once. A redraw
+// moves the cursor up to the first of them, which only works while it has not scrolled away.
+const maxMenuRows = 12
+
+// windowed reports whether the list is longer than what is shown of it.
+func (s *session) windowed(m *menu) bool { return s.lines != nil && len(m.labels) > maxMenuRows }
+
+// menuRows are the rows of the menu as they are on screen: all of them, or the window around the
+// highlighted one and a last row that says how many are out of it.
+func (s *session) menuRows(m *menu) []string {
+	from, to := 0, len(m.labels)
+	if s.windowed(m) {
+		m.top = min(max(m.top, m.sel-maxMenuRows+1), m.sel)
+		from, to = m.top, m.top+maxMenuRows
+	}
+	var rows []string
+	for i := from; i < to; i++ {
+		rows = append(rows, s.menuRow(m, i))
+	}
+	if s.windowed(m) {
+		rows = append(rows, clipRow(fmt.Sprintf("%s    %s%s%s", indent, colDim,
+			fmt.Sprintf(tr(s.out, "↑ %d above · ↓ %d below"), from, len(m.labels)-to), colReset)))
+	}
+	return rows
+}
+
+// clipRow keeps a row the arrows redraw on one line of the screen: a row that wrapped would put
+// every row below it one line further than the redraw counts. The erase takes the last column of a
+// row that did not fit, where the terminal left the last character of it.
+func clipRow(row string) string { return "\x1b[?7l" + row + "\x1b[K\x1b[?7h" }
 
 // lineCounter counts the lines written through it. The menus are redrawn in place by moving the
 // cursor up to their first row, and the distance is only known if every line since is counted.
@@ -59,7 +96,11 @@ func (c *lineCounter) Write(p []byte) (int, error) {
 //
 // The labels and notes are translated here, once, so the redraws (which write to the terminal
 // directly) repeat the translated rows; the column is measured on what is actually shown.
-func (s *session) showMenu(labels, notes []string) *menu {
+func (s *session) showMenu(labels, notes []string) *menu { return s.showMenuAt(labels, notes, 0) }
+
+// showMenuAt is showMenu with the highlight on row sel, the answer given before when a question is
+// asked again. Where whole lines are read Enter takes the first row, whatever was answered.
+func (s *session) showMenuAt(labels, notes []string, sel int) *menu {
 	shownLabels := make([]string, len(labels))
 	shownNotes := make([]string, len(notes))
 	for i := range labels {
@@ -68,17 +109,21 @@ func (s *session) showMenu(labels, notes []string) *menu {
 	labels, notes = shownLabels, shownNotes
 	m := &menu{labels: labels, notes: notes, width: labelWidth(labels)}
 	if s.lines != nil {
-		m.first = s.lines.n
+		m.first, m.sel = s.lines.n, max(sel, 0)
 	}
-	for i := range labels {
-		fmt.Fprintln(s.out, s.menuRow(m, i))
+	for _, row := range s.menuRows(m) {
+		fmt.Fprintln(s.out, row)
 	}
 	return m
 }
 
 // menuRow is one row of a menu, without its line break.
 func (s *session) menuRow(m *menu, i int) string {
-	return optionRow(i+1, m.labels[i], m.width, m.notes[i], s.lines != nil && i == m.sel)
+	row := optionRow(i+1, m.labels[i], m.width, m.notes[i], s.lines != nil && i == m.sel)
+	if s.lines != nil {
+		row = clipRow(row)
+	}
+	return row
 }
 
 // choose asks for an answer to a menu. With the keyboard it is the highlighted option unless
@@ -88,7 +133,10 @@ func (s *session) choose(ctx context.Context, prompt string, m *menu) (string, e
 }
 
 // question is ask, with the menu it answers and whether the answer is a secret.
+//
+// Escape on an empty answer is errBack; with something typed it clears it.
 func (s *session) question(ctx context.Context, prompt string, m *menu, secret bool) (string, error) {
+	s.asked = true
 	// Translated here, before the keyboard path writes it to the raw terminal; a translation keeps
 	// the "[1" that withDefault rewrites.
 	prompt = tr(s.out, prompt)
@@ -132,7 +180,9 @@ func (s *session) edit(ctx context.Context, prompt string, m *menu, secret bool)
 		case b == 0x7f || b == 0x08:
 			e.backspace()
 		case b == 0x1b:
-			e.arrow()
+			if text, err := e.escape(); text != "" || err != nil {
+				return text, err
+			}
 		case b < 0x20:
 			// Any other control key is not text.
 		default:
@@ -151,15 +201,16 @@ type lineEditor struct {
 	buf    []rune
 }
 
-// draw rewrites the prompt line with what was typed, masked when it is a secret.
+// draw rewrites the prompt line with what was typed, masked when it is a secret. It stays on one
+// line of the screen: one that wrapped would be written again below itself at every key.
 func (e *lineEditor) draw() {
 	shown := string(e.buf)
 	if e.secret {
 		shown = strings.Repeat("•", len(e.buf))
 	}
-	fmt.Fprint(e.s.lines.w, "\r\x1b[2K")
+	fmt.Fprint(e.s.lines.w, "\r\x1b[2K\x1b[?7l")
 	printPrompt(e.s.lines.w, withDefault(e.prompt, e.m))
-	fmt.Fprint(e.s.lines.w, shown)
+	fmt.Fprint(e.s.lines.w, shown+"\x1b[?7h")
 }
 
 // accept ends the line on Enter. Enter on an empty line takes the highlighted option, and writes
@@ -181,12 +232,38 @@ func (e *lineEditor) backspace() {
 	e.draw()
 }
 
-// arrow reads an escape sequence and moves the menu's highlight when it is an arrow.
-func (e *lineEditor) arrow() {
-	if e.m != nil && e.s.moveSelection(e.m, e.s.readEscape()) {
+// escape reads an escape sequence: an arrow moves the menu's highlight, ← and → change the
+// language where the question offers it, and Escape itself clears what was typed or, with nothing
+// typed, goes back. It returns the answer the key gives, when it gives one.
+func (e *lineEditor) escape() (string, error) {
+	seq := e.s.readEscape()
+	switch {
+	case seq == "\x1b" && len(e.buf) == 0:
+		fmt.Fprintln(e.s.out)
+		return "", errBack
+	case seq == "\x1b":
+		e.buf = nil
+		e.draw()
+	case e.m == nil:
+		// A line has no list to move through.
+	case e.m.language && (seq == "\x1b[C" || seq == "\x1bOC" || seq == "\x1b[D" || seq == "\x1bOD"):
+		fmt.Fprintln(e.s.out)
+		return string(otherLanguage(e.s.lw.lang)), nil
+	case e.s.moveSelection(e.m, seq):
 		e.s.redrawMenu(e.m)
 		e.draw()
+	default:
+		// Any other key does nothing.
 	}
+	return "", nil
+}
+
+// otherLanguage is the one of the two languages that is not l.
+func otherLanguage(l i18n.Lang) i18n.Lang {
+	if l == i18n.ES {
+		return i18n.EN
+	}
+	return i18n.ES
 }
 
 // withDefault writes the highlighted option into a prompt's "[1" default, so the prompt names what
@@ -220,10 +297,11 @@ func (s *session) redrawMenu(m *menu) {
 	up := s.lines.n - m.first
 	w := s.lines.w
 	fmt.Fprintf(w, "\r\x1b[%dA", up)
-	for i := range m.labels {
-		fmt.Fprintf(w, "\x1b[2K%s\r\x1b[1B", s.menuRow(m, i))
+	rows := s.menuRows(m)
+	for _, row := range rows {
+		fmt.Fprintf(w, "\x1b[2K%s\r\x1b[1B", row)
 	}
-	if rest := up - len(m.labels); rest > 0 {
+	if rest := up - len(rows); rest > 0 {
 		fmt.Fprintf(w, "\x1b[%dB", rest)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,9 @@ import (
 	"github.com/madkoding/motita/internal/llm"
 	"github.com/madkoding/motita/internal/oauth"
 )
+
+// errBack means the user pressed Escape: the question before this one is asked again.
+var errBack = errors.New("back to the previous question")
 
 // ErrCancelled means the user stopped the wizard: nothing was written.
 var ErrCancelled = errors.New("cancelled: nothing was written")
@@ -111,7 +115,9 @@ type setup struct {
 	key      string
 	// keptKey records that the key is the one already saved, so the review says so instead of
 	// presenting it as new.
-	keptKey  bool
+	keptKey bool
+	// keyOf is the provider the key was given for: it is offered again to that one alone.
+	keyOf    string
 	loggedIn bool
 	model    string
 	anchor   anchorChoice
@@ -162,62 +168,127 @@ func runSetup(
 		printBanner(w.out, w.lines != nil)
 	}
 
-	for {
-		s, err := w.collect(ctx, preset)
-		if err != nil {
+	st, err := w.collect(ctx, preset, setup{}, askAll)
+	if errors.Is(err, errBack) {
+		// There is nothing behind the first question: Escape there leaves.
+		err = ErrCancelled
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	if interactive {
+		if st, err = w.settle(ctx, st); err != nil {
 			return Result{}, err
 		}
-		if interactive {
-			ok, err := w.review(ctx, s)
-			if err != nil {
-				return Result{}, err
-			}
-			if !ok {
-				w.say("")
-				printInfo(w.out, "No problem: let's go through it again. Nothing has been written.")
-				continue
-			}
+	}
+	res, err := w.save(st, now)
+	if err != nil || !interactive {
+		return res, err
+	}
+	// The setup is already on disk, so a failure to read the answer is not a cancellation:
+	// it only means nobody is there to choose, and the run ends as it did before this step.
+	res.Next = w.chooseNext(ctx)
+	return res, nil
+}
+
+// settle shows the review until the setup is accepted, asking again whatever the user wants to
+// change in between. Escape while changing something keeps the answers the review showed.
+func (s *session) settle(ctx context.Context, st setup) (setup, error) {
+	for {
+		change, err := s.review(ctx, st)
+		if err != nil || change == nil {
+			return st, err
 		}
-		res, err := w.save(s, now)
-		if err != nil || !interactive {
-			return res, err
+		s.say("")
+		if *change == askAll {
+			printInfo(s.out, "No problem: let's go through it again. Nothing has been written.")
 		}
-		// The setup is already on disk, so a failure to read the answer is not a cancellation:
-		// it only means nobody is there to choose, and the run ends as it did before this step.
-		res.Next = w.chooseNext(ctx)
-		return res, nil
+		changed, err := s.collect(ctx, Answers{}, st, *change)
+		switch {
+		case err == nil:
+			st = changed
+		case !errors.Is(err, errBack):
+			return st, err
+		default:
+			// Nothing changed: the review is shown again as it was.
+		}
 	}
 }
 
-// collect asks every question of one pass, skipping the ones the preset answers.
-func (s *session) collect(ctx context.Context, preset Answers) (setup, error) {
-	var st setup
-	var err error
+// The questions of the setup, in the order they are asked.
+const (
+	askProvider = iota
+	askEndpoint
+	askSignIn
+	askModel
+	askCheck
+)
+
+// questions is a run of the setup's questions, first and last included. back starts it at the last
+// one, for a user who is walking back through them.
+type questions struct {
+	first, last int
+	back        bool
+}
+
+// askAll is every question, which is what a first pass asks.
+var askAll = questions{first: askProvider, last: askCheck}
+
+// collect asks a run of the setup's questions over the answers in st, skipping the ones the preset
+// answers. Escape goes back to the question before, and out of the run, with errBack, from the
+// first one.
+func (s *session) collect(ctx context.Context, preset Answers, st setup, run questions) (setup, error) {
 	s.connectShown = false
-
-	if st.provider, err = s.chooseProvider(ctx, preset.Provider); err != nil {
-		return setup{}, err
+	i := run.first
+	if run.back {
+		i = run.last
 	}
-	if st.baseURL, err = s.chooseEndpoint(ctx, st.provider, preset.BaseURL); err != nil {
-		return setup{}, err
-	}
-	st.keyless = config.IsSelfHostedOllama(config.LLM{Provider: st.provider.ID, BaseURL: st.baseURL})
-	if err = s.connect(ctx, &st, preset.APIKey); err != nil {
-		return setup{}, err
-	}
-
-	// The host chosen above is where the live catalogue is read from.
-	var listURL string
-	if st.provider.FetchModels {
-		listURL = st.baseURL
-	}
-	if st.model, err = s.chooseModel(ctx, st.provider, preset.Model, listURL, st.key); err != nil {
-		return setup{}, err
-	}
-	if st.anchor, err = s.chooseAnchor(ctx, preset.AnchorCommand, preset.AnchorArgs); err != nil {
-		return setup{}, err
+	for i <= run.last {
+		s.asked, s.before = false, st
+		err := s.askStep(ctx, preset, &st, i)
+		s.waits[i] = s.asked
+		switch {
+		case err == nil:
+			i++
+		case !errors.Is(err, errBack):
+			return setup{}, err
+		default:
+			// The question left without an answer keeps the one it had.
+			st, s.connectShown = s.before, false
+			for i--; i >= run.first && !s.waits[i]; i-- {
+			}
+			if i < run.first {
+				return setup{}, errBack
+			}
+		}
 	}
 	return st, nil
+}
+
+// askStep asks one question of the setup and keeps its answer in st.
+func (s *session) askStep(ctx context.Context, preset Answers, st *setup, question int) (err error) {
+	switch question {
+	case askProvider:
+		st.provider, err = s.chooseProvider(ctx, preset.Provider)
+	case askEndpoint:
+		st.baseURL, err = s.chooseEndpoint(ctx, st.provider, preset.BaseURL)
+		st.keyless = config.IsSelfHostedOllama(config.LLM{Provider: st.provider.ID, BaseURL: st.baseURL})
+	case askSignIn:
+		// Asked again, the sign-in starts from nothing: the key of the provider chosen before must
+		// never be saved, or sent, for another one.
+		st.key, st.loggedIn, st.keptKey = "", false, false
+		err = s.connect(ctx, st, preset.APIKey)
+	case askModel:
+		// The host chosen above is where the live catalogue is read from.
+		var listURL string
+		if st.provider.FetchModels {
+			listURL = st.baseURL
+		}
+		st.model, err = s.chooseModel(ctx, st.provider, preset.Model, listURL, st.key)
+	default:
+		st.anchor, err = s.chooseAnchor(ctx, preset.AnchorCommand, preset.AnchorArgs)
+	}
+	return err
 }
 
 // save writes the configuration (and the key, apart from it) and reports what it wrote.
@@ -306,9 +377,9 @@ func languageAnswer(answer string) (i18n.Lang, bool) {
 	return "", false
 }
 
-// review shows every answer of the pass and asks whether to save it. It returns false when the
-// user wants to go through the questions again.
-func (s *session) review(ctx context.Context, st setup) (bool, error) {
+// review shows every answer of the pass and asks whether to save it. It returns the questions the
+// user wants to answer again, or nil to save.
+func (s *session) review(ctx context.Context, st setup) (*questions, error) {
 	printStep(s.out, stepSave, "Review and save")
 	s.say("")
 	printField(s.out, "Provider", st.provider.Short)
@@ -324,23 +395,79 @@ func (s *session) review(ctx context.Context, st setup) (bool, error) {
 	}
 	printField(s.out, "File", file)
 
+	if s.lines != nil {
+		return s.reviewMenu(ctx)
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		answer, err := s.ask(ctx, "Save this setup? [Y/n]:")
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		// The Spanish answers are accepted whatever the language: a Spanish typist reaches for
 		// them, and they cannot mean anything else here.
 		switch strings.ToLower(answer) {
 		case "", "y", "yes", "s", "si", "sí": // spanish-fixture: accepted input
-			return true, nil
+			return nil, nil
 		case "n", "no":
-			return false, nil
+			return &askAll, nil
 		default:
 			s.say("    Answer y to save, or n to change something.")
 		}
 	}
-	return false, fmt.Errorf("no answer to the review after three attempts")
+	return nil, errNoReview
+}
+
+// errNoReview is what a review nobody could answer ends with.
+var errNoReview = errors.New("no answer to the review after three attempts")
+
+// reviewMenu is the review's question as a list: save, change one answer, or leave. The words the
+// line asked for are still taken.
+func (s *session) reviewMenu(ctx context.Context) (*questions, error) {
+	s.say("")
+	choices := []struct {
+		label, note string
+		change      *questions
+	}{
+		{"Save this setup", "", nil},
+		{"Change the provider", "asks for the sign-in and the model again", &questions{first: askProvider, last: askModel}},
+		{"Change how to sign in", "", &questions{first: askEndpoint, last: askSignIn}},
+		{"Change the model", "", &questions{first: askModel, last: askModel}},
+		{"Change the check", "", &questions{first: askCheck, last: askCheck}},
+		{"Leave without saving", "nothing is written", nil},
+	}
+	labels, notes := make([]string, len(choices)), make([]string, len(choices))
+	for i, c := range choices {
+		labels[i], notes[i] = c.label, c.note
+	}
+	m := s.showMenu(labels, notes)
+	for attempt := 0; attempt < 3; attempt++ {
+		answer, err := s.choose(ctx, "Review [1]:", m)
+		if errors.Is(err, errBack) {
+			// Escape goes back one question, as everywhere else: to the check, and on from there.
+			return &questions{first: askProvider, last: askCheck, back: true}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch strings.ToLower(answer) {
+		case "", "y", "yes", "s", "si", "sí": // spanish-fixture: accepted input
+			return nil, nil
+		case "n", "no":
+			return &askAll, nil
+		default:
+			// A number, or nothing the review understands.
+		}
+		n, err := strconv.Atoi(answer)
+		switch {
+		case err != nil || n < 1 || n > len(choices):
+			s.say("    Choose a number from 1 to %d.", len(choices))
+		case n == len(choices):
+			return nil, ErrCancelled
+		default:
+			return choices[n-1].change, nil
+		}
+	}
+	return nil, errNoReview
 }
 
 // signInDescription says how the setup reaches the provider, for the review.
@@ -379,6 +506,14 @@ type session struct {
 	lw          *langWriter
 	langChosen  bool
 	langSetting string
+	// asked records that a question waited for an answer since it was last cleared: going back
+	// skips the steps that had nothing to ask.
+	asked bool
+	// waits says which questions waited for an answer the last time they came up: the ones a preset
+	// or the provider settles by itself are not questions to go back to.
+	waits [askCheck + 1]bool
+	// before is the answers given so far, which a question asked again starts from.
+	before setup
 }
 
 // say writes one line. Its format is translated without its leading spaces, which are layout and
@@ -472,7 +607,11 @@ func (s *session) chooseProvider(ctx context.Context, preset string) (Provider, 
 		printStep(s.out, stepProvider, "Which AI provider do you want to use?")
 		printInfo(s.out, "Pick the one you already have an account with. You can change it later.")
 		s.say("")
-		return s.showMenu(providerOptions(providers))
+		labels, notes := providerOptions(providers)
+		answered := func(p Provider) bool { return p.ID == s.before.provider.ID }
+		m := s.showMenuAt(labels, notes, slices.IndexFunc(providers, answered))
+		m.language = true
+		return m
 	}
 	m := ask()
 
@@ -560,7 +699,7 @@ func (s *session) connect(ctx context.Context, st *setup, presetKey string) erro
 		// Every other provider is reached with a key, asked for below.
 	}
 	key, loggedIn, kept, err := s.askAPIKey(ctx, p)
-	st.key, st.loggedIn, st.keptKey = key, loggedIn, kept
+	st.key, st.loggedIn, st.keptKey, st.keyOf = key, loggedIn, kept, p.ID
 	return err
 }
 
@@ -608,10 +747,66 @@ type authOption struct {
 // again; then the account login, for the providers that have one; then pasting a key.
 func (s *session) askAPIKey(ctx context.Context, p Provider) (string, bool, bool, error) {
 	s.connectHeader(p)
+	opts := s.waysIn(ctx, p)
+
+	// One way in is not a choice: the key is asked for directly.
+	if len(opts) == 1 {
+		return opts[0].run()
+	}
+
+	labels := make([]string, len(opts))
+	notes := make([]string, len(opts))
+	for i, o := range opts {
+		labels[i], notes[i] = o.label, o.note
+	}
+	ask := func() *menu {
+		s.say("")
+		s.say("%sHow do you want to sign in?", indent)
+		return s.showMenu(labels, notes)
+	}
+	m := ask()
+
+	// A failed sign-in is not the end of the setup: the browser may have been closed, the code
+	// may have expired. The user is told what happened and asked again, with the other ways in
+	// still on the menu.
+	for attempt := 0; attempt < 3; attempt++ {
+		i, err := s.pick(ctx, "Sign-in [1]:", m, "authentication choice")
+		if err != nil {
+			return "", false, false, err
+		}
+		key, loggedIn, kept, err := opts[i].run()
+		if err == nil {
+			return key, loggedIn, kept, nil
+		}
+		if ctx.Err() != nil {
+			return "", false, false, ErrCancelled
+		}
+		if errors.Is(err, errBack) {
+			// Escape while pasting the key goes back to the ways in, and uses up no attempt.
+			m = ask()
+			attempt--
+			continue
+		}
+		if !opts[i].signIn {
+			return "", false, false, err
+		}
+		s.say("")
+		printWarning(s.out, "The sign-in did not finish: %v", err)
+		printInfo(s.out, "Try again, or choose another option.")
+	}
+	return "", false, false, fmt.Errorf("no sign-in after three attempts")
+}
+
+// waysIn lists how the user can sign in to p, the ways that need nothing from them first.
+func (s *session) waysIn(ctx context.Context, p Provider) []authOption {
 	var opts []authOption
 	if p.SupportsDirectAuth && oauth.HasCredential(authDir(), p.ID) {
 		opts = append(opts, authOption{label: "Keep your current sign-in", note: "already signed in on this computer",
 			run: func() (string, bool, bool, error) { return "", true, false, nil }})
+	}
+	if given := s.before; given.key != "" && given.keyOf == p.ID && !given.keptKey {
+		opts = append(opts, authOption{label: "Keep the key you just gave", note: maskKey(given.key),
+			run: func() (string, bool, bool, error) { return given.key, false, false, nil }})
 	}
 	if stored := s.storedKey(p); stored != "" {
 		opts = append(opts, authOption{label: "Keep the saved API key", note: maskKey(stored),
@@ -629,44 +824,7 @@ func (s *session) askAPIKey(ctx context.Context, p Provider) (string, bool, bool
 			key, err := s.askForAPIKey(ctx, p)
 			return key, false, false, err
 		}})
-
-	// One way in is not a choice: the key is asked for directly.
-	if len(opts) == 1 {
-		return opts[0].run()
-	}
-
-	s.say("")
-	s.say("%sHow do you want to sign in?", indent)
-	labels := make([]string, len(opts))
-	notes := make([]string, len(opts))
-	for i, o := range opts {
-		labels[i], notes[i] = o.label, o.note
-	}
-	m := s.showMenu(labels, notes)
-
-	// A failed sign-in is not the end of the setup: the browser may have been closed, the code
-	// may have expired. The user is told what happened and asked again, with the other ways in
-	// still on the menu.
-	for attempt := 0; attempt < 3; attempt++ {
-		i, err := s.pick(ctx, "Sign-in [1]:", m, "authentication choice")
-		if err != nil {
-			return "", false, false, err
-		}
-		key, loggedIn, kept, err := opts[i].run()
-		if err == nil {
-			return key, loggedIn, kept, nil
-		}
-		if ctx.Err() != nil {
-			return "", false, false, ErrCancelled
-		}
-		if !opts[i].signIn {
-			return "", false, false, err
-		}
-		s.say("")
-		printWarning(s.out, "The sign-in did not finish: %v", err)
-		printInfo(s.out, "Try again, or choose another option.")
-	}
-	return "", false, false, fmt.Errorf("no sign-in after three attempts")
+	return opts
 }
 
 // askForAPIKey is the paste-the-key path.
@@ -706,7 +864,8 @@ func (s *session) chooseModel(ctx context.Context, p Provider, preset, listURL, 
 	}
 	var m *menu
 	if len(models) > 0 {
-		m = s.showMenu(modelOptions(s.out, models))
+		labels, notes := modelOptions(s.out, models)
+		m = s.showMenuAt(labels, notes, slices.IndexFunc(models, func(m Model) bool { return m.ID == s.before.model }))
 	}
 
 	prompt := modelPrompt(len(models))
@@ -795,11 +954,14 @@ func (s *session) chooseAnchor(ctx context.Context, preset string, presetArgs []
 
 	printStep(s.out, stepCheck, "How should motita check that a task is really done?")
 	printInfo(s.out, "motita never takes the model's word for it: only this check can declare a task done.")
-	s.say("")
-	m := s.showMenu(
-		[]string{"Detect it from the project", "A command I choose", "No check for now"},
-		[]string{"recommended: make test, go test, npm test, cargo test...", "for example: make test",
-			"just trying it out: tasks are reported as unverified"})
+	ask := func() *menu {
+		s.say("")
+		return s.showMenu(
+			[]string{"Detect it from the project", "A command I choose", "No check for now"},
+			[]string{"recommended: make test, go test, npm test...", "for example: make test",
+				"just trying it out: tasks are unverified"})
+	}
+	m := ask()
 
 	for attempt := 0; attempt < 3; attempt++ {
 		answer, err := s.choose(ctx, "Check [1]:", m)
@@ -813,7 +975,12 @@ func (s *session) chooseAnchor(ctx context.Context, preset string, presetArgs []
 			// .motita/anchor.
 			return anchorChoice{auto: true}, nil
 		case "2":
-			return s.askAnchorCommand(ctx)
+			a, err := s.askAnchorCommand(ctx)
+			if !errors.Is(err, errBack) {
+				return a, err
+			}
+			m = ask()
+			attempt--
 		case "3":
 			// "Always pass" is recorded as NO anchor, not as a command that cannot fail.
 			// The agent then refuses to declare PASS and says why, which is the honest
@@ -869,10 +1036,13 @@ func (a anchorChoice) describe(out io.Writer) string {
 // wizard used to demand one anyway, so a local Ollama could not be configured.
 func (s *session) chooseOllamaHost(ctx context.Context, p Provider) (string, error) {
 	s.connectHeader(p)
-	s.say("%sWhere does Ollama run?", indent)
-	m := s.showMenu(
-		[]string{"On this computer or my network", "Ollama Cloud", "Another address"},
-		[]string{"http://localhost:11434 · free, no key", "https://ollama.com · needs a key", "a URL ending in /v1"})
+	ask := func() *menu {
+		s.say("%sWhere does Ollama run?", indent)
+		return s.showMenu(
+			[]string{"On this computer or my network", "Ollama Cloud", "Another address"},
+			[]string{"http://localhost:11434 · free, no key", "https://ollama.com · needs a key", "a URL ending in /v1"})
+	}
+	m := ask()
 	for attempt := 0; attempt < 3; attempt++ {
 		answer, err := s.choose(ctx, "Ollama [1]:", m)
 		if err != nil {
@@ -884,7 +1054,14 @@ func (s *session) chooseOllamaHost(ctx context.Context, p Provider) (string, err
 		case "2":
 			return "https://ollama.com/v1", nil
 		case "3":
-			if u, ok, err := s.askOllamaURL(ctx); err != nil || ok {
+			u, ok, err := s.askOllamaURL(ctx)
+			if errors.Is(err, errBack) {
+				s.say("")
+				m = ask()
+				attempt--
+				continue
+			}
+			if err != nil || ok {
 				return u, err
 			}
 		default:

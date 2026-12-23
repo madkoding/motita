@@ -38,6 +38,7 @@ func runKeys(ctx context.Context, t *testing.T, keys string, k *fakeKeys) (strin
 const (
 	down = "\x1b[B"
 	up   = "\x1b[A"
+	esc  = "\x1b"
 )
 
 // The arrows choose, Enter takes the highlighted option, and anything typed is still an answer.
@@ -61,7 +62,7 @@ func TestTheArrowsDriveTheMenus(t *testing.T) {
 	if strings.Contains(plain, "sk-ant-0123456789") {
 		t.Error("the key must be masked as it is typed")
 	}
-	for _, want := range []string{"Use ↑↓ to choose", "•••••", "›  5  Anthropic Claude", "Provider [5]: 5"} {
+	for _, want := range []string{"↑↓ choose · Enter accept · Esc go back", "•••••", "›  5  Anthropic Claude", "Provider [5]: 5"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("the transcript lacks %q:\n%s", want, plain)
 		}
@@ -74,11 +75,14 @@ func TestTheArrowsDriveTheMenus(t *testing.T) {
 // The editing keys: backspace, keys that are not text, Escape and the SS3 arrows.
 func TestTheLineEditor(t *testing.T) {
 	k := &fakeKeys{}
-	// provider: SS3 down to Codex; right, Escape and Ctrl+A do nothing
-	keys := "\x1bOB" + "\x1b[C" + "\x1b" + "\x01" + "\r" +
+	// provider: SS3 down to Codex; Page Down and Ctrl+A do nothing
+	keys := "\x1bOB" + "\x1b[6~" + "\x01" + "\r" +
 		"\r" + // sign-in: the first option is the stub's login
-		"xy\x7f\x7fmodel-日本\r" + // model: typed, with a correction and characters past ASCII
-		"\r" + "\r"
+		"\r" + // the model
+		"2\r" + // check: a command, on a line with no list
+		"no" + esc + down + "x\x7fgo test\r" + // Escape clears what was typed; an arrow does nothing here
+		"4\r" + "xy\x7f\x7fmodel-日本\r" + // model again: typed, with a correction and characters past ASCII
+		"\r"
 	stubDirectAuth(t, "")
 	_, res, err := runKeys(context.Background(), t, keys, k)
 	if err != nil {
