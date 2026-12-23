@@ -223,7 +223,7 @@ func (r *directRun) deliver(outs []string) {
 // showScreen puts the picture the last round took in front of the model.
 func (r *directRun) showScreen() {
 	if shots := r.a.takeShot(); shots != nil {
-		r.msgs = append(r.msgs, llm.Message{Role: "user", Content: "The picture desktop_shot took.", Images: shots})
+		r.talk.Append(llm.Message{Role: "user", Content: "The picture desktop_shot took.", Images: shots})
 	}
 }
 
@@ -241,6 +241,6 @@ func (r *directRun) waitsForAgents() bool {
 	if note == "" {
 		return false
 	}
-	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: note})
+	r.talk.Append(llm.Message{Role: "user", Content: note})
 	return true
 }

@@ -1,6 +1,9 @@
 package session
 
-import "strings"
+import (
+	"cmp"
+	"strings"
+)
 
 // Context windows, by model.
 //
@@ -18,7 +21,12 @@ var contextWindows = map[string]int{
 	"gpt-4o-mini": 128000,
 	"gpt-4-turbo": 128000,
 	"gpt-4":       8192,
-	"gpt-3.5":     16385,
+	"gpt-4.1":     1047576,
+	// GPT-5 reads at most 272k of its 400k window. GPT-6 reads more, but a request past the same
+	// 272k is billed at twice the price.
+	"gpt-5":   272000,
+	"gpt-6":   272000,
+	"gpt-3.5": 16385,
 
 	// Anthropic, whose published windows are these.
 	"claude": 200000,
@@ -33,6 +41,9 @@ var contextWindows = map[string]int{
 	// claude's own "best" and "default" picks resolve to one of the above.
 	"best":    200000,
 	"default": 200000,
+
+	// Google publishes one million tokens for its Gemini text models.
+	"gemini": 1000000,
 
 	// Ollama Cloud and the open models it hosts. These are the values their cards
 	// publish; a local Ollama may be configured lower, which is why the configuration
@@ -71,10 +82,13 @@ const DefaultContextWindow = 8192
 // them and fall back to the floor. The LONGEST matching prefix wins, so "llama3.1" is
 // preferred over "llama3" for a model named llama3.1-8b.
 func ContextWindow(model string) int {
+	return cmp.Or(KnownWindow(model), DefaultContextWindow)
+}
+
+// KnownWindow is ContextWindow for a caller that has a better answer than the floor for a model that
+// is not in the table: it returns zero for one.
+func KnownWindow(model string) int {
 	id := strings.ToLower(strings.TrimSpace(model))
-	if id == "" {
-		return DefaultContextWindow
-	}
 	// A provider may prefix the model with its vendor; the last segment is the name.
 	if i := strings.LastIndex(id, "/"); i >= 0 {
 		id = id[i+1:]
@@ -85,9 +99,6 @@ func ContextWindow(model string) int {
 		if strings.HasPrefix(id, prefix) && len(prefix) > bestLen {
 			best, bestLen = window, len(prefix)
 		}
-	}
-	if best == 0 {
-		return DefaultContextWindow
 	}
 	return best
 }

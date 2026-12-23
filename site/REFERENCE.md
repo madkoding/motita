@@ -264,6 +264,10 @@ the phases above. The sandbox, the policy and the approvals are the same, and so
 - After `agent.max_steps` rounds the run asks whether to go on, as above; with nobody to ask it ends
   there. Rounds that repeat the same calls with the same output are pointed out to the model, and
   end the run if it goes on repeating them.
+- Near the model's context limit the older rounds are summarised by the `summary` model, and the
+  request stays word for word. `llm.session` sets the limit and when that happens, as it does for a
+  conversation; a model motita does not know is taken for one of 128k tokens, and a conversation the
+  provider refuses as too long is summarised then.
 - What each round did is kept with the turn, so a run started again after a restart goes on from it.
 
 Direct mode does not read `agent.subtask_depth`, `agent.subtask_retries`, `agent.criteria_audit`,

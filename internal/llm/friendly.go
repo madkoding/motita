@@ -111,13 +111,25 @@ func (p providerError) has(subs ...string) bool {
 	return false
 }
 
+// tooLong reports whether the failure is a request longer than the model's context window.
+func (p providerError) tooLong() bool {
+	return p.has("context_length_exceeded", "prompt is too long", "maximum context length",
+		"exceeds the context window", "request_too_large", "input token count")
+}
+
+// TooLong reports whether err is the provider refusing a conversation longer than its model reads. The
+// same one can never be accepted, a shorter one can.
+func TooLong(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && parseProviderError(he.Body).tooLong()
+}
+
 // Friendly is the short sentence that says what an HTTP failure means, chosen from the status
 // code and the error fields the provider sends, with a readable fallback for anything unknown.
 func Friendly(code int, body string) string {
 	p := parseProviderError(body)
 	switch {
-	case p.has("context_length_exceeded", "prompt is too long", "maximum context length",
-		"exceeds the context window", "request_too_large", "input token count"):
+	case p.tooLong():
 		return msgTooLong
 	case p.has("insufficient_quota", "billing", "credit balance", "exceeded your current quota",
 		"payment_required"):

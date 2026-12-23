@@ -2,9 +2,11 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -298,6 +300,20 @@ func (s *Session) Compact(ctx context.Context) error {
 	if !s.NeedsCompaction() {
 		return nil
 	}
+	return s.fold(ctx)
+}
+
+// Overflowed compacts a conversation the provider refused as too long, whatever the figures say: the
+// window of a model nobody has heard of is a guess, and what was refused is a better one.
+func (s *Session) Overflowed(ctx context.Context) error {
+	s.mu.Lock()
+	s.Window = min(s.Window, EstimateTokens(s.messagesLocked()))
+	s.mu.Unlock()
+	return s.fold(ctx)
+}
+
+// fold is the compaction itself (see Compact).
+func (s *Session) fold(ctx context.Context) error {
 	removed, carried, gen, sum, err := s.compactionInput()
 	if err != nil {
 		return err
@@ -386,25 +402,80 @@ func (s *Session) compactionInput() ([]llm.Message, string, int, Summariser, err
 	if keep < 1 {
 		keep = DefaultKeepRecent
 	}
-	if len(s.messages) <= keep {
-		// Nothing to summarise yet: the window is smaller than the tail that must stay
-		// verbatim, which no amount of summarising can fix. Reporting it is better than
-		// looping.
+	cut := s.cutLocked(keep)
+	if cut < 1 || cut == s.turnAt && cut == 1 {
+		// Nothing to summarise: the window is smaller than the tail that must stay verbatim (and
+		// the request, which stays too), which no amount of summarising can fix. Reporting it is
+		// better than looping.
 		return nil, "", 0, nil, fmt.Errorf(
-			"the context is full but only %d messages are held, fewer than the %d kept verbatim",
+			"the context is full but only %d messages are held, fewer than can be summarised with the last %d kept verbatim",
 			len(s.messages), keep)
-	}
-	cut := len(s.messages) - keep
-	// A tool result whose assistant call is being removed must go too, or the remaining
-	// history starts with an orphan the provider rejects.
-	for cut < len(s.messages) && s.messages[cut].Role == "tool" {
-		cut++
 	}
 	if s.Summariser == nil {
 		s.lastErr = ErrNoSummariser
 		return nil, "", 0, nil, s.lastErr
 	}
 	return append([]llm.Message(nil), s.messages[:cut]...), s.summary, s.compactions, s.Summariser, nil
+}
+
+// cutLocked is how many of the first messages a compaction that keeps the last keep ones folds, zero or
+// less when there are none to fold. A tool result whose assistant call is being removed goes too, or the
+// remaining history would start with an orphan the provider rejects. When that would take every
+// message, a round of more calls than the tail is long, that round is kept whole instead: its results
+// are the ones the model has not read yet. The caller holds the lock.
+func (s *Session) cutLocked(keep int) int {
+	cut := len(s.messages) - keep
+	if cut < 1 {
+		return cut
+	}
+	isResult := func(m llm.Message) bool { return m.Role == "tool" }
+	if on := slices.IndexFunc(s.messages[cut:], func(m llm.Message) bool { return !isResult(m) }); on >= 0 {
+		return cut + on
+	}
+	for cut > 0 && isResult(s.messages[cut]) {
+		cut--
+	}
+	if len(s.messages[cut].ToolCalls) == 0 {
+		return len(s.messages) // results that answer no call
+	}
+	return cut
+}
+
+// CutLongParts is what is left when a compaction cannot make room: it cuts the middle out of every tool
+// result, and every argument of a call, longer than limit bytes. It reports whether it cut any.
+func (s *Session) CutLongParts(limit int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := EstimateTokens(s.messages)
+	for i := range s.messages {
+		m := &s.messages[i]
+		if m.Role == "tool" {
+			m.Content = cutMiddle(m.Content, limit)
+		}
+		// The calls are copied: the slice is the one the caller appended.
+		m.ToolCalls = slices.Clone(m.ToolCalls)
+		for j := range m.ToolCalls {
+			m.ToolCalls[j].Function.Arguments = cutArguments(m.ToolCalls[j].Function, limit)
+		}
+	}
+	s.forgetThoughtsLocked()
+	return EstimateTokens(s.messages) < before
+}
+
+// cutArguments are the arguments of a call with every text in them cut to limit bytes. Short ones, and
+// any that are not an object, stay as they are.
+func cutArguments(call llm.FunctionCall, limit int) json.RawMessage {
+	args := map[string]any{}
+	if len(call.Arguments) <= limit || call.DecodeArguments(&args) != nil {
+		return call.Arguments
+	}
+	for name, value := range args {
+		if text, ok := value.(string); ok {
+			args[name] = cutMiddle(text, limit)
+		}
+	}
+	data, _ := json.Marshal(args)
+	return data
 }
 
 // compactPrompt is what the summariser is asked. It is written as an instruction to a

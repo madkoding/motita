@@ -236,7 +236,7 @@ func (r *directRun) goalCheck() bool {
 	r.goalChecks++
 	r.workedSinceCheck = false
 	r.a.report("goal: checking every part of the request before finishing (%d/%d)", r.goalChecks, goalDirectChecks)
-	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: goalCheckPrompt})
+	r.talk.Append(llm.Message{Role: "user", Content: goalCheckPrompt})
 	return true
 }
 

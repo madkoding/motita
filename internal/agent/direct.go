@@ -9,6 +9,7 @@ import (
 
 	"github.com/madkoding/motita/internal/anchor"
 	"github.com/madkoding/motita/internal/llm"
+	"github.com/madkoding/motita/internal/session"
 	"github.com/madkoding/motita/internal/steer"
 	"github.com/madkoding/motita/internal/task"
 )
@@ -80,11 +81,13 @@ Working directory: %s
 
 // directRun is one direct run: its conversation and what it has done so far.
 type directRun struct {
-	a    *Agent
-	ctx  context.Context
-	t    task.Task
-	res  TaskResult
-	msgs []llm.Message
+	a   *Agent
+	ctx context.Context
+	t   task.Task
+	res TaskResult
+	// talk is the conversation (see directroom.go). It only grows between compactions, so each request
+	// repeats the one before it and the provider's prompt cache holds.
+	talk *session.Session
 	// from is what the run is judged against (see judge.go).
 	from *startPoint
 	// mem keeps the last run of each check the model ran, and nothing else: the conversation holds
@@ -124,11 +127,9 @@ func (a *Agent) direct(ctx context.Context, t task.Task) TaskResult {
 	a.holdTo(r.from)
 	a.steer.Begin()
 	defer a.steer.End()
-	r.msgs = []llm.Message{
-		{Role: "system", Content: a.directSystem(ctx, t)},
-		{Role: "user", Content: t.Description + r.resumed(),
-			Images: llm.AttachedImages(a.cfg.Agent.WorkspaceDir, t.Description)},
-	}
+	r.talk = a.directTalk(a.directSystem(ctx, t))
+	r.talk.BeginTurn(llm.Message{Role: "user", Content: t.Description + r.resumed(),
+		Images: llm.AttachedImages(a.cfg.Agent.WorkspaceDir, t.Description)})
 	a.report("working directly...")
 	defer func() { r.res.DurationMS = time.Since(start).Milliseconds() }()
 	for {
@@ -185,10 +186,11 @@ func (r *directRun) step() bool {
 		for _, n := range notes {
 			r.a.report("you: %s", n)
 		}
-		r.msgs = append(r.msgs, llm.Message{Role: "user", Content: steer.Note(notes)})
+		r.talk.Append(llm.Message{Role: "user", Content: steer.Note(notes)})
 	}
+	r.makeRoom()
 	call, done := r.a.steer.Call(r.ctx)
-	reply, err := r.a.directReply(llm.WithMoreOutput(call, r.cuts), r.msgs)
+	reply, err := r.a.directReply(llm.WithMoreOutput(call, r.cuts), r.talk.Messages())
 	// The person wrote while the model answered, or as it finished its answer: the reply is
 	// dropped and the turn is asked again with the message in front of it.
 	cut := steer.Interrupted(r.ctx, call) || (err == nil && !reply.WantsTools() && r.a.steer.Pending())
@@ -200,10 +202,10 @@ func (r *directRun) step() bool {
 		return r.askAgain(why, note)
 	}
 	if err != nil {
-		return !r.reconnect(err) && r.failed(err)
+		return !r.overflowed(err) && !r.reconnect(err) && r.failed(err)
 	}
 	r.broke = 0
-	r.msgs = append(r.msgs, llm.Message{
+	r.talk.Append(llm.Message{
 		Role: "assistant", Content: reply.Content, ToolCalls: reply.Calls, Thinking: reply.Thinking,
 		Signed: reply.Signed,
 	})
@@ -214,11 +216,11 @@ func (r *directRun) step() bool {
 		stalled := r.stalled(reply.Calls, outs)
 		r.deliver(outs)
 		for i, out := range outs {
-			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: out, ToolCallID: reply.Calls[i].ID})
+			r.talk.Append(llm.Message{Role: "tool", Content: truncateMiddle(out, roundDetailOutput),
+				ToolCallID: reply.Calls[i].ID})
 		}
 		r.showScreen()
 		r.noteTrail(reply)
-		r.shrinkOutputs()
 		// A change is noted when it happens: one put back later is still judged by the gate.
 		r.a.unchanged(r.ctx, r.from)
 		if stalled {
@@ -293,7 +295,7 @@ func (r *directRun) unusable(reply llm.Reply, err error) (why, note string) {
 		return "its replies were empty", directEmptyNote
 	case cut && !reply.WantsTools():
 		r.partial += reply.Content
-		r.msgs = append(r.msgs, llm.Message{Role: "assistant", Content: reply.Content, Signed: reply.Signed})
+		r.talk.Append(llm.Message{Role: "assistant", Content: reply.Content, Signed: reply.Signed})
 		return "the output limit kept cutting its answer", llm.ContinueNote
 	default:
 		return "", ""
@@ -310,39 +312,8 @@ func (r *directRun) askAgain(why, note string) bool {
 	}
 	r.again++
 	r.a.log.Warn("the reply could not be used; asking again", "reason", why, "try", r.again)
-	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: note})
+	r.talk.Append(llm.Message{Role: "user", Content: note})
 	return false
-}
-
-// The tool outputs a direct run keeps: the newest few up to roundDetailOutput, the next ones
-// up to roundDetailOlder, and every older one to a few lines. Nothing else trims the conversation
-// of this mode, so a long run of big outputs would end in a "context length" error that cannot be
-// retried and the work would be lost.
-const (
-	directWholeOutputs  = 4
-	directOlderOutputs  = 24
-	directOldestOutputs = 400
-)
-
-// shrinkOutputs cuts the tool outputs of the conversation by how old they are.
-func (r *directRun) shrinkOutputs() {
-	seen := 0
-	for i := len(r.msgs) - 1; i >= 0; i-- {
-		if r.msgs[i].Role != "tool" {
-			continue
-		}
-		seen++
-		var limit int
-		switch {
-		case seen > directOlderOutputs:
-			limit = directOldestOutputs
-		case seen > directWholeOutputs:
-			limit = roundDetailOlder
-		default:
-			limit = roundDetailOutput
-		}
-		r.msgs[i].Content = truncateMiddle(r.msgs[i].Content, limit)
-	}
 }
 
 // answer closes the run on the model's answer: a reply when nothing changed, the gate otherwise.
@@ -408,7 +379,7 @@ func (r *directRun) refused(reason, note string) bool {
 	}
 	r.gateTry, r.gateRound = r.gateTry+1, r.res.Attempts
 	r.a.report(directGatePrefix+" (%d/%d)", r.gateTry, limit)
-	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: note})
+	r.talk.Append(llm.Message{Role: "user", Content: note})
 	return false
 }
 
@@ -441,7 +412,7 @@ func (r *directRun) openCheck() bool {
 	}
 	r.checkTries, r.checkRound = r.checkTries+1, round
 	r.a.report(failingCheckPrefix+"; sending the run back to it (%d/%d)", r.checkTries, maxVerifyChallenges)
-	r.msgs = append(r.msgs, llm.Message{Role: "user", Content: directOpenCheck(open)})
+	r.talk.Append(llm.Message{Role: "user", Content: directOpenCheck(open)})
 	return true
 }
 

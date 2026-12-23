@@ -190,3 +190,16 @@ type timeoutErr struct{}
 func (timeoutErr) Error() string   { return "i/o timeout" }
 func (timeoutErr) Timeout() bool   { return true }
 func (timeoutErr) Temporary() bool { return true }
+
+// Only a refusal of the length says so.
+func TestTooLong(t *testing.T) {
+	long := &HTTPError{Code: 400, Body: `{"error":{"code":"context_length_exceeded","message":"too many tokens"}}`}
+	if !TooLong(fmt.Errorf("all attempts: %w", long)) {
+		t.Error("a request over the window")
+	}
+	for _, err := range []error{&HTTPError{Code: 400, Body: `{"error":{"message":"bad"}}`}, ErrCut, nil} {
+		if TooLong(err) {
+			t.Errorf("%v is not about the length", err)
+		}
+	}
+}
