@@ -398,7 +398,10 @@ func TestPlanModeIsAskedToRunACommandThenAnswers(t *testing.T) {
 		return rec.Body.String()
 	}
 	first := ask(`{"stream":true,` + tools + `,"messages":[{"role":"user","content":"hi"}]}`)
-	wants := []string{"reasoning_content", "Let me look", `"name":"execute_command"`, "ls -la", "tool_calls", "[DONE]"}
+	wants := []string{"reasoning_content", "Let me look", `"name":"execute_command"`, "tool_calls", "[DONE]"}
+	if args := argumentsIn(t, first); args != `{"command":"ls -la"}` {
+		t.Errorf("the pieces of the arguments join as %s", args)
+	}
 	for _, want := range wants {
 		if !strings.Contains(first, want) {
 			t.Errorf("first round lacks %q: %s", want, first)
@@ -407,6 +410,62 @@ func TestPlanModeIsAskedToRunACommandThenAnswers(t *testing.T) {
 	second := ask(`{"stream":true,` + tools + `,"messages":[{"role":"tool","content":"x"}]}`)
 	if !strings.Contains(second, "The workspac") || strings.Contains(second, "tool_calls") {
 		t.Errorf("second round must answer: %s", second)
+	}
+}
+
+// argumentsIn joins the pieces of the arguments of a streamed call.
+func argumentsIn(t *testing.T, stream string) string {
+	t.Helper()
+	var joined strings.Builder
+	for _, line := range strings.Split(stream, "\n") {
+		var chunk struct {
+			Choices []struct {
+				Delta struct {
+					ToolCalls []struct {
+						Function struct {
+							Arguments string `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
+				} `json:"delta"`
+			} `json:"choices"`
+		}
+		if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &chunk) != nil {
+			continue
+		}
+		for _, call := range chunk.Choices[0].Delta.ToolCalls {
+			joined.WriteString(call.Function.Arguments)
+		}
+	}
+	return joined.String()
+}
+
+// TestDirectModeGetsItWrongThenRight: offered write_file, the mock writes the wrong content, answers
+// that it is done, and writes the right one when it is sent back; its arguments arrive in pieces unless
+// they are asked for whole.
+func TestDirectModeGetsItWrongThenRight(t *testing.T) {
+	defer func(old int) { argumentPiece = old }(argumentPiece)
+	ask := func(messages string) string {
+		rec := httptest.NewRecorder()
+		handle(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(
+			`{"stream":true,"tools":[{"function":{"name":"write_file"}}],"messages":[{"role":"user"}`+messages+`]}`)))
+		return rec.Body.String()
+	}
+	const wrote = `,{"role":"assistant"},{"role":"tool"}`
+	for _, piece := range []int{9, 0} {
+		argumentPiece = piece
+		first, again := ask(""), ask(wrote+`,{"role":"assistant"},{"role":"user"}`)
+		if got := argumentsIn(t, first); got != `{"content":"content-invalid","path":"report.txt"}` {
+			t.Errorf("first: %s", got)
+		}
+		if got := argumentsIn(t, again); got != `{"content":"content-valid","path":"report.txt"}` {
+			t.Errorf("sent back: %s", got)
+		}
+		if whole := strings.Contains(first, "content-invalid"); whole != (piece == 0) {
+			t.Errorf("pieces of %d: whole = %v", piece, whole)
+		}
+	}
+	if done := ask(wrote); !strings.Contains(done, "I wrote repo") || strings.Contains(done, "tool_calls") {
+		t.Errorf("with the file written it answers: %s", done)
 	}
 }
 

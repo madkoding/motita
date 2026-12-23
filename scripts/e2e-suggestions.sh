@@ -9,11 +9,24 @@
 #   4. after a gateway RESTART the answer and that turn are still there, so the web page can draw
 #      the same marks and the "Applying suggestions" label after a reload.
 #
+# It runs once in each mode of the agent: the phased loop, and direct mode (agent.direct), where the
+# model answers with tool calls whose arguments arrive in pieces. In both the first attempt is wrong and
+# the anchor sends it back.
+#
 # No browser and no container: what is checked is what the gateway keeps, which is what a page
 # reloaded from it draws (the drawing itself is covered by web/src/__tests__/suggestions.test.mjs).
 #
 #   ./scripts/e2e-suggestions.sh
+#   DIRECT=true ./scripts/e2e-suggestions.sh   (one mode only)
 set -uo pipefail
+
+if [ -z "${DIRECT:-}" ]; then
+  echo "######## the phased loop"
+  DIRECT=false "$0" || exit $?
+  echo
+  echo "######## direct mode"
+  DIRECT=true exec "$0"
+fi
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${OUT:-${TMPDIR:-/tmp}/motita-suggestions}"
@@ -58,7 +71,7 @@ task_source:
 anchor:
   kind: command
   command: sh
-  args: ["-c", "echo ANCHOR_OK"]
+  args: ["-c", "grep -q content-valid report.txt && echo ANCHOR_OK"]
   expect_exit: 0
   expect_output: "ANCHOR_OK"
   timeout: 30s
@@ -73,7 +86,7 @@ llm:
   timeout: 30s
   max_attempts: 1
 agent:
-  direct: false
+  direct: $DIRECT
   max_retries: 1
   workspace_dir: $OUT/work
   log_level: info
@@ -123,6 +136,9 @@ curl -s -N -X POST -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"task":"leave the report with the requested content"}' "$S/task" > "$OUT/first.sse"
 n="$(curl -s -H "$AUTH" "$S/checkpoints" | json 'len(d["checkpoints"][0]["outcome"]["report"].get("suggestions") or [])')"
 [ "$n" = "2" ] && ok "the report of turn 0 carries 2 suggestions" || bad "turn 0 has $n suggestions, want 2"
+got="$(cat "$OUT/work/sessions/$SID/report.txt" 2>/dev/null)"
+[ "$got" = "content-valid" ] && ok "the anchor sent the wrong content back and the run fixed it" \
+  || bad "report.txt holds '$got', want content-valid"
 
 echo "== 2. the answer is kept with the turn =="
 REQUEST=$'Apply these suggestions you made, and nothing else:\n- test the empty report: nothing checks it'
