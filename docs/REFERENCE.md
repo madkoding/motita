@@ -1334,6 +1334,8 @@ its address is given ten seconds to answer, since a VPN can take that long to fi
 nothing answers, the error says what to check there: that its gateway is running, answers the
 network (`motita gateway setup`) and that its firewall lets the port in. The other
 computer's own list of computers, its cookie exchange and its shutdown are not forwarded.
+Whatever comes back is sandboxed for the browser: a file opened from another computer is never
+less confined than on the computer it came from, and never runs as a page of this gateway.
 A connected computer whose token changed (or was revoked there) answers `502` with "connect it
 again", never `401`,
 so the page does not sign out of this gateway.

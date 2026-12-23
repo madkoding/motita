@@ -535,9 +535,10 @@ func (s *Server) handlePeerProxy(w http.ResponseWriter, r *http.Request) {
 		ModifyResponse: func(res *http.Response) error {
 			// No cookie of the other computer's, and its security headers once only: this
 			// gateway already set the same ones on the answer.
-			for _, h := range []string{"Set-Cookie", "Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy"} {
+			for _, h := range []string{"Set-Cookie", "X-Content-Type-Options", "Referrer-Policy"} {
 				res.Header.Del(h)
 			}
+			isolateProxied(w.Header(), res.Header)
 			if res.StatusCode == http.StatusUnauthorized {
 				// The other computer's token changed. Passed on as it is, the page would read it as
 				// its OWN credential refused and log out of this gateway.
@@ -551,6 +552,25 @@ func (s *Server) handlePeerProxy(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	proxy.ServeHTTP(w, r.WithContext(peers.WithPin(r.Context(), target.Cert)))
+}
+
+// isolateProxied puts the content policy on a proxied answer: ours is what this gateway sends, theirs
+// what the other computer sent, and a browser enforces every policy left in the two.
+//
+// What is proxied is shown under THIS gateway's origin, so nothing of the other computer's may ever
+// run as this gateway's page: every answer is sandboxed, whether or not the other computer (an older
+// version, or one that was taken over) asks for it. The page itself reads the API with fetch, which
+// no policy of an answer affects. A policy of its own with a sandbox (an artifact, an attachment) is
+// kept beside ours, so the answer is never less confined than when it is opened there.
+func isolateProxied(ours, theirs http.Header) {
+	const csp = "Content-Security-Policy"
+	if !strings.Contains(strings.Join(theirs.Values(csp), ";"), "sandbox") {
+		theirs.Del(csp)
+		ours.Set(csp, pageCSP+"; sandbox")
+		return
+	}
+	// The page shows an artifact in a frame of its own, which the page's policy would refuse.
+	ours.Set(csp, artifactCSP)
 }
 
 // errPeerToken is a connected computer that no longer accepts its token.
