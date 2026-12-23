@@ -37,11 +37,14 @@ export function useFollowEnd(open: boolean, tau = 110) {
     if (!el) {
       return;
     }
+    const theirs =
+      dragging.current || performance.now() - userAt.current < USER_SCROLL_MS;
+    if (pinned.current && !theirs) {
+      // The follower's own scroll: it changes nothing, so the box is not measured for it.
+      return;
+    }
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (
-      dragging.current ||
-      performance.now() - userAt.current < USER_SCROLL_MS
-    ) {
+    if (theirs) {
       pinned.current = gap < 24;
       // The reader has taken the scroll: whatever glide is under way stops with it.
       if (!pinned.current) {

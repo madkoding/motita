@@ -57,8 +57,13 @@ function scrollable(el, size) {
   el.__size = size;
   let top = 0;
   const max = () => Math.max(0, size.height - size.client);
+  // measures counts how many times the height was asked for: each one may lay the page out.
+  el.measures = 0;
   Object.defineProperty(el, "scrollHeight", {
-    get: () => size.height,
+    get: () => {
+      el.measures++;
+      return size.height;
+    },
     configurable: true,
   });
   Object.defineProperty(el, "clientHeight", {
@@ -180,6 +185,36 @@ for (const M of forms) {
     await c.set(msgs(5));
     glide();
     assert.equal(c.box.scrollTop, 4100);
+    await c.unmount();
+  });
+
+  test(`the glide measures the conversation once a frame, its own scrolls not at all`, async () => {
+    frames.clear();
+    const c = await chat(msgs(2));
+    glide();
+    clock += 5000;
+    c.size.height = 2600;
+    await c.set(msgs(3));
+    let ticks = 0;
+    c.box.measures = 0;
+    while (frames.pending && ticks < 400) {
+      clock += 16;
+      frames.flush(clock);
+      c.box.dispatchEvent(new window.Event("scroll"));
+      ticks++;
+    }
+    assert.equal(c.box.scrollTop, 2100);
+    assert.ok(ticks > 5);
+    assert.equal(c.box.measures, ticks);
+    // The reader's own scroll is measured, against where it started.
+    c.box.dispatchEvent(new window.WheelEvent("wheel", { deltaY: -40 }));
+    c.box.scrollTop = 1500;
+    c.box.dispatchEvent(new window.Event("scroll"));
+    assert.equal(c.box.measures, ticks + 1);
+    c.size.height = 3000;
+    await c.set(msgs(4));
+    glide();
+    assert.equal(c.box.scrollTop, 1500);
     await c.unmount();
   });
 
@@ -515,6 +550,25 @@ for (const M of forms) {
     d.out.current.stick();
     glide();
     assert.equal(d.el.scrollTop, 1200);
+    await d.unmount();
+  });
+
+  test(`a drawer's glide measures it once a frame`, async () => {
+    frames.clear();
+    const d = await drawer(true);
+    clock += 5000;
+    d.size.height = 1600;
+    d.out.current.stick();
+    let ticks = 0;
+    d.el.measures = 0;
+    while (frames.pending && ticks < 400) {
+      clock += 16;
+      frames.flush(clock);
+      d.el.dispatchEvent(new window.Event("scroll"));
+      ticks++;
+    }
+    assert.equal(d.el.scrollTop, 1400);
+    assert.equal(d.el.measures, ticks);
     await d.unmount();
   });
 
