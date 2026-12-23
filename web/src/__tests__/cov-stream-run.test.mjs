@@ -12,6 +12,7 @@ window.matchMedia = () => ({ matches: false });
 const { useRunState } = await source("useRunState.ts");
 const { useSessionList } = await source("useSessionList.ts");
 const { useStream } = await source("useStream.ts");
+const { openLink } = await source("runLink.ts");
 
 const enc = new TextEncoder();
 
@@ -368,6 +369,54 @@ test("leaving a session lets go of its run, which keeps going in the gateway", a
   await h.unmount();
 });
 
+test("an answer being written ends with its link: nothing of it is drawn in the next session, or after the run", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  try {
+    const b = body();
+    const m = await mount({ "POST /v1/sessions/s1/run": () => streamRes(b) });
+    const { h, cur } = m;
+    const texts = () => cur().rs.messages.map((x) => x.text);
+    const later = () => h.act(() => mock.timers.tick(2000));
+    await h.act(async () => {
+      void cur().stream.submit("hello");
+      await tick();
+    });
+    // The second snapshot waits for its draw when the reader opens another session.
+    await h.act(async () => {
+      b.push(ev("answer", { text: "of s1" }));
+      b.push(ev("answer", { text: "of s1, longer" }));
+      await tick();
+    });
+    assert.deepEqual(texts(), ["hello", "of s1"]);
+    await h.act(() => {
+      cur().stream.detach();
+      cur().rs.sessionRef.current = "s2";
+      cur().rs.clearConversation();
+    });
+    await later();
+    assert.deepEqual(texts(), [], "s2 shows nothing of s1");
+
+    // The same when the run on screen ends with a draw waiting.
+    const b2 = body();
+    m.routes["POST /v1/sessions/s2/run"] = () => streamRes(b2);
+    await h.act(async () => {
+      void cur().stream.submit("again");
+      await tick();
+    });
+    await h.act(async () => {
+      b2.push(ev("answer", { text: "half" }));
+      b2.push(ev("answer", { text: "half an answer" }));
+      await tick();
+    });
+    await h.act(() => cur().stream.finish());
+    await later();
+    assert.deepEqual(texts(), ["again"]);
+    await h.unmount();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("detach uses the stream's own session when the run's is not known", async () => {
   const m = await mount({});
   const { h, cur } = m;
@@ -375,7 +424,7 @@ test("detach uses the stream's own session when the run's is not known", async (
   // A run followed (not started) by this tab: only the link knows its session.
   await h.act(() => {
     cur().rs.runningRef.current = true;
-    cur().rs.linkRef.current = { sid: "s2", ctrl: new AbortController() };
+    openLink(cur().rs.linkRef, "s2");
   });
   await h.act(() => cur().stream.detach());
   assert.deepEqual(

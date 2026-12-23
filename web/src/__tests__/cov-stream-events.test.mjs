@@ -13,16 +13,22 @@ const {
   DRAFT_MIN_MS,
   DRAFT_MAX_MS,
 } = await source("streamEvents.ts");
+const { newDraft } = await source("runLink.ts");
 const watch = await source("sessionWatch.ts");
 
 // run mounts the run state and returns a way to send it events.
 async function run() {
   const hook = await renderHook(() => useRunState());
   let finished = 0;
+  const draft = newDraft();
   const rs = () => hook.result.current;
   const send = (name, payload) =>
     hook.act(() =>
-      handleStreamEvent({ rs: rs(), finish: () => finished++ }, name, payload),
+      handleStreamEvent(
+        { rs: rs(), draft, finish: () => finished++ },
+        name,
+        payload,
+      ),
     );
   return { hook, rs, send, finished: () => finished };
 }

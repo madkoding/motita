@@ -9,7 +9,7 @@ import {
   withoutDraft,
   type StreamPayload,
 } from "./streamEvents";
-import { cutLink, isLive, openLink, type RunLink } from "./runLink";
+import { cutLink, endDraft, isLive, openLink, type RunLink } from "./runLink";
 import { restartFollow, type RunState } from "./useRunState";
 import { withSession, type SessionList } from "./useSessionList";
 import type { Conversation } from "./useConversation";
@@ -139,7 +139,7 @@ function useReadStream(rs: RunState, finish: () => void) {
         ]);
         return;
       }
-      handleStreamEvent({ rs, finish }, name, payload);
+      handleStreamEvent({ rs, draft: link.draft, finish }, name, payload);
     },
     [finish],
   );
@@ -331,7 +331,10 @@ export function useStream({ api, rs, lists, conv, setState, setToast }: Deps) {
     // its answer.
     rs.setApproval(typedCommandOnly);
     // An answer still being written when the run ended without one (stopped, cut off) is not an
-    // answer: it goes.
+    // answer: it goes, and so does the draw of it that was waiting.
+    if (linkRef.current) {
+      endDraft(linkRef.current.draft);
+    }
     rs.setMessages(withoutDraft);
     setState("ready");
     // The agents' final states and costs, as the gateway has them now that the run is over.
