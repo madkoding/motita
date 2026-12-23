@@ -80,13 +80,20 @@ var gitDiffStat = gitx.DiffStat
 // workLog.evidence. What changed since the task began is read from the baseline snapshot when the
 // run took one; without it the writes the run made are the record.
 func (r *taskRun) evidence(extra string) string {
-	diff := ""
-	if r.from.before != nil {
-		if out, err := gitDiffStat(r.ctx, r.from.before.dir, r.from.before.snap); err == nil {
-			diff = out
-		}
+	return r.workLog.evidence(r.mem.checkRecords(), r.from.diffStat(r.ctx), extra)
+}
+
+// diffStat is what changed since the run began, in the words of git diff --stat; nothing when that is
+// not known.
+func (p *startPoint) diffStat(ctx context.Context) string {
+	if p.before == nil {
+		return ""
 	}
-	return r.workLog.evidence(r.mem.checkRecords(), diff, extra)
+	out, err := gitDiffStat(ctx, p.before.dir, p.before.snap)
+	if err != nil {
+		return ""
+	}
+	return out
 }
 
 // auditClaim reads a claim of "done" against the success criteria and reports whether it was sent

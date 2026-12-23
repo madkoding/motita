@@ -268,11 +268,14 @@ the phases above. The sandbox, the policy and the approvals are the same, and so
   request stays word for word. `llm.session` sets the limit and when that happens, as it does for a
   conversation; a model motita does not know is taken for one of 128k tokens, and a conversation the
   provider refuses as too long is summarised then.
+- After a change that passed, the `summary` model writes the task's report (changes, checks, risks,
+  suggestions, lessons) from what the run did, with `prompts.synthesize`; blank that prompt to have
+  none. The answer stays the one the model gave.
 - What each round did is kept with the turn, so a run started again after a restart goes on from it.
 
 Direct mode does not read `agent.subtask_depth`, `agent.subtask_retries`, `agent.criteria_audit`,
-`agent.assume_first`, `agent.quick_plan` or `prompts`: they belong to the phases. A configuration that
-changes one of them gets a warning in the log when it is loaded.
+`agent.assume_first`, `agent.quick_plan` or the other `prompts`: they belong to the phases. A
+configuration that changes one of them gets a warning in the log when it is loaded.
 
 ---
 

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -22,10 +23,14 @@ func loud(n, bytes int) [][]llm.StreamChunk {
 	return turns
 }
 
-// summarisedBy makes the runs of e summarise with a model that gives this answer, a status and a body.
-func summarisedBy(t *testing.T, e *fixture, status int, account string) {
+// summarisedBy makes the runs of e summarise with a model that gives this answer, a status and a body,
+// and returns what that model is asked.
+func summarisedBy(t *testing.T, e *fixture, status int, account string) *[]string {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked = append(asked, string(body))
 		w.WriteHeader(status)
 		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, account)
 	}))
@@ -40,6 +45,7 @@ func summarisedBy(t *testing.T, e *fixture, status int, account string) {
 		}
 		return nil
 	})
+	return &asked
 }
 
 // tooLong is a provider refusing the conversation for its length.

@@ -115,6 +115,8 @@ type directRun struct {
 	broke int
 	// trail is what each round did, one line each, kept with the turn (see noteTrail).
 	trail []string
+	// log is what the run did and printed, for the report on it (see directreport.go).
+	log workLog
 	stallWatch
 }
 
@@ -214,6 +216,7 @@ func (r *directRun) step() bool {
 		r.again, r.partial = 0, ""
 		outs := r.a.directRunAll(r.ctx, reply.Calls, r.mem, r.res.Attempts)
 		stalled := r.stalled(reply.Calls, outs)
+		r.logRound(reply.Calls, outs)
 		r.deliver(outs)
 		for i, out := range outs {
 			r.talk.Append(llm.Message{Role: "tool", Content: truncateMiddle(out, roundDetailOutput),
@@ -339,6 +342,7 @@ func (r *directRun) answer(text string) bool {
 	}
 	r.res.Pass, r.res.Reason = true, v.Reason+r.mem.unproven()
 	a.report("task finished: %s", v.Reason)
+	r.account(v)
 	return true
 }
 

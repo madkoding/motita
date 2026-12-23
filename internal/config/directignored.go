@@ -6,6 +6,8 @@ import "log/slog"
 // (agent.direct) does not read: they belong to the phases it does not have.
 func (c Config) IgnoredInDirect() []string {
 	def := Default()
+	// The synthesis writes the report of a direct run too.
+	def.Prompts.Synthesize = c.Prompts.Synthesize
 	var ignored []string
 	for _, k := range []struct {
 		name string

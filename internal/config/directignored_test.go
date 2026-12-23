@@ -39,6 +39,9 @@ func TestSettingsThatDirectModeIgnoresAreNamed(t *testing.T) {
 	if got := load("agent:\n  max_retries: 3\n"); got != "" {
 		t.Errorf("a setting direct mode reads was named: %q", got)
 	}
+	if got := load("prompts:\n  synthesize:\n    user: mine\n"); got != "" {
+		t.Errorf("the prompt of the report was named: %q", got)
+	}
 	if got := load(strings.Replace(set, "agent:\n", "agent:\n  direct: false\n", 1)); got != "" {
 		t.Errorf("the phased loop reads them all: %q", got)
 	}
