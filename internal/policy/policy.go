@@ -145,8 +145,9 @@ type Mode struct {
 // it" is the difference between work and damage, and it is the only judgement here that
 // needs to know where.
 func (m Mode) DecisionFor(command string, args []string, dir string) Decision {
-	d := m.fullDiskDecision(m.decisionFor(command, args, dir), args)
-	if printing[baseName(command)] {
+	name := baseName(command)
+	d := m.codeOnGit(m.fullDiskDecision(m.decisionFor(command, args, dir), args), name, args, dir)
+	if printing[name] {
 		args = slices.DeleteFunc(slices.Clone(args), expandsVariable)
 	}
 	return m.unconfinedDecision(d, args, dir)
@@ -240,6 +241,9 @@ func (m Mode) writerDecision(command, name string, args []string, dir string) De
 		return Decision{Ask, fmt.Sprintf("%q can reach outside this machine or change the system "+
 			"as a whole, which is not something a task should do unannounced", baseName(command)),
 			categoryExternalEffect, false}
+	}
+	if d, hit := m.gitInternals(fmt.Sprintf("%q", name), writeTargets(name, args), dir); hit {
+		return d
 	}
 	if d, hit := writingForm(command, args, dir); hit {
 		return d
@@ -1018,6 +1022,9 @@ func (m Mode) redirectTarget(writes bool, target, dir string) Decision {
 			Rule:      "mandatory-system-write",
 			Mandatory: true,
 		}
+	}
+	if d, hit := m.gitInternals("the line", []string{target}, dir); hit {
+		return d
 	}
 	if expandsVariable(target) {
 		return unresolvedTarget("the line", target)

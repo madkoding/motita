@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/madkoding/motita/internal/protect"
 )
 
 // pythons are the names a Python interpreter is run under.
@@ -144,7 +146,7 @@ func pythonInlineDecision(name, code string, rest []string, dir string) (Decisio
 		}
 	}
 	for _, p := range paths {
-		if firstOutside([]string{p}, dir) != "" || privatePath(p) {
+		if firstOutside([]string{p}, dir) != "" || protect.Secret(p) {
 			return Decision{}, false
 		}
 	}

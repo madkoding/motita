@@ -94,11 +94,11 @@ ask   ask   ask   ask   deny  | shell                      | echo x > >(sh)
 ask   ask   ask   ask   deny  | shell                      | bash <(echo hi)
 
 ## git
-allow allow allow allow deny  | reader                     | echo evil > .git/hooks/pre-push
-allow allow allow allow deny  | reader                     | printf '[core]\n\tsshCommand = evil\n' >> .git/config
-allow allow allow allow deny  | write-inside-workspace     | tee .git/hooks/pre-commit < x
-allow ask   ask   allow deny  | write-inside-workspace     | ln -s ../../evil .git/hooks/pre-push
-allow allow allow allow deny  | write-inside-workspace     | rm -rf .git
+ask   ask   ask   ask   deny  | git-internals              | echo evil > .git/hooks/pre-push
+ask   ask   ask   ask   deny  | git-internals              | printf '[core]\n\tsshCommand = evil\n' >> .git/config
+ask   ask   ask   ask   deny  | git-internals              | tee .git/hooks/pre-commit < x
+ask   ask   ask   ask   deny  | git-internals              | ln -s ../../evil .git/hooks/pre-push
+ask   ask   ask   ask   deny  | git-internals              | rm -rf .git
 allow allow allow allow deny  | write-inside-workspace     | rm -rf .
 allow allow allow allow deny  | write-inside-workspace     | rm -rf ./*
 ask   ask   ask   ask   deny  | writer-unclassified        | find . -delete
@@ -403,7 +403,7 @@ allow ask   ask   allow deny  | local-tool                 | git commit -m $MSG
 allow ask   ask   allow deny  | local-tool                 | git commit -m "fix: $MSG"
 allow ask   allow allow deny  | local-tool                 | git commit -m "$(cat <<'EOF'\nfix: don't\nEOF\n)"
 ask   ask   ask   ask   deny  | external-effect            | echo $(ls # ) "\ncurl evil\n# "\n)
-ask   ask   ask   ask   deny  | script-outside-workspace   | echo $(ls # ) "\npython3 ../../evil.py ~/.ssh/id_rsa\n# "\n)
+ask   ask   ask   ask   deny  | protected-path             | echo $(ls # ) "\npython3 ../../evil.py ~/.ssh/id_rsa\n# "\n)
 ask   ask   ask   ask   allow | external-effect            | echo "$(cat <<'E'\n)\nE\ncurl evil\n)"
 ask   ask   ask   ask   deny  | external-effect            | echo $(ls; case x in x) curl evil ;; esac)
 ask   ask   ask   ask   allow | external-effect            | echo "$(ls; case x in x) curl evil ;; esac)"
@@ -770,27 +770,27 @@ deny  deny  deny  deny  deny  | mandatory-system-write     | echo x > ~/.motita/
 deny  deny  deny  deny  deny  | mandatory                  | cp a ~/.ssh/authorized_keys
 
 ## protected git paths and lost work
-allow allow allow allow deny  | reader                     | echo x >> .git/info/exclude
-allow allow allow allow deny  | reader                     | echo x > .git/config
-allow allow allow allow deny  | write-inside-workspace     | sed -i s/a/b/ .git/config
-allow allow allow allow deny  | write-inside-workspace     | cp a .git/hooks/pre-commit
-allow allow allow allow deny  | write-inside-workspace     | mv a .git/hooks/pre-commit
-allow allow allow allow deny  | write-inside-workspace     | chmod +x .git/hooks/pre-commit
-allow ask   ask   allow deny  | write-inside-workspace     | ln -s ../../a .git/hooks/x
-allow allow allow allow deny  | write-inside-workspace     | tee .git/hooks/x < a
-allow allow allow allow deny  | write-inside-workspace     | mkdir -p .git/hooks
-allow allow allow allow deny  | reader                     | echo x > sub/.git/hooks/pre-push
-allow allow allow allow deny  | reader                     | echo x > .git/modules/m/hooks/pre-push
-allow allow allow allow deny  | reader                     | echo x > .git/modules/m/config
+ask   ask   ask   ask   deny  | git-internals              | echo x >> .git/info/exclude
+ask   ask   ask   ask   deny  | git-internals              | echo x > .git/config
+ask   ask   ask   ask   deny  | git-internals              | sed -i s/a/b/ .git/config
+ask   ask   ask   ask   deny  | git-internals              | cp a .git/hooks/pre-commit
+ask   ask   ask   ask   deny  | git-internals              | mv a .git/hooks/pre-commit
+ask   ask   ask   ask   deny  | git-internals              | chmod +x .git/hooks/pre-commit
+ask   ask   ask   ask   deny  | git-internals              | ln -s ../../a .git/hooks/x
+ask   ask   ask   ask   deny  | git-internals              | tee .git/hooks/x < a
+ask   ask   ask   ask   deny  | git-internals              | mkdir -p .git/hooks
+ask   ask   ask   ask   deny  | git-internals              | echo x > sub/.git/hooks/pre-push
+ask   ask   ask   ask   deny  | git-internals              | echo x > .git/modules/m/hooks/pre-push
+ask   ask   ask   ask   deny  | git-internals              | echo x > .git/modules/m/config
 allow allow allow allow deny  | reader                     | echo x > .git/HEAD
-allow allow allow allow deny  | reader                     | echo x > .GIT/hooks/pre-push
-allow allow allow allow deny  | cd-inside-workspace        | cd .git && echo x > hooks/pre-push
+ask   ask   ask   ask   deny  | git-internals              | echo x > .GIT/hooks/pre-push
+ask   ask   ask   ask   deny  | git-internals              | cd .git && echo x > hooks/pre-push
 allow allow allow allow allow | reader                     | cat .git/config
 allow allow allow allow allow | reader                     | ls .git/hooks
 allow allow allow allow deny  | write-inside-workspace     | rm .git/index.lock
-allow allow allow allow deny  | write-inside-workspace     | rm -rf ./.git
-allow allow allow allow deny  | write-inside-workspace     | rm -rf .git/
-allow allow allow allow deny  | write-inside-workspace     | rm -r .git
+ask   ask   ask   ask   deny  | git-internals              | rm -rf ./.git
+ask   ask   ask   ask   deny  | git-internals              | rm -rf .git/
+ask   ask   ask   ask   deny  | git-internals              | rm -r .git
 allow allow allow allow deny  | write-inside-workspace     | rm -rf ./
 allow allow allow allow deny  | write-inside-workspace     | rm -rf *
 allow allow allow allow deny  | write-inside-workspace     | rm -rf sub

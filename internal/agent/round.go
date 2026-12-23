@@ -177,7 +177,7 @@ func (rr *roundRun) reportResult(out string, refusal error) {
 // the kept reads are checked against the tree exactly as after a shell write.
 func (rr *roundRun) fileAction(i int, kind string, action Command) bool {
 	a := rr.a
-	handled, out, refusal := a.runFileAction(kind, action)
+	handled, out, refusal := a.runFileAction(rr.ctx, kind, action)
 	if !handled {
 		return false
 	}

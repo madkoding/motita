@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/madkoding/motita/internal/protect"
 )
 
 // Without confinement a reader that names a path outside the workspace, or among the user's keys,
@@ -137,8 +139,8 @@ func TestPathOperandAndPrivatePath(t *testing.T) {
 		"a/.SSH/x": true, `C:\Users\u\.motita\auth`: true, ".motita/anchor": false, ".motita": false,
 		"src/a.go": false, ".netrc": true,
 	} {
-		if got := privatePath(p); got != want {
-			t.Errorf("privatePath(%q) = %v, want %v", p, got, want)
+		if got := protect.Secret(p); got != want {
+			t.Errorf("protect.Secret(%q) = %v, want %v", p, got, want)
 		}
 	}
 }

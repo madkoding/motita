@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/madkoding/motita/internal/policy"
 	"github.com/madkoding/motita/internal/shellread"
 )
 
@@ -197,6 +198,18 @@ func TestAnActionThatIsNotAShellLineHasAKeyOfItsOwn(t *testing.T) {
 		keys, ok := KeysOf(c.rule, c.line, work)
 		if ok != (c.want != "") || ok && (len(keys) != 1 || keys[0] != Key{c.rule, c.want}) {
 			t.Errorf("KeysOf(%s, %q) = %v, %v; want %q", c.rule, c.line, keys, ok, c.want)
+		}
+	}
+}
+
+// TestNoYesCoversTheKeysNorWhatGitRuns: those two questions are asked every time, alone or in a line.
+func TestNoYesCoversTheKeysNorWhatGitRuns(t *testing.T) {
+	dir := t.TempDir()
+	for _, line := range []string{"cp a .git/hooks/pre-push", "cp a /elsewhere/.ssh/config", "touch /elsewhere/x && cp a .git/config"} {
+		for _, rule := range []string{policy.GitInternalsRule, policy.SecretsRule, "write-outside-workspace"} {
+			if keys, ok := KeysOf(rule, line, dir); ok {
+				t.Errorf("%s %q: %v", rule, line, keys)
+			}
 		}
 	}
 }

@@ -37,8 +37,9 @@ var strictest = policy.Mode{Enforce: true, Unconfined: true}
 // any, and it is asked about each time.
 func KeysOf(rule, command, dir string) ([]Key, bool) {
 	switch rule {
-	case "", mcpElicitRule, "shell-line":
-		// A question of a server is new each time, and a line another shell reads cannot be taken apart.
+	case "", mcpElicitRule, "shell-line", policy.GitInternalsRule, policy.SecretsRule:
+		// A question of a server is new each time, a line another shell reads cannot be taken apart, and
+		// what git is told to run and the person's keys are worth reading every time.
 		return nil, false
 	case mcpRule:
 		return mcpKeys(command)
@@ -60,7 +61,8 @@ func KeysOf(rule, command, dir string) ([]Key, bool) {
 			continue
 		}
 		program, ok := shapeOf(p.Words)
-		if !ok || p.Decision.Verdict == policy.Deny {
+		if !ok || p.Decision.Verdict == policy.Deny || p.Decision.Rule == policy.GitInternalsRule ||
+			p.Decision.Rule == policy.SecretsRule {
 			return nil, false
 		}
 		k := Key{p.Decision.Rule, program}

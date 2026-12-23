@@ -238,9 +238,7 @@ func (j *judge) simple(c *shellread.Command, lookup shellread.Lookup, filled boo
 		return
 	}
 	name, args := words[0], words[1:]
-	here := j.vars.placeAt(j.vars.order[c])
-	m := j.mode
-	m.at = &place{here.dir, here.certain && j.vars.stays(c) && !j.trapped}
+	m := j.modeAt(c)
 	if name == "trap" {
 		j.trap(c, args)
 		return
@@ -266,6 +264,14 @@ func (j *judge) simple(c *shellread.Command, lookup shellread.Lookup, filled boo
 		d = powerShellVerdict(d, words)
 	}
 	j.add(d, words)
+}
+
+// modeAt is the mode with where in the line's movements the command runs.
+func (j *judge) modeAt(c *shellread.Command) Mode {
+	here := j.vars.placeAt(j.vars.order[c])
+	m := j.mode
+	m.at = &place{here.dir, here.certain && j.vars.stays(c) && !j.trapped}
+	return m
 }
 
 // assignment judges one `NAME=value`: on its own, or in front of the program in words.
@@ -353,7 +359,7 @@ func (j *judge) redirects(c *shellread.Command, lookup shellread.Lookup) {
 		fields, ok := r.Target.Fields(lookup)
 		j.vars.tooMany = j.vars.tooMany || !ok
 		for _, target := range fields {
-			d := j.mode.redirectTarget(r.Writes(), target, j.dir)
+			d := j.modeAt(c).redirectTarget(r.Writes(), target, j.dir)
 			if j.mode.PowerShell {
 				d = powerShellVerdict(d, []string{target})
 			}

@@ -3,6 +3,8 @@ package policy
 import (
 	"fmt"
 	"strings"
+
+	"github.com/madkoding/motita/internal/protect"
 )
 
 // What changes when nothing confines a command (Mode.Unconfined).
@@ -19,7 +21,7 @@ import (
 //     whoever wrote the repository, and it can read `~/.motita/auth` as easily as `cat` can.
 //     The operator may keep these silent (Mode.TrustUnconfinedRuns);
 //   - a command that names a path outside the workspace or among the user's keys
-//     (privateDirs): `Get-Content ~/.motita/auth/x`, `Select-String -Path ~/.ssh/*`,
+//     (protect.Secret): `Get-Content ~/.motita/auth/x`, `Select-String -Path ~/.ssh/*`,
 //     `cp ../../.ssh/id_rsa .`, `git log --output=../../x`.
 //
 // What stays inside the workspace is still silent: reading and writing the project is the work.
@@ -30,18 +32,6 @@ var unconfinedRuns = map[string]bool{
 	// `bash evil.sh` runs the same file `./evil.sh` does (project-local), so it is asked about the same way.
 	"project-script": true,
 }
-
-// privateDirs are the directories, wherever they are, that hold a person's keys and logins. They
-// are named so a workspace that contains one (a home directory opened as the workspace) does not
-// make its keys part of the work.
-var privateDirs = map[string]bool{
-	".ssh": true, ".gnupg": true, ".aws": true, ".azure": true, ".kube": true, ".docker": true,
-	".git-credentials": true, ".netrc": true, "_netrc": true,
-}
-
-// motitaPrivate are the entries of motita's own home (`~/.motita`) that hold its logins and keys.
-// A project's `.motita` directory (its anchor, its skills) is the project's and stays readable.
-var motitaPrivate = map[string]bool{"auth": true, "motita.env": true, "motita.yaml": true}
 
 // printing are the programs that only repeat what they are given: a value in it is a text, not a file
 // they would open.
@@ -111,25 +101,10 @@ func (m Mode) unconfinedOutside(p, dir string) bool {
 	}
 	if m.FullDisk {
 		// The whole disk is the work: only the user's keys stay a question.
-		return privatePath(p)
+		return protect.Secret(p)
 	}
 	if m.PowerShell && windowsPath(p) {
 		return true
 	}
-	return firstOutside([]string{p}, dir) != "" || privatePath(p)
-}
-
-// privatePath reports whether p passes through a directory that holds keys or logins.
-func privatePath(p string) bool {
-	parts := strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' })
-	for i, part := range parts {
-		part = strings.ToLower(part)
-		if privateDirs[part] {
-			return true
-		}
-		if part == ".motita" && i+1 < len(parts) && motitaPrivate[strings.ToLower(parts[i+1])] {
-			return true
-		}
-	}
-	return false
+	return firstOutside([]string{p}, dir) != "" || protect.Secret(p)
 }

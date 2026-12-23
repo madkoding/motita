@@ -42,6 +42,7 @@ import (
 	"github.com/madkoding/motita/internal/gitx"
 	"github.com/madkoding/motita/internal/gpgagent"
 	"github.com/madkoding/motita/internal/logx"
+	"github.com/madkoding/motita/internal/protect"
 )
 
 // osHooks are the operating-system operations of the parent process whose
@@ -398,14 +399,43 @@ func (s *Sandbox) Run(ctx context.Context, p execx.Request) (string, bool, int, 
 		return "", false, -1, err
 	}
 	defer run.cleanup()
+	undo := s.guardGit(p, run.workDir)
 
 	out, truncated, code, err := s.launch(ctx, s.executable, run.args, run.workDir, timeout, maxOutput, run.limits)
 	out = s.maskSecrets(out)
 	if code != 0 {
 		out = s.withFailureHint(out, run.confined, run.tempDir)
 	}
-	return out, truncated, code, err
+	return withUndone(out, undo()), truncated, code, err
 }
+
+// guardGit keeps the hooks and the configuration of git as they are while a command nobody approved
+// runs: what it returns, called once the command is gone, puts back what git would obey and names it
+// (see protect.Watch). A command the user approved may change them, and so may one with the policy off.
+func (s *Sandbox) guardGit(p execx.Request, workDir string) (undo func() []string) {
+	if p.Approved || p.Unconfined {
+		return protect.Watch()
+	}
+	return protect.Watch(s.base, workDir, s.Home())
+}
+
+// withUndone tells the model, after the command's output, which of its changes were undone.
+func withUndone(out string, undone []string) string {
+	if len(undone) == 0 {
+		return out
+	}
+	const shown = 5
+	list := strings.Join(undone[:min(shown, len(undone))], ", ")
+	if len(undone) > shown {
+		list += fmt.Sprintf(" and %d more", len(undone)-shown)
+	}
+	return strings.TrimRight(out, "\n") + "\n" + fmt.Sprintf(undoneNote, list) + "\n"
+}
+
+// undoneNote explains a change that was undone, and the way to make it.
+const undoneNote = "motita: undone: %s. These files say what git runs, also outside this sandbox, so only a command " +
+	"the user approves may change them; what was written was kept aside, under motita-undone. If the task needs the " +
+	"change, make it with a command that names the file (or `git config`), so the user is asked."
 
 // preparedRun is a command made ready for the isolation child: the arguments that hand it its
 // spec, where it runs, and the temporary directory cleanup removes once it is over.
@@ -549,8 +579,22 @@ func (s *Sandbox) withFailureHint(out string, confinedRun bool, tempDir string) 
 	if confinedRun && refusedSystemTemp(out) {
 		return strings.TrimRight(out, "\n") + "\n" + fmt.Sprintf(tempHint, tempDir) + "\n"
 	}
+	if confinedRun && refusedWrite(out) && s.holdsSecrets() {
+		return strings.TrimRight(out, "\n") + "\n" + secretsHint + "\n"
+	}
 	return out
 }
+
+// holdsSecrets reports whether the working directory has something in it that commands may not read.
+func (s *Sandbox) holdsSecrets() bool {
+	return slices.ContainsFunc(s.hiddenPaths([]string{"/"}), func(h string) bool { return pathUnder(h, []string{s.base}) })
+}
+
+// secretsHint explains the price of a workspace that holds keys. The kernel's rules only grant, so what
+// is granted there is each thing that was in it, and not the folder.
+const secretsHint = "motita: this working directory holds keys or logins (it is a home directory), so a command nobody " +
+	"approved can change what is in its folders but not add an entry directly to it, nor to a folder that holds a " +
+	"key. Create the file with write_file, or work in a subfolder."
 
 // tempHint says where a confined command can put temporary files. A model's habit is /tmp, which
 // is shared with every other program of the machine and so is not among the write roots: the kernel
@@ -564,6 +608,11 @@ func refusedSystemTemp(out string) bool {
 	if !strings.Contains(out, "/tmp/") {
 		return false
 	}
+	return refusedWrite(out)
+}
+
+// refusedWrite reports whether out says the kernel refused something.
+func refusedWrite(out string) bool {
 	lower := strings.ToLower(out)
 	return strings.Contains(lower, "permission denied") || strings.Contains(lower, "read-only file system") ||
 		strings.Contains(lower, "operation not permitted")
@@ -614,6 +663,8 @@ func (s *Sandbox) confine(spec *Spec, workDir, tempDir string) {
 	spec.HiddenPaths = s.hiddenPaths(spec.WriteRoots)
 	spec.ReadRoots = s.readRoots(workDir)
 	spec.PrivatePaths = s.privatePaths()
+	// They are only inside a write root when the workspace holds the tools directory (a home).
+	spec.ReadonlyPaths = s.readonlyToolPaths()
 }
 
 // readonlyToolPaths are the tools directory's bin directories: <tools>/bin and <tools>/tools,
@@ -755,8 +806,10 @@ func (s *Sandbox) HiddenPaths() []string {
 // hiddenPaths are the paths a confined command may not read: the ones it was given, and the
 // user's git credential stores, which hold the same kind of token as motita's logins. Left out is
 // any that holds a directory the command writes, which would leave it writing where it cannot
-// read, and any inside one: the command could move it to a readable name, and a file in the
-// workspace is the project's own.
+// read. Inside a directory the command writes only the person's own keys and logins stay hidden
+// (protect.Secret): a home directory chosen as the workspace does not hand them over (see
+// readableRoots and writeGrantRoots, which leave them out of what is granted), while a
+// configuration in the workspace, with what lies beside it, is the project's.
 func (s *Sandbox) hiddenPaths(roots []string) []string {
 	candidates := append([]string(nil), s.op.HiddenPaths...)
 	if s.op.GitHome != "" {
@@ -775,7 +828,8 @@ func (s *Sandbox) hiddenPaths(roots []string) []string {
 		skip := !filepath.IsAbs(h)
 		for _, root := range roots {
 			root = filepath.Clean(root)
-			skip = skip || strings.HasPrefix(root+"/", h+"/") || strings.HasPrefix(h, root+"/")
+			skip = skip || strings.HasPrefix(root+"/", h+"/") ||
+				strings.HasPrefix(h, root+"/") && !protect.Secret(h)
 		}
 		if !skip {
 			hidden = append(hidden, h)
@@ -1042,6 +1096,15 @@ func (s *Sandbox) Readable(path string) bool {
 		return true
 	}
 	return !pathUnder(path, s.privatePaths())
+}
+
+// Writable reports whether a command of this sandbox that nobody approved is let write path, as far as
+// the paths kept from every one of them go: motita's configuration and logins, the keys, and on the
+// whole disk the programs of the tools directory. Whether path is in the workspace is not its question.
+// It is what motita's own file actions answer by. path is absolute and already resolved.
+func (s *Sandbox) Writable(path string) bool {
+	path = filepath.Clean(path)
+	return !pathUnder(path, s.hiddenPaths([]string{"/"})) && !pathUnder(path, s.readonlyToolPaths())
 }
 
 // pathUnder reports whether p is one of targets or inside one.
