@@ -1,0 +1,234 @@
+/* ─── Scheduled tasks panel ───────────────────────────────────────
+ * One form and one list, which a phone has no room to show side by side.
+ * Below 768px the panel keeps the column it always was - tasks first,
+ * then the form - and the list scrolls on its own (45vh) so a long set
+ * never pushes the Create form out of reach.
+ *
+ * From 768px up there IS room for both, so the panel widens and the form
+ * takes the LEFT column with the tasks on the right, which is the order a
+ * person works in: write the task, watch it land in the list beside it.
+ * Both blocks are PLACED by `grid-row` there, so the two columns start on
+ * the same line whatever order the markup uses - the DOM keeps the phone's
+ * order and neither layout needs its own copy of the markup.
+ *
+ * Only the list scrolls on a desktop (the panel is capped to the viewport),
+ * so the form stays anchored instead of sliding away under a long set.
+ *
+ * Plain CSS on purpose: these are geometry declarations, and the Tailwind
+ * utilities this project's config disables emit nothing. */
+.tasks-heading {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--t4);
+  margin: 0 0 0.5rem;
+}
+
+/* The cadence, as a tag: it is a setting, not the answer to "when does this
+ * fire next", so it is small, recessed and never the row's headline. */
+.task-tag {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(39, 90, 119, 0.23);
+  border: 1px solid rgb(var(--accent-rgb) / 0.22);
+  color: var(--c-sky);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* The skill library's badges. Same shape as .task-tag and deliberately a
+ * separate class: a badge that is neutral (which provenance wrote this) must
+ * not be repainted whenever somebody restyles the scheduled-task cadence. */
+.skill-tag {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: rgba(51, 51, 55, 0.36);
+  border: 1px solid rgb(var(--ov-rgb) / 0.12);
+  color: var(--t3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* stale: the curator has marked it unused. It is a warning, not an error: the
+ * document is still there and still readable, so it is amber. */
+.skill-tag-warn {
+  background: rgba(91, 63, 32, 0.34);
+  border-color: rgba(240, 160, 64, 0.28);
+  color: var(--c-amber);
+}
+
+/* pinned: the user's own decision, so it carries the accent, and it is the one
+ * badge that is a promise rather than a description. */
+.skill-tag-accent {
+  background: rgba(38, 89, 118, 0.28);
+  border-color: rgb(var(--accent-rgb) / 0.28);
+  color: var(--c-sky);
+}
+
+/* off: the user turned it off. A NEUTRAL badge and not a warning — the document is
+ * exactly as good as it was, and the agent simply stops seeing it. The strikethrough is
+ * what makes it unmistakable at a glance in a list where the row is otherwise normal. */
+.skill-tag-off {
+  background: rgb(var(--ov-rgb) / 0.04);
+  border-color: rgb(var(--ov-rgb) / 0.08);
+  color: var(--t4);
+  text-decoration: line-through;
+}
+
+/* The document's body. The markdown rules are written for the transcript, which
+ * is set solid; a card needs its own measure, so the block is bounded and the
+ * overflow scrolls rather than pushing the modal's buttons off-screen. */
+.skill-body {
+  /* What is left of the modal's 80vh once the header, the meta line and the two
+   * buttons are counted, so the buttons stay on screen and the text scrolls. */
+  max-height: max(12rem, calc(80vh - 17rem));
+  max-height: max(12rem, calc(80dvh - 17rem));
+  overflow-y: auto;
+  background: rgb(0 0 0 / calc(var(--well-k) * 0.22));
+  /* A reading size, not the transcript's: a skill is a long document, and at the
+   * page's 16px in this wide face the headings and the code read as shouting. */
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+/* The headings are scaled for a document: the biggest is only a little over the
+ * text, and the bars are slimmer than the transcript's so a skill with many
+ * sections is not mostly decoration. */
+.skill-body .markdown-body h1,
+.skill-body .markdown-body h2,
+.skill-body .markdown-body h3,
+.skill-body .markdown-body h4,
+.skill-body .markdown-body h5,
+.skill-body .markdown-body h6 {
+  padding: 3px 8px;
+  margin: 10px 0 4px;
+  letter-spacing: 0;
+  line-height: 1.35;
+  border-left-width: 3px;
+}
+.skill-body .markdown-body h1:first-child {
+  margin-top: 0;
+}
+.skill-body .markdown-body h1 {
+  font-size: 1.08em;
+}
+.skill-body .markdown-body h2 {
+  font-size: 1.03em;
+}
+.skill-body .markdown-body h3 {
+  font-size: 0.98em;
+}
+.skill-body .markdown-body h4,
+.skill-body .markdown-body h5,
+.skill-body .markdown-body h6 {
+  font-size: 0.92em;
+}
+.skill-body .markdown-body p {
+  margin: 0 0 6px;
+  line-height: 1.6;
+}
+.skill-body .markdown-body li {
+  line-height: 1.6;
+}
+.skill-body .markdown-body ul,
+.skill-body .markdown-body ol {
+  margin: 2px 0 6px;
+}
+/* Inline code follows the sentence; a block scrolls sideways instead of
+ * wrapping, and is a notch smaller than the prose around it. */
+.skill-body .markdown-body code {
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.skill-body .markdown-body pre {
+  margin: 6px 0;
+  font-size: 0.82em;
+}
+.skill-body .markdown-body pre code {
+  font-size: 1em;
+  overflow-wrap: normal;
+}
+.skill-body .markdown-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The artifact viewer's .md reuses the skill document scale; its own box scrolls,
+ * so the skill card's height cap is lifted. */
+.skill-body.artifact-body {
+  max-height: none;
+}
+
+/* The countdown: the figure a person opens this panel to read, so it is the
+ * accent colour and monospaced (the digits must not reflow as they tick). */
+.task-countdown {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--color-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The phone's stacking, declared here rather than as a Tailwind `space-y-*`
+ * utility on .tasks-body: that utility's selector is `.tasks-body > * + *`,
+ * so it is the SIBLING's margin that separates the blocks - and it would
+ * survive into the desktop grid, where the gap is the whole separation and
+ * the columns must start on the same line. Same shape here, overridden by
+ * the query below on specificity rather than on source order. */
+.tasks-body > * + * {
+  margin-top: 1rem;
+}
+
+@media (min-width: 768px) {
+  .tasks-panel {
+    max-width: 56rem;
+    max-height: calc(100vh - 2rem);
+    display: flex;
+    flex-direction: column;
+  }
+  .tasks-head {
+    flex: 0 0 auto;
+  }
+  .tasks-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 1.25rem;
+  }
+  .tasks-body > .tasks-form {
+    grid-column: 1;
+    grid-row: 1;
+    margin-top: 0;
+    padding-top: 0;
+    border-top-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .tasks-body > .tasks-list-column {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid rgb(var(--ov-rgb) / 0.1);
+    padding-left: 1.25rem;
+  }
+  .tasks-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+  .tasks-foot {
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    min-width: 10rem;
+    align-self: flex-end;
+  }
+}

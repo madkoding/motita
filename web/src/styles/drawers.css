@@ -1,0 +1,742 @@
+/* ─── The terminal drawer ────────────────────────────────────────────
+ * A retro CRT screen that opens to the LEFT from a tab on the right edge. Closed, only the
+ * tab is visible; the panel is translated off-screen and `visibility` takes it out of the
+ * tab order and the hit-testing once the slide has finished. */
+
+/* The drawer's colour is a set of variables: green is the terminal, orange (.is-think) is the
+ * thinking drawer. Every effect below reads them, so the two are the same screen in two tints. */
+.term-drawer {
+  --tx-rgb: 126, 231, 135;
+  --tx-hi-rgb: 160, 255, 170;
+  --tx-main: var(--c-green);
+  --tx-dim: var(--k-4fae5a, #4fae5a);
+  --tx-bg: #050c07;
+  --tx-bar: #08150c;
+  --tx-tab-bg: #06120a;
+  --tx-tab-hover: #0a1c10;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(560px, 92%);
+  /* A CLOSED drawer sits ABOVE the open one (see .is-open below). The open panel
+     spans the full drawer width, which includes the 34px strip where the other
+     two tabs live, so at equal z-index it painted over them and they vanished
+     behind it. A closed drawer's panel is translated off-screen, so all that
+     shows of it is its tab — and that tab now stays on top. */
+  z-index: 13;
+  pointer-events: none;
+  transform: translateX(100%);
+  /* Closing accelerates out of view; opening (.is-open below) decelerates into it. */
+  transition: transform var(--motion-base) var(--ease-in);
+}
+.term-drawer.is-think {
+  --tx-rgb: 255, 159, 67;
+  --tx-hi-rgb: 255, 200, 140;
+  --tx-main: var(--k-ffa54a, #ffa54a);
+  --tx-dim: var(--k-c47a2c, #c47a2c);
+  --tx-bg: #0d0803;
+  --tx-bar: #170e05;
+  --tx-tab-bg: #120a03;
+  --tx-tab-hover: #1e1206;
+}
+/* Its tab sits above the terminal's, so the two never cover each other. */
+.term-drawer.is-think .term-tab {
+  top: calc(40% - 118px);
+}
+.term-drawer.is-think .term-tab.is-live .term-tab-label {
+  animation: thinkPulse 1.2s ease-in-out infinite;
+}
+@keyframes thinkPulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.think-entry {
+  margin-bottom: 12px;
+}
+.think-entry + .think-entry {
+  padding-top: 10px;
+  border-top: 1px dashed rgba(var(--tx-rgb), 0.2);
+}
+.think-text {
+  margin: 0;
+  font: inherit;
+  color: var(--k-ffdcb0, #ffdcb0);
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.think-entry.is-live .think-text::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 12px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  background: var(--tx-main);
+  animation: termBlink 1s steps(2, start) infinite;
+}
+/* The agents drawer: the same screen in cyan. Its tab sits below the terminal's. */
+.term-drawer.is-agents {
+  --tx-rgb: 121, 192, 255;
+  --tx-hi-rgb: 170, 215, 255;
+  --tx-main: var(--k-79c0ff, #79c0ff);
+  --tx-dim: var(--k-4a86bd, #4a86bd);
+  --tx-bg: #03080d;
+  --tx-bar: #061019;
+  --tx-tab-bg: #040c14;
+  --tx-tab-hover: #08182a;
+}
+.term-drawer.is-agents .term-tab {
+  top: calc(40% + 172px);
+}
+/* The interactive terminal: the same screen in violet, its tab right below the TTY's. */
+.term-drawer.is-pty {
+  --tx-rgb: 210, 150, 255;
+  --tx-hi-rgb: 230, 195, 255;
+  --tx-main: #d296ff;
+  --tx-dim: #9a6cc4;
+  --tx-bg: #0a050e;
+  --tx-bar: #130a1a;
+  --tx-tab-bg: #0e0714;
+  --tx-tab-hover: #1a0d24;
+}
+.term-drawer.is-pty .term-tab {
+  top: calc(40% + 82px);
+}
+.term-drawer.is-pty .term-tab.is-live .term-tab-label {
+  animation: thinkPulse 1.6s ease-in-out infinite;
+}
+.term-screen .term-pty-open {
+  margin: 12px 0 0;
+}
+.term-drawer.is-agents .term-tab.is-live .term-tab-count {
+  animation: thinkPulse 1.6s ease-in-out infinite;
+}
+.agent-row {
+  display: flex;
+  gap: 8px;
+  padding: 7px 4px;
+  border-bottom: 1px dashed rgba(var(--tx-rgb), 0.18);
+}
+.agent-row.is-done {
+  cursor: pointer;
+}
+.agent-row.is-done:hover {
+  background: rgba(var(--tx-rgb), 0.05);
+}
+.agent-state {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  color: var(--tx-main);
+}
+.agent-row.is-failed .agent-state {
+  color: var(--c-red);
+}
+.agent-row.is-cancelled .agent-state {
+  color: var(--tx-dim);
+}
+.agent-spin {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-top: 2px;
+  border: 1.5px solid rgba(var(--tx-rgb), 0.3);
+  border-top-color: var(--tx-main);
+  border-radius: 50%;
+  animation: agentSpin 0.8s linear infinite;
+}
+@keyframes agentSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.agent-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.agent-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+.agent-purpose {
+  min-width: 0;
+  color: var(--k-dcefff, #dcefff);
+  overflow-wrap: anywhere;
+}
+.agent-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 4px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tx-bg);
+  background: var(--tx-dim);
+  border-radius: 3px;
+}
+.agent-meta {
+  flex: none;
+  font-size: 10px;
+  color: var(--tx-dim);
+  font-variant-numeric: tabular-nums;
+}
+.agent-activity {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--tx-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-detail {
+  margin-top: 4px;
+  cursor: auto;
+}
+.agent-summary {
+  margin: 0;
+  font: inherit;
+  color: var(--k-b9dcff, #b9dcff);
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.agent-branch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 10px;
+}
+.agent-branch code {
+  color: var(--tx-main);
+  overflow-wrap: anywhere;
+}
+.agent-copy {
+  padding: 0 6px;
+  color: var(--tx-main);
+  border: 1px solid rgba(var(--tx-rgb), 0.45);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.agent-copy:hover {
+  background: rgba(var(--tx-rgb), 0.1);
+}
+/* The drawer's geometry is on .term-drawer above, with its colours. */
+.term-drawer.is-open {
+  transform: translateX(0);
+  z-index: 12;
+  transition: transform var(--motion-slow) var(--ease-out);
+}
+.term-tab {
+  position: absolute;
+  top: 40%;
+  left: -26px;
+  width: 26px;
+  padding: 7px 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--tx-main);
+  background: var(--tx-tab-bg);
+  border: 1px solid rgba(var(--tx-rgb), 0.45);
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+  box-shadow: -4px 0 14px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.term-tab:hover {
+  background: var(--tx-tab-hover);
+}
+.term-tab-label {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.term-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  background: var(--tx-bg);
+  /* The border is the DRAWER's own colour (green TTY, orange THINK, cyan AGENTS),
+     not a fixed one: each window's edge says which window it is. */
+  border: 1px solid rgba(var(--tx-rgb), 0.45);
+  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.6);
+  font-family: var(--font-mono);
+  color: var(--tx-main);
+  visibility: hidden;
+  transition: visibility 0s linear var(--motion-base);
+}
+.term-drawer.is-open .term-panel {
+  visibility: visible;
+  transition-delay: 0s;
+}
+.term-titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--tx-dim);
+  background: var(--tx-bar);
+  border-bottom: 1px solid rgba(var(--tx-rgb), 0.25);
+}
+.term-close {
+  color: var(--tx-dim);
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+.term-close:hover {
+  color: var(--tx-main);
+}
+.term-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  overflow: clip;
+}
+.term-screen {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 10px 12px 16px;
+  font-size: 11px;
+  line-height: 1.45;
+  /* Crisp text on a still screen: no halo and no flicker, so a long log reads like an editor. */
+  text-shadow: none;
+}
+/* The CRT effects (interlace, sweep, grain, vignette). Their layers stay in the markup but are
+   not drawn: a terminal that scans and crawls reads as a toy, and it cost a repaint every 80ms. */
+.term-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+}
+.term-fx-scan {
+  z-index: 2;
+  /* INTERLACED: a 4px cycle of two dark and two clear pixel rows. The animation below
+     moves it by half a cycle, so the rows that were dark become clear and back again: the
+     two fields of an interlaced picture drawn one after the other. */
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.17) 0,
+    rgba(0, 0, 0, 0.17) 2px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0) 4px
+  );
+  animation: termFields 0.08s steps(1, end) infinite;
+}
+/* The comb: on a real interlaced tube the fields land a fraction of a pixel apart, which
+   fringes every vertical edge. A faint second layer of alternate rows, offset sideways,
+   is what reads as that fringe. */
+.term-fx-scan::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(var(--tx-rgb), 0.025) 0,
+    rgba(var(--tx-rgb), 0.025) 1px,
+    rgba(0, 0, 0, 0) 1px,
+    rgba(0, 0, 0, 0) 2px
+  );
+  transform: translateX(1px);
+}
+@keyframes termFields {
+  0% {
+    background-position: 0 0;
+  }
+  50% {
+    background-position: 0 2px;
+  }
+}
+/* The rolling bar of a CRT refresh: a wide, faint band that travels down the screen. */
+.term-fx-sweep {
+  z-index: 3;
+  top: -30%;
+  bottom: auto;
+  height: 30%;
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--tx-rgb), 0) 0%,
+    rgba(var(--tx-rgb), 0.07) 55%,
+    rgba(var(--tx-hi-rgb), 0.13) 92%,
+    rgba(var(--tx-rgb), 0) 100%
+  );
+  animation: termSweep 7s linear infinite;
+}
+/* Film-grain noise: a fractal-noise tile, shifted in steps so it crawls like static. */
+.term-fx-noise {
+  z-index: 4;
+  opacity: 0.09;
+  mix-blend-mode: screen;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.5  0 0 0 0 1  0 0 0 0 0.55  0 0 0 1.4 -0.2'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+  background-size: 160px 160px;
+  animation: termNoise 0.6s steps(6) infinite;
+}
+/* The tube's curvature: the corners fall away, the middle stays clean. */
+.term-fx-vignette {
+  z-index: 5;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0) 62%,
+    rgba(0, 0, 0, 0.5) 100%
+  );
+}
+/* A CLOSED drawer runs none of its CRT effects. `visibility: hidden` stops the painting but not
+   the animations: the interlace (every 80ms), the noise, the sweep and the flicker kept restyling
+   three off-screen panels for the whole session. The tab's own pulse lives outside the panel and
+   keeps running. */
+.term-drawer:not(.is-open) .term-panel,
+.term-drawer:not(.is-open) .term-panel *,
+.term-drawer:not(.is-open) .term-panel *::after {
+  animation: none;
+}
+@keyframes termSweep {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(433%);
+  }
+}
+@keyframes termNoise {
+  0% {
+    background-position: 0 0;
+  }
+  17% {
+    background-position: -37px 21px;
+  }
+  34% {
+    background-position: 52px -44px;
+  }
+  51% {
+    background-position: -18px -63px;
+  }
+  68% {
+    background-position: 73px 30px;
+  }
+  85% {
+    background-position: -60px 48px;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+/* A barely-there brightness wobble; the deviation is a few percent so it never hurts. */
+@keyframes termFlicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  47% {
+    opacity: 1;
+  }
+  48% {
+    opacity: 0.955;
+  }
+  50% {
+    opacity: 1;
+  }
+  83% {
+    opacity: 0.975;
+  }
+}
+.term-entry {
+  margin-bottom: 10px;
+}
+.term-line {
+  color: var(--c-green);
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+.term-prompt {
+  color: var(--tx-main);
+  font-weight: 700;
+}
+.term-output {
+  margin: 2px 0 0;
+  font: inherit;
+  color: var(--k-b9ecc0, #b9ecc0);
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.term-status {
+  color: var(--tx-dim);
+  font-size: 10px;
+}
+.term-status.bad {
+  color: var(--c-red);
+}
+.term-status.running {
+  color: var(--k-e3c56a, #e3c56a);
+}
+.term-empty {
+  color: var(--tx-dim);
+}
+/* The prompt at the end of the terminal: the line a person types the next command in. It reads as
+   one more line of the screen, so it carries no box of its own. */
+.term-input-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  margin-top: 6px;
+}
+.term-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--tx-main);
+  text-shadow: inherit;
+  caret-color: var(--tx-main);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+.term-input::placeholder {
+  color: var(--tx-dim);
+}
+.term-input:disabled {
+  cursor: progress;
+}
+.term-input-line:focus-within .term-prompt {
+  font-weight: 700;
+}
+/* The way to a real terminal, and back: plain buttons on the violet screen. */
+.term-pty-open,
+.term-pty-end {
+  flex: none;
+  margin-left: auto;
+  margin-right: 8px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--tx-main);
+  background: rgba(var(--tx-rgb), 0.08);
+  border: 1px solid rgba(var(--tx-rgb), 0.45);
+  cursor: pointer;
+}
+.term-pty-open:hover,
+.term-pty-end:hover {
+  background: rgba(var(--tx-rgb), 0.18);
+}
+.term-pty-open:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+/* The interactive terminal fills the screen the history leaves; xterm draws inside it. */
+.term-pty {
+  position: absolute;
+  inset: 0;
+  padding: 8px 4px 8px 10px;
+}
+.term-pty .xterm {
+  height: 100%;
+}
+.term-pty .xterm-viewport {
+  background: transparent !important;
+}
+.term-screen[hidden] {
+  display: none;
+}
+.term-locked {
+  margin-top: 6px;
+  color: var(--tx-dim);
+}
+/* The button above a drawer's window: the older entries are not mounted until asked for. */
+.term-earlier {
+  display: block;
+  margin: 0 0 8px;
+  padding: 2px 6px;
+  color: var(--tx-dim);
+  font: inherit;
+  background: transparent;
+  border: 1px dashed rgba(var(--tx-rgb), 0.35);
+  cursor: pointer;
+}
+.term-earlier:hover {
+  color: var(--tx-main);
+}
+.term-caret {
+  display: inline-block;
+  width: 7px;
+  height: 12px;
+  margin-left: 4px;
+  vertical-align: -2px;
+  background: var(--tx-main);
+  animation: termBlink 1s steps(2, start) infinite;
+}
+@keyframes termBlink {
+  to {
+    visibility: hidden;
+  }
+}
+/* The background agents at work, in the conversation: one tappable row under the turns. */
+.subagents-strip {
+  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgb(var(--tx-rgb, 79, 174, 90));
+  background: rgb(0 0 0 / calc(var(--well-k) * 0.45));
+  border: 1px dashed rgb(var(--ov-rgb) / 0.25);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.subagents-count {
+  font-weight: 600;
+}
+.subagents-chip {
+  max-width: 14rem;
+  padding: 1px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid rgb(var(--ov-rgb) / 0.2);
+  border-radius: 999px;
+}
+/* On a phone an open panel covers the screen, and the other drawers' tabs stacked on its edge and
+   cut its text. Only the open drawer keeps its tab (the way to close it). */
+@media (max-width: 767px) {
+  body:has(.term-drawer.is-open) .term-drawer:not(.is-open) .term-tab {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .term-drawer,
+  .term-panel {
+    transition: none;
+  }
+  .term-caret,
+  .tk-new {
+    animation: none;
+  }
+  .agent-spin,
+  .term-drawer.is-pty .term-tab.is-live .term-tab-label,
+  .term-drawer.is-agents .term-tab.is-live .term-tab-count {
+    animation: none;
+  }
+  .term-screen,
+  .term-fx-scan,
+  .term-fx-sweep,
+  .term-fx-noise {
+    animation: none;
+  }
+  .term-fx-sweep {
+    display: none;
+  }
+}
+
+/* Syntax colouring inside the terminal: a palette that lives on green-black, so it reads on
+   the phosphor screen instead of fighting it. The command is highlight.js bash; the output
+   is coloured by line (Term.tsx). */
+.term-code {
+  color: var(--c-green);
+}
+.term-screen .hljs-keyword,
+.term-screen .hljs-built_in,
+.term-screen .hljs-name,
+.term-screen .hljs-tag {
+  color: var(--k-ff9ee0, #ff9ee0);
+  font-weight: 600;
+}
+.term-screen .hljs-string,
+.term-screen .hljs-attr,
+.term-screen .hljs-addition {
+  color: var(--k-ffe08a, #ffe08a);
+}
+.term-screen .hljs-number,
+.term-screen .hljs-literal {
+  color: var(--k-ffb86b, #ffb86b);
+}
+.term-screen .hljs-variable,
+.term-screen .hljs-template-variable {
+  color: var(--c-sky);
+}
+.term-screen .hljs-comment {
+  color: var(--k-5f9d69, #5f9d69);
+  font-style: italic;
+}
+.term-screen .hljs-title,
+.term-screen .hljs-function {
+  color: var(--c-sky);
+}
+.term-screen .hljs-meta,
+.term-screen .hljs-symbol {
+  color: var(--c-violet);
+}
+.term-screen .hljs-deletion {
+  color: var(--c-red);
+}
+.term-output .to-err {
+  color: var(--c-red);
+}
+.term-output .to-ok {
+  color: var(--c-green);
+}
+.term-output .to-warn {
+  color: var(--k-ffd166, #ffd166);
+}
+.term-output .to-add {
+  color: var(--c-green);
+}
+.term-output .to-del {
+  color: var(--c-red);
+}
+.term-output .to-hunk {
+  color: var(--c-sky);
+}
+.term-output .to-diffhead {
+  color: var(--c-violet);
+  font-weight: 600;
+}
+.term-output .to-loc {
+  color: var(--c-sky);
+  text-decoration: underline;
+  text-decoration-color: rgba(143, 227, 255, 0.4);
+  text-underline-offset: 2px;
+}
+
+/* The typewriter's cursor: a block that rides at the end of the text being typed and is gone
+   when the text is complete. It is generated content, so it is not part of what is selected
+   or copied. */
+.is-typing::after {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 1em;
+  margin-left: 1px;
+  vertical-align: -0.15em;
+  background: var(--c-green);
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-typing::after {
+    display: none;
+  }
+}

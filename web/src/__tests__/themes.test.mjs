@@ -8,11 +8,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { JSDOM } from "jsdom";
+import { indexCss } from "./styles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (...p) => readFileSync(join(here, "..", "..", ...p), "utf8");
 const themes = read("src", "themes.css");
-const index = read("src", "index.css");
+const index = indexCss;
 const themeTs = read("src", "theme.ts");
 
 const AA = 4.5;

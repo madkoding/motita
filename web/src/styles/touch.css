@@ -1,0 +1,107 @@
+/* ─── Phones and touch screens ───────────────────────────────────────
+ * The desktop layout is untouched: everything below is either keyed to a touch pointer or to
+ * the phone breakpoint (Tailwind's `md`, 768px, the one the sidebar already switches at), or it
+ * resolves to nothing on a screen without a notch or an on-screen keyboard.
+ *
+ * The shell is the height the reader can SEE: `--app-h` is the visual viewport, kept by
+ * useVisualViewport (viewport.ts), because iOS does not shrink `100dvh` for the keyboard and the
+ * composer ended up behind it. `viewport-fit=cover` lets the page run under the notch and the
+ * home indicator, so the shell pads itself by the safe area; while the keyboard is up the
+ * bottom inset is the keyboard's, not the home indicator's, and is dropped. */
+.app-shell {
+  /* Clipped, not only hidden: a hidden box can still be scrolled by the browser, and bringing a
+     focused field into view did - the interactive terminal's input slid the whole app sideways on
+     a phone. Where clip is unknown, the overflow-hidden utility still applies. */
+  overflow: clip;
+  height: 100dvh;
+  height: var(--app-h, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+html[data-keyboard="open"] .app-shell {
+  padding-bottom: 0;
+}
+@media (max-width: 767px) {
+  /* The sidebar is `fixed` here, outside the shell's padding, so it keeps clear of the notch
+   * and the home indicator itself. */
+  .sidebar {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+  }
+}
+
+/* The facts' labels (branch, model, changes) give way to their colours on a phone, so the date and
+ * the facts fit the row's second line; the row's tooltip still names each one. */
+@media (max-width: 767px) {
+  .session-facts > span > span:first-child {
+    display: none;
+  }
+}
+
+/* The bottom menu of the sidebar, on phone and desktop alike: a grid of two columns and three
+ * rows, icon beside its label. Six entries side by side left each one about 45px, so the longer
+ * labels ("Artefactos", "Pull requests") were cut or wrapped and the row went out of line; three
+ * columns still cut them on a desktop's 20rem sidebar. Two give every label its whole name in both
+ * languages and every cell the same box. A label that still runs out of room (the PR count takes
+ * some) ends in an ellipsis, and its title names it whole. */
+.sidebar-foot {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.125rem;
+  padding: 0.25rem 0.5rem;
+}
+.sidebar-foot > button {
+  min-width: 0;
+  min-height: 0;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  padding: 0.3125rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.15;
+  text-align: left;
+}
+.sidebar-foot > button > svg {
+  flex: none;
+}
+.sidebar-foot > button > .foot-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A finger needs a 44px target (Apple HIG, WCAG 2.5.5). Only where the primary pointer IS a
+ * finger, so a desktop keeps its compact controls. `.row-hit` is excluded because it already
+ * covers its whole row, and the drawer tab is sized on its own below. Icon-only buttons (the
+ * ones named by an aria-label or a title) get the width too; a text button is wide enough. */
+@media (pointer: coarse) {
+  button:not(.row-hit):not(.term-tab),
+  select,
+  summary,
+  [role="button"] {
+    min-height: 44px;
+  }
+  button:is([aria-label], [title]):not(.row-hit):not(.term-tab),
+  .term-close,
+  .cp-btn,
+  .markdown-body .copy-btn,
+  .markdown-body .copy-msg-btn {
+    min-width: 44px;
+  }
+  .term-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* The drawer tabs stay slim (they are a tab on an edge, not a button to aim at); the
+   * conversation's gutter below is as wide as they are. */
+  .term-tab {
+    left: -30px;
+    width: 30px;
+  }
+  /* Under 16px iOS zooms the page into a field when it is focused, and leaves it zoomed. */
+  :root :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
+    font-size: 16px;
+  }
+}

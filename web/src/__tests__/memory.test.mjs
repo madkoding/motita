@@ -2,14 +2,11 @@
 // and closed drawers must not keep animating. Run with: node --test web/src/__tests__/
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
 import { load } from "./tsx-hooks.mjs";
 import { JSDOM } from "jsdom";
+import { indexCss } from "./styles.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(join(here, "..", "index.css"), "utf8");
+const css = indexCss;
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "http://localhost/",

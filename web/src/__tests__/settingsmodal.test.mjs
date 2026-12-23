@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { load } from "./tsx-hooks.mjs";
+import { indexCss } from "./styles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (f) => readFileSync(join(here, "..", f), "utf8");
@@ -436,7 +437,7 @@ test("the app draws the dialog, outside the sidebar's frosted glass", () => {
 });
 
 test("the dialog fills a phone and is a centred two-column window from md up", () => {
-  const css = src("index.css");
+  const css = indexCss;
   assert.match(
     css,
     /\.settings-panel \{[^}]*height: var\(--app-h, 100dvh\);[^}]*env\(safe-area-inset-top\)/,
@@ -832,7 +833,7 @@ test("the insecure-connection pill is translated, amber, and tighter in compact 
       k,
     );
   }
-  const css = src("index.css");
+  const css = indexCss;
   assert.match(css, /\.settings-warn \{[^}]*rgba\(237, 181, 88/);
   assert.match(css, /html\[data-density="compact"\] \.settings-warn \{/);
 });

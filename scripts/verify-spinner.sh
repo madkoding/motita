@@ -148,7 +148,7 @@ ok "the gateway is answering on $BASE"
 
 echo
 echo "== 1. the served stylesheet carries the spinner's own rules =="
-# The spinner is plain CSS in index.css precisely because the Tailwind utilities
+# The spinner is plain CSS in web/src/styles precisely because the Tailwind utilities
 # this project disables emit nothing - `animate-spin` is all over App.tsx and
 # produces ZERO rules in the built file. So the first thing to check is that the
 # stylesheet the page actually serves defines them at all.

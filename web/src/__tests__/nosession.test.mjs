@@ -7,10 +7,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { indexCss } from "./styles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (f) => readFileSync(join(here, "..", f), "utf8");
-const css = src("index.css");
+const css = indexCss;
 // The colours of these cards are tokens now (themes.css); the contrast is pinned on the original
 // dark Motita palette, the one in :root, and on the light ones by themes.test.mjs.
 const root = /:root \{([^}]*)\}/.exec(src("themes.css"))[1];
