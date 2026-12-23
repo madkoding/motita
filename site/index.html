@@ -1998,8 +1998,9 @@
         });
 
         // The stamped version is the tag of the last deploy, and a deploy can lag a
-        // release. Ask the releases API for the latest tag and show it when it is newer;
-        // offline or rate-limited, the stamp stays.
+        // release: Vercel builds before the release is published. Ask version.txt (written
+        // with each release, no rate limit) and the releases API (60 requests an hour per
+        // address), and show the newest answer; offline, the stamp stays.
         var stamp = document.querySelector("[data-motita-version]");
         var SEMVER_PARTS = 3;
         function semver(v) {
@@ -2014,7 +2015,22 @@
           }
           return false;
         }
+        function show(tag) {
+          var latest = semver(tag);
+          var shown = semver(stamp.textContent.trim());
+          if (latest && (!shown || newer(latest, shown))) {
+            stamp.textContent = tag;
+          }
+        }
         if (stamp && window.fetch) {
+          fetch("version.txt", { cache: "no-cache" })
+            .then(function (r) {
+              return r.ok ? r.text() : "";
+            })
+            .then(function (text) {
+              show(text.trim());
+            })
+            .catch(function () {});
           fetch("https://api.github.com/repos/madkoding/motita/releases/latest", {
             headers: { Accept: "application/vnd.github+json" },
           })
@@ -2028,10 +2044,8 @@
               var ready = assets.some(function (a) {
                 return a.name === "SHA256SUMS";
               });
-              var latest = ready ? semver(rel.tag_name) : null;
-              var shown = semver(stamp.textContent.trim());
-              if (latest && (!shown || newer(latest, shown))) {
-                stamp.textContent = rel.tag_name;
+              if (ready) {
+                show(rel.tag_name);
               }
             })
             .catch(function () {});
