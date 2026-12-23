@@ -73,7 +73,7 @@ func TestAnInferenceServerEditKeepsWhatItDoesNotName(t *testing.T) {
 	addedGPU(t, srv)
 
 	code, v, raw := inferenceCall(t, srv, http.MethodPut, infPath+"/mi-gpu",
-		`{"name":"Mi GPU 2","kind":"ollama","base_url":"http://192.168.1.5:11434/v1/"}`)
+		`{"name":"Mi GPU 2","kind":"ollama","base_url":"http://127.0.0.1:8080/ollama/v1/"}`)
 	if code != http.StatusOK {
 		t.Fatalf("edit: %d %s", code, raw)
 	}
@@ -81,7 +81,7 @@ func TestAnInferenceServerEditKeepsWhatItDoesNotName(t *testing.T) {
 	if got.Name != "Mi GPU 2" || got.ID != "mi-gpu" || got.Provider != "ollama" {
 		t.Errorf("edited = %+v", got)
 	}
-	if got.BaseURL != "http://192.168.1.5:11434/v1" || !got.HasKey {
+	if got.BaseURL != "http://127.0.0.1:8080/ollama/v1" || !got.HasKey {
 		t.Errorf("edited address or key = %+v", got)
 	}
 }
@@ -124,7 +124,7 @@ func TestAnInferenceServerProbeSendsTheStoredKeyToItsProvider(t *testing.T) {
 	srv, _ := llmServer(t, path)
 	addedGPU(t, srv)
 	inferenceCall(t, srv, http.MethodPut, infPath+"/mi-gpu",
-		`{"kind":"ollama","base_url":"http://192.168.1.5:11434/v1"}`)
+		`{"kind":"ollama","base_url":"http://192.168.1.5:11434/v1","api_key":"`+infKey+`"}`)
 	fixedClock(t)
 
 	_, p, seen := probeWith(t, srv, []string{"b", "a"}, nil)
@@ -339,7 +339,7 @@ func TestTheManagedLocalModelIsListedReadOnly(t *testing.T) {
 		t.Fatalf("managed = %+v", v.Servers)
 	}
 	m := v.Servers[0]
-	if !m.Managed || m.ID != managedLocalID || m.Provider != "local" {
+	if !m.Managed || m.ID != inference.ManagedID || m.Provider != "local" {
 		t.Errorf("managed entry = %+v", m)
 	}
 	if m.HasKey || m.InUse {
