@@ -401,9 +401,7 @@ func (t *TUI) followLiveRun(ctx context.Context, rc RunController, live LiveRun)
 // endFollowed settles a followed run that ended. A question still open is its own, for no turn runs
 // beside it, and is closed: nobody waits for the answer any more.
 func (t *TUI) endFollowed(outcome runOutcome) {
-	if t.confirm != nil {
-		t.decideConfirm(false)
-	}
+	t.refuseOpen()
 	t.clearCancel()
 	var text string
 	switch {

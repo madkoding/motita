@@ -127,10 +127,17 @@ func (t *TUI) draftKey(seq string) bool {
 }
 
 // holdDraft keeps the draft aside while the search takes the input, and restoreDraft gives it
-// back once the input is a message again.
+// back, caret included, once the input is a message again.
 func (t *TUI) holdDraft() {
 	if t.keepsDraft() {
-		t.heldDraft = t.draft
+		t.setAside()
+	}
+}
+
+// setAside keeps the draft and its caret; an empty one leaves what is already kept.
+func (t *TUI) setAside() {
+	if t.draft != "" {
+		t.heldDraft, t.heldCaret = t.draft, t.caret
 	}
 }
 
@@ -138,7 +145,7 @@ func (t *TUI) restoreDraft() {
 	if t.heldDraft == "" || t.answeringConfirm() || t.asking() || t.searching {
 		return
 	}
-	t.draft, t.heldDraft = t.heldDraft, ""
+	t.draft, t.caret, t.heldDraft = t.heldDraft, t.heldCaret, ""
 	t.drawFrame()
 }
 

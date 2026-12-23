@@ -12,6 +12,8 @@ import (
 // real ~/.motita/motita.yaml and a workspace behind. A test must not touch the machine it
 // runs on.
 func TestMain(m *testing.M) {
+	// The tests answer an approval window as soon as it opens; the pause it waits for has its own.
+	confirmPause = 0
 	home, err := os.MkdirTemp("", "motita-tui-home-")
 	if err != nil {
 		panic(err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/i18n"
@@ -35,6 +36,68 @@ type confirmState struct {
 	// and seen how far down the rows have been shown so far. A yes is refused until seen covers
 	// every row: what is approved is the whole text, never the part that happened to fit.
 	offset, page, seen, width int
+
+	// typedAt is the last key that went on with the message being written when the window opened,
+	// and answering says the keys are the window's from now on (see typingOn).
+	typedAt   time.Time
+	answering bool
+}
+
+// confirmPause is how long the keyboard has to rest, once the window is open, before a key is read
+// as its answer. The window opens on its own, often in the middle of a word: the rest of the phrase
+// was read as an answer, and lost with it. A variable so a test need not wait.
+var confirmPause = 600 * time.Millisecond
+
+// typingOn takes a key as part of the message being written when the approval window opened, and
+// reports whether it did. Without a pause since the last one it is typing, not an answer: text and
+// edits go into the message, and Enter and Escape do nothing. The first key after a pause is the
+// window's, and the message waits aside until it closes.
+func (t *TUI) typingOn(b byte) bool {
+	c := t.confirm
+	if c == nil || c.answering {
+		return false
+	}
+	if now := time.Now(); now.Sub(c.typedAt) < confirmPause {
+		c.typedAt = now
+		t.typeOn(b)
+		return true
+	}
+	c.answering = true
+	if !t.asking() && !t.searching {
+		t.setAside()
+	}
+	t.draft = ""
+	return false
+}
+
+// typeOn applies a key to the message and to nothing else.
+func (t *TUI) typeOn(b byte) {
+	switch b {
+	case 0x1b:
+		if s := t.readEscapeLive(); s == pasteStart {
+			t.readPaste()
+		} else {
+			t.moveCaret(s)
+		}
+	case '\r', '\n', '\t', keyHalfUp[0], keyHalfDown[0], keyFind[0]:
+		// Not text: each acts on more than the message.
+	default:
+		t.handleLiveKey(b)
+	}
+}
+
+// refuseOpen closes a window nobody waits for any more with a no, and gives the message back to the
+// input, which is being read.
+func (t *TUI) refuseOpen() {
+	c := t.confirm
+	if c == nil {
+		return
+	}
+	t.decideConfirm(false)
+	if c.answering {
+		t.draft = "" // half an answer
+		t.restoreDraft()
+	}
 }
 
 // answering reports whether the confirmation window is open.
@@ -238,6 +301,7 @@ func (t *TUI) openConfirm(c *confirmState) {
 		c.reply <- true
 		return
 	}
+	c.typedAt = time.Now()
 	t.confirm = c
 	t.drawFrame()
 }

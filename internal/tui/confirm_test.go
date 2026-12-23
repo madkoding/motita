@@ -648,3 +648,122 @@ func TestABackgroundAgentsQuestionIsNeverOpened(t *testing.T) {
 		t.Error("no window may be opened for a background agent")
 	}
 }
+
+// overDraft is a live interface where an approval window opened while draft was being written.
+func overDraft(t *testing.T, draft string) (*TUI, *confirmState) {
+	t.Helper()
+	prev := confirmPause
+	confirmPause = time.Hour
+	t.Cleanup(func() { confirmPause = prev })
+	tu, _ := liveTUI("")
+	tu.draft = draft
+	c := &confirmState{req: agent.ApprovalRequest{Command: "make deploy"}, reply: make(chan bool, 1)}
+	tu.openConfirm(c)
+	return tu, c
+}
+
+// typeInto feeds keys to the reader's typing step, as if they arrived while the window is open.
+func typeInto(tu *TUI, keys string) {
+	tu.In, tu.reader = strings.NewReader(keys), nil
+	for {
+		b, err := tu.input().ReadByte()
+		if err != nil {
+			return
+		}
+		tu.typingOn(b)
+	}
+}
+
+// TestAMessageBeingWrittenSurvivesAnApproval: the window took the rest of the phrase as its answer,
+// and the message was lost with it (F171). Until the keyboard rests the keys go on with the
+// message, and none of them answers; then the message waits aside and comes back with its caret.
+func TestAMessageBeingWrittenSurvivesAnApproval(t *testing.T) {
+	tu, c := overDraft(t, "fix the tes")
+	for _, keys := range []string{"tsx", "\x7f", " y", "\r", "\n", "\t", "\x15", "\x04", "\x06", keyEsc, keyUp} {
+		typeInto(tu, keys)
+	}
+	if tu.draft != "fix the tests y" || tu.confirm != c || len(c.reply) != 0 {
+		t.Fatalf("draft = %q, window open %v, answers %d", tu.draft, tu.confirm == c, len(c.reply))
+	}
+	typeInto(tu, pasteStart+" pasted\n"+pasteEnd+keyLeft)
+	if tu.draft != "fix the tests y pasted" {
+		t.Fatalf("draft = %q", tu.draft)
+	}
+
+	// The keyboard rested: the next line is the answer, and Enter still means no.
+	ctx := context.Background()
+	c.typedAt = time.Time{}
+	if tu.typingOn('q') || tu.draft != "" {
+		t.Fatalf("draft = %q: after a rest the key is the window's", tu.draft)
+	}
+	tu.In, tu.reader = strings.NewReader("q\n\n!\n"), nil
+	for range 2 {
+		line, _ := tu.readLine(ctx)
+		tu.dispatchLine(ctx, line)
+	}
+	if tu.confirm != nil || <-c.reply {
+		t.Fatal("Enter must close the window with a no")
+	}
+	if line, _ := tu.readLine(ctx); line != "fix the tests y paste!d" {
+		t.Errorf("line = %q, want the message back with its caret", line)
+	}
+}
+
+// TestTheMessageComesBackWhenTheTurnEndsUnderTheWindow: the window closes on its own, in the middle
+// of a line: half an answer goes, and the message is back.
+func TestTheMessageComesBackWhenTheTurnEndsUnderTheWindow(t *testing.T) {
+	end := func(tu *TUI) {
+		tu.current = &turn{onDone: func(runOutcome) {}, tick: time.NewTicker(time.Hour)}
+		tu.endCurrent(context.Background(), runOutcome{result: "done"})
+	}
+	tu, c := overDraft(t, "a message")
+	c.typedAt = time.Time{}
+	tu.typingOn('y')
+	tu.draft = "y"
+	end(tu)
+	if tu.draft != "a message" || <-c.reply {
+		t.Errorf("draft = %q", tu.draft)
+	}
+
+	// Nothing typed yet: the message was never put aside.
+	tu, _ = overDraft(t, "a message")
+	end(tu)
+	if tu.draft != "a message" {
+		t.Errorf("draft = %q", tu.draft)
+	}
+}
+
+// TestTypingGoesOnUnderAWindowThatJustOpened: the same through the input loop. The Enter that was
+// on its way sends nothing and answers nothing, and the message is sent whole once the window goes.
+func TestTypingGoesOnUnderAWindowThatJustOpened(t *testing.T) {
+	overDraft(t, "")
+	r := newLiveRunner()
+	tu, keys := newLiveTUI(r)
+	done := runLive(context.Background(), tu)
+	written := func(want string) {
+		t.Helper()
+		waitUntil(t, func() bool {
+			got := make(chan string, 1)
+			tu.post(func() { got <- tu.draft })
+			return <-got == want
+		}, "the message never read "+want)
+	}
+	keys.Write([]byte("fix"))
+	written("fix")
+	c := &confirmState{req: agent.ApprovalRequest{Command: "make deploy"}, reply: make(chan bool, 1)}
+	tu.post(func() { tu.openConfirm(c) })
+	keys.Write([]byte(" i\rt"))
+	written("fix it")
+	if len(c.reply) != 0 {
+		t.Error("typing answered the window")
+	}
+	tu.post(tu.refuseOpen)
+	waitOn(t, c.reply, "the refusal")
+	keys.Write([]byte("\r"))
+	if got := waitOn(t, r.started, "the message to be sent"); got != "fix it" {
+		t.Errorf("sent %q", got)
+	}
+	r.release <- runOutcome{result: "fixed"}
+	keys.Close()
+	waitOn(t, done, "the interface to exit")
+}

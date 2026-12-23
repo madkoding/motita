@@ -740,6 +740,8 @@ is connected to one through Other computers, says that computer did not keep it 
 `POST /v1/sessions/{id}/auto-approve`. What the policy forbids stays forbidden. In the terminal
 the confirmation window's `a` key does the same for the folder the commands run in, kept in
 `~/.motita/approvals.json`; the transcript says when a command ran without asking.
+That window can open while you are writing: the keys go on with your message, and answer nothing,
+until you pause for a moment. The message then waits aside and comes back when the window closes.
 
 Two rules keep the questions to one per decision. When a round proposes two or more lines that need
 approval, they are asked about **together**, before the round runs: one card with every line, one

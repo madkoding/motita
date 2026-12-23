@@ -237,8 +237,8 @@ func TestAFollowedRunAsksOnTheInputLoop(t *testing.T) {
 	r.finish <- runOutcome{result: "deployed"}
 	waitView(t, tu, "deployed")
 
+	// The next run of the session is shown without being asked for.
 	r.runs("run-2")
-	keys.Write([]byte("/attach default\n"))
 	waitOn(t, r.followed, "the second run to be followed")
 	waitScreen(t, tu, "make deploy")
 	tu.currentCancel()()

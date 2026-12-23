@@ -94,9 +94,7 @@ func (t *TUI) endCurrent(ctx context.Context, out runOutcome) {
 	tr.tick.Stop()
 	// A confirmation still open belongs to a turn that is over: nobody is waiting for the answer,
 	// and a window left open would capture the keys of the next message.
-	if t.confirm != nil {
-		t.decideConfirm(false)
-	}
+	t.refuseOpen()
 	tr.onDone(out)
 	tr.stopped = errors.Is(out.err, context.Canceled)
 	if tr.more {
