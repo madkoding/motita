@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/gateway"
 	"github.com/madkoding/motita/internal/tui"
@@ -187,7 +188,11 @@ func (op Options) runClient(ctx context.Context, fl flags, cfg config.Config) in
 	// gets exactly what it asked for.
 	if fl.prompt != "" {
 		answer, err := client.RunPlan(ctx, fl.prompt, func(format string, args ...any) {
-			fmt.Fprintf(op.Err, format, args...)
+			// What only a screen can show is left out: snapshots, each replaced by the next one.
+			line := fmt.Sprintf(format, args...)
+			if !agent.IsSnapshot(line) {
+				fmt.Fprint(op.Err, line)
+			}
 		})
 		if err != nil {
 			fmt.Fprintf(op.Err, "❌ %v\n", err)
@@ -201,7 +206,7 @@ func (op Options) runClient(ctx context.Context, fl flags, cfg config.Config) in
 	ui.In = op.Stdin
 	ui.Out = op.Out
 	ui.Err = op.Err
-	applyProfile(ui, op.Out)
+	applyProfile(ui, op.Out, cfg.UI.Motion)
 	ui.ShowActions = cfg.Gateway.ShowActions
 	ui.Lang = clientLanguage(client, cfg)
 	// The version of the GATEWAY, not of this binary. This process is a client: it builds no

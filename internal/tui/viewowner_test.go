@@ -56,7 +56,7 @@ func TestTheLoopAppliesWhatWasPostedWhileATurnIsAwaited(t *testing.T) {
 		lr.release <- runOutcome{result: "done"}
 	}()
 	tu.runTask(context.Background(), "do it")
-	if got := messageTexts(tu); got != "do it\ndone\n" {
+	if got := messageTexts(tu); got != "do it\n\ndone\n" {
 		t.Errorf("conversation = %q", got)
 	}
 }

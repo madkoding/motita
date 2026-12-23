@@ -659,6 +659,10 @@ func (r *run) progress() func(string, ...any) {
 			r.flash(EventThinking, progressEvent{Text: live})
 			return
 		}
+		if next, ok := strings.CutPrefix(text, agent.NextPrefix); ok {
+			r.flash(EventNext, progressEvent{Text: next})
+			return
+		}
 		// So is the answer being written: the page shows it growing where the answer will be.
 		if answer, ok := strings.CutPrefix(text, agent.AnswerPrefix); ok {
 			r.flashAnswer(answer)

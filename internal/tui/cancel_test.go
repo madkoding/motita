@@ -217,9 +217,13 @@ func TestDrainProgressOnAnEmptyChannel(t *testing.T) {
 // live snapshot of the reasoning is meant to be replaced by the next - kept, the conversation
 // would fill with one sentence growing a word at a time.
 func TestProgressSenderDropsLiveSnapshots(t *testing.T) {
-	progress := make(chan string, 2)
+	progress := make(chan string, 1)
 	send := progressSender(context.Background(), progress)
 	send("%sweighing it", agent.LivePrefix)
+	send("%sweighing it again", agent.LivePrefix) // the buffer is full: the next one replaces it
+	if got := <-progress; got != agent.LivePrefix+"weighing it" {
+		t.Errorf("got %q: a snapshot is shown while there is room", got)
+	}
 	send("thinking: decided")
 	if got := <-progress; got != "thinking: decided" {
 		t.Errorf("got %q: the snapshot must be dropped and the final reasoning kept", got)

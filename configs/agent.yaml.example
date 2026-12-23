@@ -368,6 +368,8 @@ ui:
   # auto follows the terminal's locale (LC_ALL, LC_MESSAGES, LANG) and the browser's
   # language. Changing it from the browser or the terminal saves it here.
   language: auto
+  # How much of the terminal interface moves: full | reduced. The spinner turns either way.
+  motion: full
 
 voice:
   # Speech input in the browser interface: a microphone button that dictates into the

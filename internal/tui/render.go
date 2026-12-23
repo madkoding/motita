@@ -11,13 +11,13 @@ import (
 
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/llm"
+	"github.com/madkoding/motita/internal/session"
 )
 
-// The palette is the standard 16-colour one, so any terminal can render it.
-// Colour carries information here: the active mode, the state of a run and who is
-// speaking. The brand mark is the accent star and the name in bold, the same mark the agent's
-// answers carry, so the program has one identity instead of a colour per place it appears. Everything else is base or muted, which is what
-// keeps the hierarchy readable instead of decorative.
+// The palette numbers the interface asks for colours by. Colour carries information here: the active
+// mode, the state of a run and who is speaking. What each number looks like is decided in theme.go,
+// by how many colours the terminal has. The brand mark is the accent star and the name in bold, the
+// same mark the agent's answers carry.
 const (
 	colBase    = 7
 	colMuted   = 8
@@ -31,8 +31,8 @@ const (
 // has to look right on a physical Linux console with a VGA font (which covers
 // box drawing, block elements and Latin-1, and nothing else) and on a modern
 // terminal emulator. Anything outside that set — rounded corners, braille
-// spinners, geometric shapes — is avoided, so nothing degrades into a blank box. The one exception
-// is the braille spinner, and only where the terminal says it can draw it (TUI.SmoothMotion).
+// spinners, heavy rules — is drawn only where the terminal says it can (TUI.SmoothMotion), so
+// nothing degrades into a blank box.
 const (
 	glyphRule     = "\u2500" // ─ horizontal rule
 	glyphRail     = "\u2502" // │ vertical rail and panel side
@@ -83,7 +83,7 @@ const (
 	leftMargin = 2
 	// minChatLines is the smallest conversation area the layout keeps before it
 	// starts dropping the oldest lines.
-	minChatLines = 4
+	minChatLines = 3
 	// inputRows is the height of the input field. It is fixed so the frame never changes shape
 	// while the user types.
 	inputRows = 3
@@ -92,14 +92,15 @@ const (
 	//
 	//	1  the top bar (the name, the folder, the readiness, provider and model)
 	//	1  the rule under it
+	//	1  the status row (what is going on, and the context used)
 	//	1  the top border of the input box, which carries the mode
 	//	3  the input field
 	//	1  the bottom border of the input box
-	//	1  the footer (the keys that work right now, and the context used)
+	//	1  the footer (the keys that work right now)
 	//
-	// Eight. The box's borders are what separate the conversation from the input, so no blank
+	// Nine. The box's borders are what separate the conversation from the input, so no blank
 	// row or extra rule is spent on it.
-	permanentRows = 8
+	permanentRows = 9
 )
 
 // spinner is advanced on every repaint of a running turn. It is plain ASCII so
@@ -122,20 +123,24 @@ func (t *TUI) spinFrame() string {
 
 // layout is the whole interface, top to bottom, fitted to the terminal:
 //
-//	motita  v1.2  ~/code/shop    • openai · gpt-5-mini · reasoning medium
-//	────────────────────────────────────────────────────────────────────
-//	conversation (or the welcome screen)
-//	(completion popup / questions / confirmation)
-//	┌─ Task · makes changes, then proves them with your check ────────┐
-//	│ › what the user is typing                                       │
-//	│                                                                 │
-//	│                                                                 │
-//	└─────────────────────────────────────────────────────────────────┘
-//	Enter send · Tab Plan mode · / commands · ? help        context 12%
+//   - motita  v1.2  ~/code/shop            • openai · gpt-5-mini · reasoning medium
+//     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//     the work: what was asked, what it will do,       │ THINKING
+//     what it did, the answer                          │ …
+//     │ COMMANDS
+//     (completion popup / questions / confirmation)    │ …
+//     ⠹ thinking · 12s · 3 actions                       ━━━━━━━━━━ context 12%
+//     ╭─ Task · makes changes, then proves them with your check ─────────────────╮
+//     │ › what the user is typing                                                │
+//     │                                                                          │
+//     │                                                                          │
+//     ╰──────────────────────────────────────────────────────────────────────────╯
+//     Enter send · Tab Plan mode · / commands · ? help
 //
-// One row of identity at the top, the conversation in the middle, and everything the user acts
-// with at the bottom: the box says what Enter will do (the mode is its title), and the footer says
-// which keys work right now.
+// One row of identity at the top, the work in the middle with the panel that shows how it is being
+// done beside it (see sidebar.go), and everything the user acts with at the bottom: the status row
+// says what is going on, the box says what Enter will do (the mode is its title), and the footer
+// says which keys work right now.
 //
 // FITTING. Every part is counted and the total is exactly h whenever h can hold the permanent
 // rows, because a frame taller than the terminal scrolls — and a frame that scrolls moves the
@@ -143,9 +148,9 @@ func (t *TUI) spinFrame() string {
 // press a key.
 //
 // The order of sacrifice is the popup, then the conversation down to its floor. The top bar, the
-// box and the footer are never dropped: they are what the interface is. A height of zero means
-// the terminal did not report one, and nothing can be trimmed — everything is drawn and the shell
-// scrolls, as it must.
+// status row, the box and the footer are never dropped: they are what the interface is. A height of
+// zero means the terminal did not report one, and nothing can be trimmed — everything is drawn and
+// the shell scrolls, as it must.
 func (t *TUI) layout(w, h int) ([]string, string) {
 	top := t.statusLines(w)
 	body := t.chatLines(t.conversationWidth())
@@ -168,8 +173,8 @@ func (t *TUI) arrange(w, h int, top, body []string, popup int) ([]string, string
 	const belowComposer = rowsBelowComposer
 	if h <= 0 {
 		lines := append([]string{}, top...)
-		lines = append(lines, t.rule(w))
-		lines = append(lines, body...)
+		lines = append(lines, t.headRule(w))
+		lines = append(lines, t.besideWork(body)...)
 		lines = append(lines, t.composerLinesCapped(0)...)
 		return lines, t.composerPrompt(belowComposer + inputRows - 1)
 	}
@@ -185,6 +190,10 @@ func (t *TUI) arrange(w, h int, top, body []string, popup int) ([]string, string
 	// frame came out one row too tall.
 	if popup > 0 {
 		popup = capPopup(popup, h)
+		if t.choosing() {
+			// A list is moved through, so it need not take the conversation's place to be read whole.
+			popup = min(popup, max((h-permanentRows)*3/5, 1))
+		}
 	}
 
 	// 2. The conversation takes the remainder, and the total is exactly h. `room` is a RESIDUE,
@@ -193,12 +202,19 @@ func (t *TUI) arrange(w, h int, top, body []string, popup int) ([]string, string
 	// subtracting the capped popup can only bring it down to that floor.
 	room := h - permanentRows - popup
 
-	body = t.fitBody(body, room)
+	// A row between the work and what is under it, where there is one to spare: of air, or a line
+	// when a window opens there.
+	air := make([]string, airRows(h))
+	if popup > 0 && len(air) > 0 {
+		air[0] = t.rule(w)
+	}
+	body = t.fitBody(body, room-len(air))
 
 	lines := make([]string, 0, permanentRows+popup+len(body))
 	lines = append(lines, top...)
-	lines = append(lines, t.rule(w))
-	lines = append(lines, body...)
+	lines = append(lines, t.headRule(w))
+	lines = append(lines, t.besideWork(body)...)
+	lines = append(lines, air...)
 	lines = append(lines, t.composerLinesCapped(popup)...)
 
 	// The cursor is walked back up from the end of the frame to the row of the input field
@@ -211,6 +227,20 @@ func (t *TUI) arrange(w, h int, top, body []string, popup int) ([]string, string
 	// the popup instead of in the box the user is typing into.
 	rowsBelow := belowComposer + inputRows - 1
 	return lines, t.composerPrompt(rowsBelow)
+}
+
+// choosing reports whether the window open is a list that scrolls: the commands, or a menu.
+func (t *TUI) choosing() bool {
+	return !t.answeringConfirm() && (t.menu != nil || !t.asking() && !t.showingAgents() && t.completing())
+}
+
+// airRows is the empty rows between the work and the status row in a window of h rows: one, unless
+// the window is so short that the work needs it.
+func airRows(h int) int {
+	if h < 24 {
+		return 0
+	}
+	return 1
 }
 
 // capPopup limits the popup to what a frame of height h leaves after the permanent rows and a
@@ -295,6 +325,7 @@ func (t *TUI) drawFrame() {
 	// flash that home-and-paint exists to avoid.
 	if !t.painted {
 		t.painted = true
+		t.motion.intro = t.begin(introWave)
 		// 2J clears the visible screen, 3J drops the scrollback, and home puts the cursor
 		// at the origin. Some terminals do not implement 3J; they ignore it, which is fine.
 		fmt.Fprint(t.Out, "\x1b[2J\x1b[3J\x1b[H")
@@ -308,6 +339,11 @@ func (t *TUI) drawFrame() {
 	lines, prompt := t.layout(w, h)
 
 	var b strings.Builder
+	if t.SmoothMotion {
+		// The terminal shows the frame when it has all of it: with several rows moving at once, half
+		// a frame would be seen as a tear. One that does not know the mode ignores it.
+		b.WriteString(syncOn)
+	}
 	// No home and no hide-first: every written row carries its own absolute position, and the
 	// cursor is placed once at the end. Hiding it while painting would only matter if it could
 	// be seen mid-frame, which absolute addressing already prevents.
@@ -397,6 +433,9 @@ func (t *TUI) drawFrame() {
 	// terminal may have been left hidden by an earlier frame of this or another program, and
 	// showing it is the only way to be certain where the user is typing.
 	b.WriteString("\x1b[?25h")
+	if t.SmoothMotion {
+		b.WriteString(syncOff)
+	}
 	fmt.Fprint(t.Out, b.String())
 	if len(t.lastFrame) != len(lines) {
 		t.lastFrame = make([]string, len(lines))
@@ -404,6 +443,12 @@ func (t *TUI) drawFrame() {
 	copy(t.lastFrame, lines)
 	t.paintedScreen = true
 }
+
+// Synchronised output: the terminal holds what it shows between the two.
+const (
+	syncOn  = "\x1b[?2026h"
+	syncOff = "\x1b[?2026l"
+)
 
 // coalesce runs f with painting held, then paints once if anything inside asked to. A gesture that
 // changes several things (a wheel notch, a task that adds its message and opens its block) is one
@@ -518,6 +563,10 @@ func (t *TUI) conversationWidth() int {
 	// clamps the width to minWidth, and minWidth (44) is greater than twice leftMargin (4). The
 	// subtraction is therefore always positive. A guard here would look like a safety net while
 	// being unreachable — the kind of line a reader trusts and no test can ever fail.
+	if side := t.sideCols(); side > 0 {
+		// The panel's rail is the margin on the right.
+		return t.frameCols() - side
+	}
 	return t.frameCols() - 2*leftMargin
 }
 
@@ -548,14 +597,18 @@ func (t *TUI) fits(s string, cols int) bool { return visibleLen(s) <= cols }
 // The glyphs stay inside the CP437 repertoire for the same reason as the rest of
 // the interface: a physical console with a VGA font has to render them.
 //
-// It shows READINESS only. A running turn is shown where the work is - on the answer being
-// written and on the input box - and a third spinner in the corner would be the same fact drawn
-// three times.
+// It shows READINESS only: a running turn is said by the status row.
 func (t *TUI) stateGlyph() string {
-	if llmCfg := t.Runner.Config().LLM; llmCfg.APIKey == "" && config.LLMNeedsKey(llmCfg) {
+	if t.needsKey() {
 		return t.color(colError, 0, glyphMissing)
 	}
 	return t.color(colSuccess, 0, glyphReady)
+}
+
+// needsKey reports whether the setup lacks the key its provider asks for.
+func (t *TUI) needsKey() bool {
+	llmCfg := t.Runner.Config().LLM
+	return llmCfg.APIKey == "" && config.LLMNeedsKey(llmCfg)
 }
 
 // chatLines renders every visible message, oldest first.
@@ -581,7 +634,11 @@ func (t *TUI) chatLines(inner int) []string {
 		if i > 0 {
 			lines = append(lines, blank)
 		}
-		lines = append(lines, t.cachedMessageLines(m, inner, len(msgs))...)
+		rows := t.cachedMessageLines(m, inner, len(msgs))
+		if len(t.messages)-len(msgs)+i >= t.motion.arriveFrom && !m.Pending {
+			rows = t.comingIn(rows, t.motion.arrive, revealTime)
+		}
+		lines = append(lines, rows...)
 	}
 	// The notice is drawn under the conversation too: a resumed session, or an offer that
 	// arrived once the user had started, would otherwise never show it.
@@ -611,8 +668,8 @@ func (t *TUI) messageLines(m Message, inner int) []string {
 	m.Text = EscapeControls(m.Text)
 	switch m.Author {
 	case AuthorUser:
-		head := t.color(colAccent, 0, glyphUser+" ") + t.muted(t.tr("you"))
-		return append([]string{t.cell(head, inner)}, t.railLines(m.Text, inner, colBase, colMuted)...)
+		head := t.color(colAccent, 0, glyphUser+" ") + t.strong(t.tr("you"))
+		return append([]string{t.cell(head, inner)}, t.railLines(m.Text, inner, colBase)...)
 	case AuthorAgent:
 		return t.agentMessageLines(m, inner)
 	default:
@@ -620,33 +677,25 @@ func (t *TUI) messageLines(m Message, inner int) []string {
 	}
 }
 
-// agentMessageLines renders a message of the agent: a tool announcement as an event, anything
-// else as an answer under the agent's header.
+// agentMessageLines renders a message of the agent: the brand mark, the work of its turn when it
+// keeps one (see worklog.go), and the answer. What the turn is doing is not repeated beside the name:
+// the last step says it, and the status row says the phase.
 func (t *TUI) agentMessageLines(m Message, inner int) []string {
-	// A frozen line holds a label that was already formatted (a tool
-	// announcement), so it is shown as an event and never as answer text.
-	if m.Frozen {
-		return []string{t.cell(t.muted("  "+glyphAgent+" ")+t.color(colAccent, 0, t.eventLabel(m.Text)), inner)}
-	}
-	if label, ok := toolLabel(m.Text); ok {
-		return []string{t.cell(t.muted("  "+glyphAgent+" ")+t.color(colAccent, 0, t.eventLabel(label)), inner)}
-	}
-	// The answer's header is the brand mark itself, and the text keeps the base colour while it
-	// streams in: the spinner beside the name is what says it is still moving. Painting the whole
-	// answer in the warning colour until it finished made every normal turn read as an alert.
-	head := t.brandMark()
-	body := colBase
-	if m.Pending {
-		head += "  " + t.color(colAccent, 0, t.spinFrame()+" "+t.activityLabel())
+	lines := []string{t.cell(t.brandMark(), inner)}
+	if m.Log != nil {
+		work := t.workLines(m.Log, inner)
+		lines = append(lines, work...)
+		if len(work) > 0 && m.Text != "" {
+			lines = append(lines, t.cell("", inner))
+		}
 	}
 	if m.Preformatted {
-		lines := []string{t.cell(head, inner)}
 		for _, l := range strings.Split(m.Text, "\n") {
-			lines = append(lines, t.cell(t.color(body, 0, clipLine(l, inner-leftMargin)), inner))
+			lines = append(lines, t.cell(t.color(colBase, 0, clipLine(l, inner-leftMargin)), inner))
 		}
 		return lines
 	}
-	return append([]string{t.cell(head, inner)}, t.railLines(plainInline(m.Text), inner, body, colMuted)...)
+	return append(lines, t.railLines(plainInline(m.Text), inner, colBase)...)
 }
 
 // inlineMarks are the Markdown marks a model puts around a word: **bold** and `code`. The terminal
@@ -736,7 +785,7 @@ func phaseLabel(text string) (string, bool) {
 // While a filter is active the match is highlighted in place. The guide asks for it by
 // name — "highlight matches in the filtered content" — and it is what makes a filtered
 // view readable: without it the user sees lines that match but not why.
-func (t *TUI) railLines(text string, inner int, fg, railCol int) []string {
+func (t *TUI) railLines(text string, inner int, fg int) []string {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
@@ -848,32 +897,6 @@ func (t *TUI) strong(s string) string {
 	return "\x1b[1m" + s + "\x1b[0m"
 }
 
-// color returns an ANSI-coloured string. fg/bg use the 16-colour palette.
-//
-// Colours 8 to 15 are the BRIGHT half of the palette, and they have codes of their own (90-97 and
-// 100-107). Adding 8 to the base code, which is what this used to do for the muted colour, wrote
-// "ESC[38m" - not a colour at all but the introducer of an extended one, missing its parameters.
-// A terminal is free to ignore it or to read the next sequence as its arguments, which is how the
-// hints, the rules and every secondary line came out in the default colour, or not at all.
-func (t *TUI) color(fg, bg int, s string) string {
-	if t.NoColor {
-		return s
-	}
-	if bg == 0 {
-		return fmt.Sprintf("\x1b[%dm%s\x1b[0m", paletteCode(30, fg), s)
-	}
-	return fmt.Sprintf("\x1b[%d;%dm%s\x1b[0m", paletteCode(30, fg), paletteCode(40, bg), s)
-}
-
-// paletteCode is the SGR code of a palette colour: base+c for the first eight, and base+60+(c-8) for the
-// bright ones (30 -> 90 for a foreground, 40 -> 100 for a background).
-func paletteCode(base, c int) int {
-	if c >= 8 {
-		return base + 60 + c - 8
-	}
-	return base + c
-}
-
 // rule is a horizontal divider across the drawing area.
 //
 // It is what carries the structure now that the conversation is not boxed: one above the
@@ -891,7 +914,7 @@ func (t *TUI) rule(w int) string {
 	if n < 1 {
 		n = 1
 	}
-	return strings.Repeat(" ", leftMargin) + t.muted(strings.Repeat(glyphRule, n))
+	return strings.Repeat(" ", leftMargin) + t.paint(inkFaint, strings.Repeat(glyphRule, n))
 }
 
 // plainLine is a line with the left margin and nothing else: the conversation is not in a
@@ -990,71 +1013,34 @@ func (t *TUI) withFolder(left string, parts, lean []string, room int) (string, [
 	return left, parts
 }
 
-// bottomBar is the footer: the keys that work RIGHT NOW on the left, and how much of the model's
-// context is in use on the right.
+// bottomBar is the footer: the keys that work RIGHT NOW.
 //
 // The hints follow what the user is doing - typing a command, reading back through history, waiting
 // for a run, searching - because a list of every key is a manual, and a list of the three that work
-// at this moment is an instruction.
+// at this moment is an instruction. They are dropped from the END until the line fits: the first
+// ones are the most important.
 func (t *TUI) bottomBar(w int) string {
-	// What leads the footer, most urgent first: a notice that just came in, then the scroll offset.
-	// It is rebuilt each time the hints are shed, so a narrow terminal loses keys and not the news.
-	lead := func(hints string) string {
-		left := hints
-		if t.scroll > 0 {
-			left = t.color(colWarning, 0, t.trf("%s %d lines up", glyphDot, t.scroll)) + t.muted("  "+glyphMid+"  ") + left
-		}
-		if t.liveNotice != "" {
-			left = t.color(colSuccess, 0, glyphDot+" "+t.liveNotice) + t.muted("  "+glyphMid+"  ") + left
-		}
-		return left
-	}
-	left := lead(t.keyHints())
-	// The agents segment goes before the context gauge: it is what changes while a run works. The
-	// providers' usage sits between them and is the first thing shed: it is a running total, not
-	// something to act on.
-	joinRight := func(parts ...string) string {
-		return t.muted(strings.Join(nonEmpty(parts...), "  "+glyphMid+"  "))
-	}
-	// The gauges are read once: they do not change while the line is fitted, and the context one
-	// asks the runner, which a gateway client may answer over the network.
-	agents, gauge := t.agentsLabel(), t.contextLabel()
-	right := joinRight(agents, t.usageLabel(maxUsageProviders), gauge)
-
-	// The available columns are the frame minus the ONE margin plainLine will add: the right
-	// edge is the last usable column, and nothing is reserved twice.
-	room := w - leftMargin - 1
-
-	// Fewer providers are named before the usage goes altogether.
-	for n := maxUsageProviders - 1; n >= 0 && visibleLen(left)+1+visibleLen(right) > room; n-- {
-		right = joinRight(agents, t.usageLabel(n), gauge)
-	}
-
-	// Hints are dropped from the END until the line fits: the first ones are the most important.
 	hints := t.hintList()
-	for visibleLen(left)+1+visibleLen(right) > room && len(hints) > 1 {
+	line := t.formatHints(hints)
+	for visibleLen(line) > w-leftMargin-1 && len(hints) > 1 {
 		hints = hints[:len(hints)-1]
-		left = lead(t.formatHints(hints))
+		line = t.formatHints(hints)
 	}
-	gap := room - visibleLen(left) - visibleLen(right)
-	if gap < 1 {
-		// Too narrow for both: the keys are what the user acts with, the context is a gauge.
-		return t.plainLine(left)
-	}
-	return t.plainLine(left + strings.Repeat(" ", gap) + right)
+	return t.plainLine(line)
 }
 
 // usageLabel says each provider's share of the tokens consumed: "anthropic 62%, openai 30%", the
-// n used most recently. It says nothing before any call reported usage, and it never shows a
-// quota: the providers do not send one with an answer, so there is none to show.
+// n used most recently. It says nothing before any call reported usage nor while there is only one
+// provider, whose share is always all of it, and it never shows a quota: the providers do not send
+// one with an answer, so there is none to show.
 func (t *TUI) usageLabel(n int) string {
 	all := providerTotals()
 	var sum int64
 	for _, u := range all {
 		sum += u.Usage.Total()
 	}
-	if sum == 0 {
-		return "" // limits reported, but no tokens counted yet
+	if sum == 0 || len(all) < 2 {
+		return "" // limits reported, but no tokens counted yet, or a share of everything
 	}
 	var parts []string
 	for _, u := range all {
@@ -1066,7 +1052,7 @@ func (t *TUI) usageLabel(n int) string {
 	return strings.Join(parts, ", ")
 }
 
-// maxUsageProviders is how many providers the footer names.
+// maxUsageProviders is how many providers the status row names.
 const maxUsageProviders = 3
 
 // providerTotals is what each provider has consumed so far; a variable so a test can put its own.
@@ -1077,8 +1063,7 @@ var providerTotals = llm.ProviderTotals
 // With no session yet it says nothing rather than inventing a figure: the window is known
 // from the model id, but nothing has been sent, and a percentage of an empty conversation
 // would be a decoration.
-func (t *TUI) contextLabel() string {
-	s := t.Runner.ConversationSummary()
+func (t *TUI) contextLabel(s session.Snapshot) string {
 	if s.Window <= 0 {
 		return ""
 	}
@@ -1117,7 +1102,7 @@ func (t *TUI) hintList() [][2]string {
 	case t.completing():
 		return [][2]string{{"↑↓", "move"}, {"Enter", "run"}, {"→", "complete"}, {"Esc", "close"}}
 	case t.busy:
-		return [][2]string{{"Esc", "stop"}, {"↑↓ PgUp/PgDn", "scroll"}, {"/", "commands"}, {"^C", "quit"}}
+		return t.withPanelHint([][2]string{{"Esc", "stop"}, {"↑↓ PgUp/PgDn", "scroll"}, {"/", "commands"}, {"^C", "quit"}})
 	case t.scroll > 0:
 		return [][2]string{{"↑↓ PgUp/PgDn", "scroll"}, {"End", "newest"}, {"/", "commands"}}
 	case t.query != "":
@@ -1127,8 +1112,19 @@ func (t *TUI) hintList() [][2]string {
 			{"↑↓", "move"}, {"Enter", "open"}, {"Tab", t.nextModeHint()}, {"/", "commands"}, {"^C", "quit"},
 		}
 	default:
-		return [][2]string{{"Enter", "send"}, {"Tab", t.nextModeHint()}, {"/", "commands"}, {"?", "help"}, {"^C", "quit"}}
+		return t.withPanelHint([][2]string{
+			{"Enter", "send"}, {"Tab", t.nextModeHint()}, {"/", "commands"}, {"?", "help"}, {"^C", "quit"},
+		})
 	}
+}
+
+// withPanelHint adds the key of the side panel to the hints, before the last one, where the window
+// has room for the panel.
+func (t *TUI) withPanelHint(hints [][2]string) [][2]string {
+	if w, _ := t.size(); w < sideFrom || t.sideLog() == nil {
+		return hints
+	}
+	return slices.Insert(hints, len(hints)-1, [2]string{"^B", "panel"})
 }
 
 // nextModeHint names the mode Tab switches to from the current screen.
@@ -1143,9 +1139,6 @@ func (t *TUI) nextModeHint() string {
 		return "Plan mode"
 	}
 }
-
-// keyHints is the hint list formatted for the footer.
-func (t *TUI) keyHints() string { return t.formatHints(t.hintList()) }
 
 func (t *TUI) formatHints(hints [][2]string) string {
 	parts := make([]string, 0, len(hints))
@@ -1187,11 +1180,6 @@ func (t *TUI) eventLabel(text string) string {
 	}
 	if rest, ok := strings.CutPrefix(text, "using "); ok {
 		return t.trf("using %s", rest)
-	}
-	if n, ok := strings.CutSuffix(text, " actions"); ok {
-		if count, err := strconv.Atoi(n); err == nil {
-			return t.trf("%d actions", count)
-		}
 	}
 	return t.tr(text)
 }

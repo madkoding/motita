@@ -65,7 +65,7 @@ func TestPRNoticeTextOnlyForNews(t *testing.T) {
 	}
 }
 
-func TestALiveNoticeLeadsTheFooter(t *testing.T) {
+func TestALiveNoticeLeadsTheStatusRow(t *testing.T) {
 	tu := newFakeTUI("", &fakeRunner{})
 	var out bytes.Buffer
 	tu.Out = &out
@@ -74,14 +74,14 @@ func TestALiveNoticeLeadsTheFooter(t *testing.T) {
 		t.Error("a notice rings the terminal's bell")
 	}
 	tu.draw.Lock()
-	bar := stripANSI(tu.bottomBar(120))
+	bar := stripANSI(tu.statusRow(120))
 	tu.draw.Unlock()
 	if !strings.Contains(bar, "PR #7: the CI passed") {
-		t.Errorf("the footer must say it: %q", bar)
+		t.Errorf("the row must say it: %q", bar)
 	}
-	narrow := stripANSI(tu.bottomBar(60))
+	narrow := stripANSI(tu.statusRow(60))
 	if !strings.Contains(narrow, "PR #7") {
-		t.Errorf("a narrow terminal loses keys, not the news: %q", narrow)
+		t.Errorf("a narrow terminal loses figures, not the news: %q", narrow)
 	}
 }
 

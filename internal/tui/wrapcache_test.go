@@ -35,7 +35,7 @@ func TestTheKeptRowsFollowEverythingTheyAreMadeOf(t *testing.T) {
 		"query": func() { tu.query = "question" },
 		"lang":  func() { tu.Lang = i18n.ES },
 		"color": func() { tu.NoColor = !tu.NoColor },
-		"flags": func() { tu.messages[0].Frozen = true },
+		"flags": func() { tu.messages[0].Log = &workLog{goal: "g"} },
 	}
 	for _, name := range []string{"text", "width", "lang", "color", "flags", "query"} {
 		before := strings.Join(tu.chatLines(60), "\n")
@@ -59,7 +59,8 @@ func TestTheKeptRowsFollowEverythingTheyAreMadeOf(t *testing.T) {
 // TestTheMessageBeingWrittenIsNeverKept: the pending block's spinner moves on every frame.
 func TestTheMessageBeingWrittenIsNeverKept(t *testing.T) {
 	tu, _ := newKeyTUI("")
-	tu.messages = []Message{{Author: AuthorAgent, Text: "thinking", Pending: true}}
+	log := &workLog{steps: []workStep{{words: "Listing files"}}}
+	tu.messages = []Message{{Author: AuthorAgent, Pending: true, Log: log}}
 	a := strings.Join(tu.chatLines(60), "\n")
 	tu.spin++
 	if b := strings.Join(tu.chatLines(60), "\n"); a == b {

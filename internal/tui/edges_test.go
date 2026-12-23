@@ -240,4 +240,9 @@ func TestThePlanAnswerSnapshotsAreSpaced(t *testing.T) {
 	if n != 1 {
 		t.Errorf("snapshots = %d, want 1", n)
 	}
+	// What it said before a tool is kept with the steps, so it is sent whole before it is cleared.
+	stream("[using tool: read_file]")
+	if n != 3 {
+		t.Errorf("snapshots = %d, want 3", n)
+	}
 }

@@ -33,10 +33,9 @@ func TestTheStatusIsReadableWithoutColour(t *testing.T) {
 	if missingGlyph != glyphMissing {
 		t.Errorf("missing glyph = %q, want %q", missingGlyph, glyphMissing)
 	}
-	// A running turn is said in words where the work is - on the input box - rather than by a
-	// third shape in the corner.
-	if top := stripANSI(busy.boxTop(60)); !strings.Contains(top, "working") {
-		t.Errorf("a running turn must say so on the input box without colour: %q", top)
+	// A running turn is said in words, on the status row, rather than by a third shape in the corner.
+	if row := stripANSI(busy.statusRow(60)); !strings.Contains(row, "working") {
+		t.Errorf("a running turn must say so on the status row without colour: %q", row)
 	}
 }
 

@@ -29,6 +29,7 @@ import (
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/gitforge"
 	"github.com/madkoding/motita/internal/i18n"
+	"github.com/madkoding/motita/internal/termcap"
 )
 
 // Exit codes returned by the TUI.
@@ -78,10 +79,9 @@ type Message struct {
 	Author  Author
 	Text    string
 	Pending bool // true while the agent is still producing this line
-	// Frozen marks a line that must never be written into again: a tool
-	// announcement is an event that has already happened, and the output that
-	// follows it belongs to the next block.
-	Frozen bool
+	// Log is the work of the turn this message answers: its plan, its steps, what it thought and the
+	// commands it ran (see worklog.go). Nil for a message no turn stands behind.
+	Log *workLog
 	// Preformatted marks text whose layout is part of its meaning: the help screen
 	// is a two-column reference, and re-flowing it destroys the alignment that makes
 	// it readable at a glance. Preformatted text is drawn line by line, exactly as
@@ -96,11 +96,18 @@ type TUI struct {
 	Err     io.Writer
 	Runner  Runner
 	NoColor bool
-	// SmoothMotion lets the spinner use braille frames at a quicker beat. It is for a terminal
-	// that renders at least 256 colours and whose font is trusted beyond ASCII: a modern emulator.
-	// Left false (a VGA console, TERM=linux, a pipe, NO_COLOR) the ASCII spinner is kept.
+	// Depth is how many colours the terminal renders, which decides whether the interface is drawn in
+	// its own hues or in the 16-colour palette (see theme.go). The zero value is the palette.
+	Depth termcap.Level
+	// SmoothMotion lets the spinner use braille frames at a quicker beat, and the box its rounded
+	// corners. It is for a terminal that renders at least 256 colours and whose font is trusted
+	// beyond ASCII: a modern emulator. Left false (a VGA console, TERM=linux, a pipe, NO_COLOR) the
+	// ASCII spinner is kept.
 	SmoothMotion bool
-	// ShowActions lists every command and action the agent runs; false (the default) shows only a counter.
+	// Animate turns on the movements of the interface (see motion.go): SmoothMotion, unless the
+	// person asked for less motion.
+	Animate bool
+	// ShowActions lists every step of a turn; false (the default) lists the last few and counts the rest.
 	ShowActions bool
 
 	// Lang is the language the interface is drawn in, resolved from ui.language and the
@@ -134,7 +141,7 @@ type TUI struct {
 	Notice string
 
 	// liveNotice is a line raised while the interface runs (a pull request's CI ended): shown in the
-	// footer for a while. It is guarded by draw, like everything the painter reads.
+	// status row for a while. It is guarded by draw, like everything the painter reads.
 	liveNotice string
 	// noticeTimers take live notices down; Run stops them on the way out. Guarded by draw.
 	noticeTimers []*time.Timer
@@ -297,6 +304,12 @@ type TUI struct {
 	// showing (see agents.go). Both are read while painting, so they are written under draw.
 	agents     []agent.AgentInfo
 	agentsOpen bool
+	// sideHidden is set when the person closed the side panel, and sideScroll how many rows its
+	// content was moved up (see sidebar.go). motion is what is moving (see motion.go). All three are
+	// guarded by draw.
+	sideHidden bool
+	sideScroll int
+	motion     motion
 	// clock is what elapsed times are measured against; nil is the wall clock. Tests pin it.
 	clock func() time.Time
 
@@ -623,6 +636,12 @@ func (t *TUI) handleRawKey(line string) (bool, bool) {
 	case keyFind:
 		t.openSearch()
 		return true, false
+	case keySideUp:
+		t.scrollSide(+1)
+		return true, false
+	case keySideDown:
+		t.scrollSide(-1)
+		return true, false
 	default:
 		// Not a named key: the control bytes and the mouse are checked below.
 	}
@@ -648,7 +667,7 @@ func (t *TUI) handleRawKey(line string) (bool, bool) {
 	// escape-sequence text. The terminal was asked to send these events; an unhandled one is not
 	// something the user typed.
 	if lines, ok := mouseScroll(line); ok {
-		t.scrollBy(lines)
+		t.wheel(line, lines)
 		return true, false
 	}
 	if isMouseReport(line) {
@@ -858,7 +877,7 @@ func (t *TUI) chatRows() int {
 	// The fixed rows are counted in ONE place (permanentRows), so this cannot drift from what
 	// the layout actually draws. It used to carry its own "8", written when the frame had a
 	// different shape; a stale count here is a scrollbar that lies about how much is visible.
-	room := h - permanentRows
+	room := h - permanentRows - airRows(h)
 	if room < minChatLines {
 		return minChatLines
 	}
@@ -946,7 +965,15 @@ func (t *TUI) prevScreen() {
 }
 
 func (t *TUI) setScreen(s Screen) {
+	t.draw.Lock()
+	if screenInk(s) != screenInk(t.screen) {
+		t.motion.modeFrom, t.motion.mode = t.screen, t.begin(modeFade)
+		if len(t.messages) == 0 {
+			t.motion.intro = t.begin(introWave)
+		}
+	}
 	t.screen = s
+	t.draw.Unlock()
 	t.drawFrame()
 }
 
@@ -989,6 +1016,7 @@ func (t *TUI) reasoningCommand(arg string) {
 // Run adds its startup lines, and drawFrame reads the messages under the same lock.
 func (t *TUI) addMessage(author Author, text string) {
 	t.draw.Lock()
+	t.arriving()
 	t.messages = append(t.messages, Message{Author: author, Text: text})
 	if author == AuthorUser {
 		// The notice is news until the user's next message, which is when it has been read.
@@ -996,6 +1024,14 @@ func (t *TUI) addMessage(author Author, text string) {
 	}
 	t.draw.Unlock()
 	t.drawFrame()
+}
+
+// arriving starts the movement of the messages about to be added. Called with draw held.
+func (t *TUI) arriving() {
+	if t.motion.arrive.at(t.timeNow(), revealTime) >= 1 {
+		t.motion.arriveFrom = len(t.messages)
+	}
+	t.motion.arrive = t.begin(revealTime)
 }
 
 // addPreformatted appends a message whose own layout carries meaning, so it is drawn
@@ -1035,9 +1071,27 @@ func (t *TUI) beginTurn() {
 	t.draw.Lock()
 	t.busy = true
 	t.spin++
+	t.sideScroll = 0
 	t.startActivity()
 	t.draw.Unlock()
 	t.scroll = 0
+}
+
+// openWork adds the block the turn's work and its answer are written into, and returns its index.
+func (t *TUI) openWork() int {
+	t.draw.Lock()
+	defer t.draw.Unlock()
+	t.act.log = &workLog{}
+	t.messages = append(t.messages, Message{Author: AuthorAgent, Pending: true, Log: t.act.log})
+	return len(t.messages) - 1
+}
+
+// settleWork writes the turn's answer, or why there is none, into its block.
+func (t *TUI) settleWork(i int, text string) {
+	t.draw.Lock()
+	defer t.draw.Unlock()
+	t.messages[i].Text = text
+	t.messages[i].Pending = false
 }
 
 // endTurn clears the busy flag and repaints the finished conversation.
@@ -1117,6 +1171,8 @@ var helpKeys = [][2]string{
 	{"Ctrl+P / Ctrl+N", "bring back a message you sent"},
 	{"← → Ctrl+A/E", "move in what you typed (Ctrl+W deletes a word)"},
 	{"Ctrl+F", "search the conversation (or /find)"},
+	{"Ctrl+B", "show or hide the side panel (or /sidebar)"},
+	{"Shift+↑ ↓", "scroll the side panel (or the wheel over it)"},
 	{"Ctrl+G", "show or hide the run's agents (or /agents)"},
 	{"Ctrl+C", "stop and quit"},
 }
@@ -1167,6 +1223,15 @@ func pad(s string, width int) string {
 		return s + " "
 	}
 	return s + strings.Repeat(" ", width-n)
+}
+
+// wheel answers a notch of the mouse wheel: it moves what is under the pointer.
+func (t *TUI) wheel(seq string, lines int) {
+	if t.overSide(mouseColumn(seq)) {
+		t.scrollSide(lines)
+		return
+	}
+	t.scrollBy(lines)
 }
 
 // minHeight is the number of rows below which the interface stops trying to draw

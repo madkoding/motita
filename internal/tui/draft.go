@@ -114,6 +114,7 @@ func (t *TUI) keepsDraft() bool {
 var draftKeepingKeys = map[string]bool{
 	keyUp: true, keyDown: true, keyPgUp: true, keyPgDn: true, keyHome: true, keyEnd: true,
 	keyHalfUp: true, keyHalfDown: true, "\t": true, keyBackTab: true,
+	keySideUp: true, keySideDown: true,
 }
 
 // keepDraftOn acts on a navigation key without leaving the line, and reports whether it did.

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,28 +58,40 @@ func TestTheAnswerIsShownWhileItIsWritten(t *testing.T) {
 	}
 }
 
-// TestAFollowedRunShowsTheAnswerBeingWritten: a followed run writes every line as a frozen block, and
-// the snapshots used to be left out. They grow in one block under those lines, never one each, which
-// the outcome replaces.
+// TestAFollowedRunShowsTheAnswerBeingWritten: the snapshots grow in the run's one block, what was
+// written before a tool goes with the steps, and the outcome settles the block.
 func TestAFollowedRunShowsTheAnswerBeingWritten(t *testing.T) {
 	tu := newFakeTUI("", &fakeRunner{})
-	for _, line := range []string{"The ans", "The answer is", ""} {
+	tu.beginTurn()
+	tu.openWork()
+	for _, line := range []string{"Let me", "Let me look", ""} {
 		tu.addProgress(agent.AnswerPrefix + line)
 	}
-	tu.addProgress("[using tool: grep]")
-	want := []Message{
-		{Author: AuthorAgent, Text: "[using tool: grep]", Frozen: true},
-		{Author: AuthorAgent, Text: "The answer is", Pending: true},
-	}
-	if !slices.Equal(tu.messages, want) {
+	if len(tu.messages) != 1 || tu.messages[0].Text != "Let me look" {
 		t.Fatalf("messages = %+v", tu.messages)
 	}
+	tu.addProgress("[using tool: grep]")
+	tu.addProgress(agent.AnswerPrefix + "The answer is")
+	log := tu.messages[0].Log
+	if got := logText(log); tu.messages[0].Text != "The answer is" || got != "> Let me look\nusing grep" {
+		t.Fatalf("text %q, log %q", tu.messages[0].Text, got)
+	}
 	tu.endFollowed(runOutcome{result: "The answer is final."})
-	if last := tu.messages[1]; len(tu.messages) != 2 || last.Text != "The answer is final." || last.Pending {
+	if last := tu.messages[0]; len(tu.messages) != 1 || last.Text != "The answer is final." || last.Pending {
 		t.Errorf("messages = %+v", tu.messages)
+	}
+	if !strings.Contains(log.summary, "1 action") || tu.busy {
+		t.Errorf("summary = %q, busy = %v", log.summary, tu.busy)
+	}
+
+	// With no block of its own, the outcome is a message.
+	tu.endFollowed(runOutcome{result: "alone"})
+	if last := tu.messages[len(tu.messages)-1]; last.Text != "alone" {
+		t.Errorf("last = %+v", last)
 	}
 
 	// Left before it ended: nothing keeps spinning.
+	tu.openWork()
 	tu.addProgress(agent.AnswerPrefix + "Half")
 	tu.watching = &follow{leave: func() {}, done: make(chan struct{})}
 	close(tu.watching.done)
@@ -88,4 +99,21 @@ func TestAFollowedRunShowsTheAnswerBeingWritten(t *testing.T) {
 	if len(tu.messages) != 2 {
 		t.Errorf("messages = %+v", tu.messages)
 	}
+}
+
+// logText is a turn's log as a reader of a test wants it: one line per step, "> " before what was
+// said rather than done, "$ " before the command.
+func logText(l *workLog) string {
+	var lines []string
+	for _, s := range l.steps {
+		line := s.words
+		if !s.action() {
+			line = "> " + line
+		}
+		if s.command != "" {
+			line = strings.TrimSpace(line + " $ " + s.command)
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }

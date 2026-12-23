@@ -18,24 +18,24 @@ func pinnedTUI(lang i18n.Lang) (*TUI, *time.Time) {
 	return tui, &now
 }
 
-// TestTheSpinnerSaysWhatTheTurnIsDoing: the line beside the spinner follows the turn: what the
-// action is for and its command, the phase, the approval it waits on, the answer being written.
-func TestTheSpinnerSaysWhatTheTurnIsDoing(t *testing.T) {
+// TestTheStatusRowSaysThePhase: the row follows the turn's phase. What the turn is doing, in words,
+// is the last step of the conversation, so the row does not repeat it.
+func TestTheStatusRowSaysThePhase(t *testing.T) {
 	tui, _ := pinnedTUI(i18n.EN)
 	tui.startActivity()
 	steps := []struct{ line, want string }{
 		{"", "working"},
 		{"analysing the task...", "analysing the task..."},
-		{"doing: Reading a file\nrunning: cat main.go", "Reading a file · cat main.go"},
-		{"doing: Writing a file", "Writing a file"},
-		{"running: go test ./...", "running go test ./..."},
-		{"output (exit 1):\nFAIL", "running go test ./..."},
-		{"[using tool: execute_command ls]", "using execute_command ls"},
+		{"doing: Reading a file\nrunning: cat main.go", "carrying out a step"},
+		{"output (exit 1):\nFAIL", "deciding the next step..."},
+		{"doing: Writing a file", "carrying out a step"},
+		{"running: go test ./...", "carrying out a step"},
+		{"[using tool: execute_command ls]", "carrying out a step"},
 		{"thinking: the test needs a fixture", "thinking"},
 		{"asking you to approve: git push", "waiting for your approval"},
-		{"assuming: the current folder", "assuming: the current folder"},
 		{"plan ready: 3 steps", "plan ready: 3 steps"},
 		{"something the gateway said", "plan ready: 3 steps"},
+		{"live answer: ", "plan ready: 3 steps"},
 		{"live answer: Done", "writing the answer"},
 		{"deciding the next step after: Reading a file", "deciding the next step after: Reading a file"},
 	}
@@ -43,32 +43,27 @@ func TestTheSpinnerSaysWhatTheTurnIsDoing(t *testing.T) {
 		if s.line != "" {
 			tui.noteActivity(s.line)
 		}
-		if got := tui.activityLabel(); got != s.want {
-			t.Errorf("after %q the spinner says %q, want %q", s.line, got, s.want)
+		if got := tui.phaseText(); got != s.want {
+			t.Errorf("after %q the row says %q, want %q", s.line, got, s.want)
 		}
 	}
 	if tui.act.actions != 4 || tui.act.edits != 1 || tui.act.failed != 1 {
 		t.Errorf("counted %+v", tui.act)
 	}
-	tui.noteActivity("running: " + strings.Repeat("x", 80))
-	if got := tui.activityLabel(); visibleLen(got) > len("running ")+activityWidth || !strings.HasSuffix(got, "…") {
-		t.Errorf("a long command is cut: %q", got)
-	}
-	// In Spanish.
 	tui.Lang = i18n.ES
-	tui.noteActivity("doing: Reading a file\nrunning: cat main.go")
-	if got := tui.activityLabel(); got != "Leyendo un archivo · cat main.go" {
+	tui.noteActivity("thinking: x")
+	if got := tui.phaseText(); got != "pensando" { // spanish-fixture: the Spanish phase
 		t.Errorf("es: %q", got)
 	}
 }
 
 // TestATurnClosesWithWhatItDid: a turn that ran actions ends with one line: how it ended, how long
-// it took, how many actions, file changes and failures. A turn with no action has no such line.
+// it took, how many actions, file changes and failures.
 func TestATurnClosesWithWhatItDid(t *testing.T) {
 	tui, now := pinnedTUI(i18n.EN)
 	tui.startActivity()
-	if got := tui.turnSummary(nil); got != "" {
-		t.Errorf("a turn with no action has no summary, got %q", got)
+	if got := tui.turnSummary(nil); got != "√ done in 0s" {
+		t.Errorf("summary = %q", got)
 	}
 	tui.noteActivity("doing: Editing a file")
 	*now = now.Add(42 * time.Second)
@@ -94,19 +89,18 @@ func TestATurnClosesWithWhatItDid(t *testing.T) {
 }
 
 // TestATaskShowsItsActivityAndItsSummary: in task mode the phases are not written into the answer
-// block, and the turn ends with its summary line under the answer.
+// block, and the turn's log ends with its summary.
 func TestATaskShowsItsActivityAndItsSummary(t *testing.T) {
 	runner := &fakeRunner{taskProgress: []string{"analysing the task...", "doing: Reading a file\nrunning: cat x",
 		"output (exit 0):\nhi", "live answer: partial"}}
 	tui := newFakeTUI("/t\nread x\n\nq\n", runner)
 	tui.Width, tui.Height = 100, 40
 	tui.Run(context.Background())
-	text := transcript(tui)
-	if strings.Contains(text, "analysing the task") || strings.Contains(text, "running: cat x") {
-		t.Errorf("phases and commands must not be written into the answer:\n%s", text)
+	m := tui.messages[len(tui.messages)-1]
+	if m.Text != "completed: mock result" || m.Log == nil {
+		t.Fatalf("the turn's block = %+v", m)
 	}
-	if !strings.Contains(text, "completed: mock result") || !strings.Contains(text, "done in") ||
-		!strings.Contains(text, "1 action") {
-		t.Errorf("the answer and its summary must be shown:\n%s", text)
+	if got := logText(m.Log); got != "Reading a file $ cat x" || !strings.Contains(m.Log.summary, "1 action") {
+		t.Errorf("log %q, summary %q", got, m.Log.summary)
 	}
 }

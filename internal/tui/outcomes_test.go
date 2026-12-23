@@ -91,6 +91,7 @@ func TestTheEmptyStateIsDrawnWithoutABorder(t *testing.T) {
 			tui.screen = s
 
 			body := stripANSI(strings.Join(tui.chatLines(tui.conversationWidth()), "\n"))
+			body = withoutName(body)
 			if strings.Contains(body, glyphTopLeft) || strings.Contains(body, glyphRail) {
 				t.Errorf("width %d, screen %d: the conversation must not be boxed: %q", w, s, body)
 			}
@@ -191,4 +192,12 @@ func TestRunReturnsSuccessOnEOF(t *testing.T) {
 	if code := tui.Run(context.Background()); code != ExitSuccess {
 		t.Errorf("code = %d, want ExitSuccess", code)
 	}
+}
+
+// withoutName is a screen without the program's name, which is drawn with the same glyphs as a box.
+func withoutName(s string) string {
+	for _, row := range wordmark {
+		s = strings.ReplaceAll(s, row, "")
+	}
+	return s
 }

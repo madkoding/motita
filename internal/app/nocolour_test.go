@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/termcap"
 	"github.com/madkoding/motita/internal/tui"
 )
@@ -70,9 +71,17 @@ func TestColourReachesTheInterface(t *testing.T) {
 	ui := tui.New(nil)
 	ui.NoColor = true
 	ui.Out = tty
-	applyProfile(ui, tty)
+	applyProfile(ui, tty, "")
 	if ui.NoColor || ui.Out != tty {
 		t.Errorf("a colour terminal: NoColor=%v, Out replaced=%v", ui.NoColor, ui.Out != tty)
+	}
+	if ui.Depth != termcap.ANSI256 || !ui.Animate {
+		t.Errorf("a terminal of 256 colours: Depth=%v, Animate=%v", ui.Depth, ui.Animate)
+	}
+	// Asked for less motion, it keeps its glyphs and its colours and stays still.
+	applyProfile(ui, tty, config.MotionReduced)
+	if ui.Animate || !ui.SmoothMotion || ui.NoColor {
+		t.Errorf("reduced motion: Animate=%v, SmoothMotion=%v, NoColor=%v", ui.Animate, ui.SmoothMotion, ui.NoColor)
 	}
 }
 
@@ -85,7 +94,7 @@ func TestTheASCIIFilterReachesTheInterface(t *testing.T) {
 	tty := nullDevice(t)
 	ui := tui.New(nil)
 	ui.Out = tty
-	applyProfile(ui, tty)
+	applyProfile(ui, tty, "")
 	if ui.Out == tty {
 		t.Fatal("the interface must write through the ASCII filter")
 	}
@@ -120,7 +129,7 @@ func TestSmoothMotionOnlyOnAModernTerminal(t *testing.T) {
 		tty := nullDevice(t)
 		ui := tui.New(nil)
 		ui.Out = tty
-		applyProfile(ui, tty)
+		applyProfile(ui, tty, "")
 		if ui.SmoothMotion != c.want {
 			t.Errorf("TERM=%s MOTITA_ASCII=%q: SmoothMotion=%v, want %v", c.term, c.ascii, ui.SmoothMotion, c.want)
 		}

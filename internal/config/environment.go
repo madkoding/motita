@@ -59,6 +59,7 @@ func textBindings(c *Config) []binding[string] {
 		{"MOTITA_SKILLS_DIR", &c.Skills.Dir},
 
 		{"MOTITA_UI_LANGUAGE", &c.UI.Language},
+		{"MOTITA_UI_MOTION", &c.UI.Motion},
 
 		{"MOTITA_MODELS_PLAN", &c.Models.Plan},
 		{"MOTITA_MODELS_CODE", &c.Models.Code},

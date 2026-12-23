@@ -536,24 +536,27 @@ func verdictText(lang i18n.Lang, req agent.ApprovalRequest, v verdict) string {
 	return i18n.Tf(lang, format, strings.TrimSpace(req.Command))
 }
 
-// confirmHintText is verdictText for a plain yes or no.
-func confirmHintText(lang i18n.Lang, req agent.ApprovalRequest, approved bool) string {
-	if approved {
-		return verdictText(lang, req, verdictApproved)
-	}
-	return verdictText(lang, req, verdictRejected)
-}
-
-// recordConfirm writes that sentence into the conversation.
+// recordConfirm writes that sentence into the conversation: among the steps of the turn that asked,
+// or as a message when no turn is keeping them.
 //
 // It is called from the ONE place a window closes, and from the loop that answers an allowed
 // command, so no two paths record different things; it is a method on the TUI rather than a bare
 // helper so the note lands in the transcript the user reads.
 func (t *TUI) recordConfirm(req agent.ApprovalRequest, v verdict) {
-	t.addMessage(AuthorAgent, verdictText(t.Lang, req, v))
-}
-
-// recordDecision records a plain yes or no.
-func (t *TUI) recordDecision(req agent.ApprovalRequest, approved bool) {
-	t.addMessage(AuthorAgent, confirmHintText(t.Lang, req, approved))
+	text := verdictText(t.Lang, req, v)
+	t.draw.Lock()
+	l := t.act.log
+	if l != nil && t.busy {
+		if s := l.running(); s != nil {
+			s.started = t.timeNow() // it starts now: the time before was the person's
+			if v == verdictRejected {
+				t.settleStep(l, stepStopped)
+			}
+		}
+		l.steps = append(l.steps, workStep{words: text, state: stepVerdict})
+	}
+	t.draw.Unlock()
+	if l == nil || !t.busy {
+		t.addMessage(AuthorAgent, text)
+	}
 }

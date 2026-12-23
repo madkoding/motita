@@ -40,6 +40,9 @@ func askAndAnswer(t *testing.T, tui *TUI, req agent.ApprovalRequest) bool {
 func transcript(tui *TUI) string {
 	var sb strings.Builder
 	for _, m := range tui.messages {
+		if m.Log != nil {
+			sb.WriteString(logText(m.Log) + "\n")
+		}
 		sb.WriteString(m.Text + "\n")
 	}
 	return sb.String()

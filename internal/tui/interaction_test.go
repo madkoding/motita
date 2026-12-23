@@ -3,7 +3,6 @@ package tui
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -163,87 +162,6 @@ func TestReadLineIsCancelledByTheContext(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("readLine did not return after the context was cancelled")
-	}
-}
-
-// TestPlanStreamDropsAEmptyBlockAndKeepsToolEvents: a run that only announces a
-// phase leaves no empty bubble behind, and a tool event survives the text that
-// follows it.
-func TestPlanStreamDropsAnEmptyBlockAndKeepsToolEvents(t *testing.T) {
-	tui := newFakeTUI("q\n", &fakeRunner{})
-	stream := &planStream{tui: tui, pendingIdx: 0}
-	tui.messages = []Message{{Author: AuthorAgent, Pending: true}}
-
-	stream.handle("[thinking...]")
-	if tui.messages[0].Text != "" {
-		t.Errorf("a phase marker must not become body text: %q", tui.messages[0].Text)
-	}
-
-	stream.handle("[using tool: execute_command]")
-	if len(tui.messages) != 2 {
-		t.Fatalf("the tool event must open a new block, have %d messages", len(tui.messages))
-	}
-	if !tui.messages[0].Frozen {
-		t.Error("the tool event must be frozen")
-	}
-	// The block left empty by the phase is dropped: only the frozen event remains.
-	if tui.messages[0].Text != "using execute_command" {
-		t.Errorf("the frozen event holds %q", tui.messages[0].Text)
-	}
-
-	stream.handle("20")
-	stream.closePending()
-	if got := tui.messages[len(tui.messages)-1].Text; got != "20" {
-		t.Errorf("the answer must land in the open block, got %q", got)
-	}
-}
-
-// TestPlanStreamSettleEveryOutcome: the last block has to explain what happened,
-// whatever the outcome was.
-func TestPlanStreamSettleEveryOutcome(t *testing.T) {
-	cases := []struct {
-		name   string
-		err    error
-		answer string
-		text   string
-		want   string
-	}{
-		{"a cancellation says so", context.Canceled, "", "", "cancelled."},
-		{"an error is shown", errors.New("boom"), "", "", "error: boom"},
-		{"the answer wins", nil, "42", "partial", "42"},
-		{"the streamed text is the answer when there is no return", nil, "", "streamed", "streamed"},
-		{"nothing at all is explained", nil, "", "", "nothing to show"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			tui := newFakeTUI("q\n", &fakeRunner{})
-			tui.messages = []Message{{Author: AuthorAgent, Pending: true}}
-			s := &planStream{tui: tui, pendingIdx: 0, text: tc.text}
-			s.settle(tc.err, tc.answer)
-			if !strings.Contains(tui.messages[0].Text, tc.want) {
-				t.Errorf("settle produced %q, want it to contain %q", tui.messages[0].Text, tc.want)
-			}
-			if tui.messages[0].Pending {
-				t.Error("a settled block must not stay pending")
-			}
-		})
-	}
-}
-
-// TestPlanStreamReopensAfterAnEmptyClose: when the last block was empty and got
-// dropped, settling must not write outside the slice.
-func TestPlanStreamReopensAfterAnEmptyClose(t *testing.T) {
-	tui := newFakeTUI("q\n", &fakeRunner{})
-	tui.messages = []Message{{Author: AuthorAgent, Pending: true}}
-	s := &planStream{tui: tui, pendingIdx: 0}
-	s.closePending()
-	if len(tui.messages) != 0 {
-		t.Fatalf("an empty block must be dropped, have %d messages", len(tui.messages))
-	}
-	s.openPending()
-	s.settle(nil, "done")
-	if len(tui.messages) != 1 || tui.messages[0].Text != "done" {
-		t.Errorf("settle after a drop = %+v", tui.messages)
 	}
 }
 

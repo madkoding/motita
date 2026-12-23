@@ -312,9 +312,9 @@ func TestSpinnerAppearsWhileRunning(t *testing.T) {
 	tui := newFakeTUI("q\n", runner)
 	tui.busy = true
 	tui.spin = 1
-	// The running turn is shown on the input box, where the user looks while waiting.
-	if got := tui.boxTop(80); !strings.Contains(got, spinner[1]) {
-		t.Errorf("a busy session must show a spinner frame on the input box, got %q", stripANSI(got))
+	// The running turn is shown right above the input, where the user looks while waiting.
+	if got := tui.statusRow(80); !strings.Contains(got, spinner[1]) {
+		t.Errorf("a busy session must show a spinner frame on the status row, got %q", stripANSI(got))
 	}
 	tui.busy = false
 	// This TUI carries no key, so its steady state is the "nothing to talk to"
@@ -521,14 +521,14 @@ func TestSmoothMotionUsesTheBrailleSpinner(t *testing.T) {
 	tui.busy = true
 	tui.spin = 11
 	tui.SmoothMotion = true
-	if got := tui.boxTop(80); !strings.Contains(got, smoothSpinner[1]) {
+	if got := tui.statusRow(80); !strings.Contains(got, smoothSpinner[1]) {
 		t.Errorf("smooth motion must draw the braille frame, got %q", stripANSI(got))
 	}
 	if tui.spinEvery() != smoothSpinInterval {
 		t.Errorf("smooth motion must tick at %v, got %v", smoothSpinInterval, tui.spinEvery())
 	}
 	tui.SmoothMotion = false
-	if got := tui.boxTop(80); !strings.Contains(got, spinner[3]) {
+	if got := tui.statusRow(80); !strings.Contains(got, spinner[3]) {
 		t.Errorf("without smooth motion the ASCII frame stays, got %q", stripANSI(got))
 	}
 	if tui.spinEvery() != spinInterval {

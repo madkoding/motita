@@ -211,7 +211,7 @@ func (t *TUI) viewContains(s string) bool {
 	t.draw.Lock()
 	defer t.draw.Unlock()
 	for _, m := range t.messages {
-		if strings.Contains(m.Text, s) {
+		if strings.Contains(m.Text, s) || m.Log != nil && strings.Contains(logText(m.Log), s) {
 			return true
 		}
 	}

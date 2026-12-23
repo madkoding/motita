@@ -126,8 +126,7 @@ func TestMessageLinesForEveryAuthor(t *testing.T) {
 		{Author: AuthorUser, Text: "hi"},
 		{Author: AuthorAgent, Text: "there"},
 		{Author: AuthorAgent, Text: "working", Pending: true},
-		{Author: AuthorAgent, Text: "using execute_command", Frozen: true},
-		{Author: AuthorAgent, Text: "[using tool: execute_command]"},
+		{Author: AuthorAgent, Pending: true, Log: &workLog{goal: "g", steps: []workStep{{words: "Listing files"}}}},
 		{Author: AuthorSystem, Text: "a note"},
 	} {
 		lines := tui.messageLines(m, inner)
@@ -139,17 +138,6 @@ func TestMessageLinesForEveryAuthor(t *testing.T) {
 				t.Errorf("message %+v: line %q is %d columns, wider than the panel", m, l, got)
 			}
 		}
-	}
-
-	// A pending agent turn shows movement, not a static label.
-	pending := strings.Join(tui.messageLines(Message{Author: AuthorAgent, Text: "x", Pending: true}, inner), "\n")
-	if !strings.Contains(stripANSI(pending), "working") {
-		t.Errorf("a pending turn must show the working marker:\n%s", stripANSI(pending))
-	}
-	// A frozen line is an event: it carries no rail.
-	frozen := tui.messageLines(Message{Author: AuthorAgent, Text: "using ls", Frozen: true}, inner)
-	if len(frozen) != 1 {
-		t.Errorf("a frozen event must be a single row, got %d: %q", len(frozen), frozen)
 	}
 }
 

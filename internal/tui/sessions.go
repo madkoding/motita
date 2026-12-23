@@ -362,14 +362,11 @@ func (t *TUI) followLiveRun(ctx context.Context, rc RunController, live LiveRun)
 	}()
 
 	// The block that fills as the run reports, exactly like a local turn: the turn is marked in
-	// flight and each line the run emits is written into the conversation as it arrives.
-	//
-	// The lines are FROZEN into the view rather than overwritten by the next one, which is the
-	// difference from a turn this interface started. The user arrived in the middle of this run:
-	// the lines already emitted are the record of what happened while they were away, and
-	// overwriting them would throw away exactly what they came back to read.
+	// flight and its log keeps each step the run says it took. The user arrived in the middle of
+	// this run, and the steps already taken are what they came back to read.
 	show(func() {
 		t.beginTurn()
+		t.openWork()
 		t.advance()
 	})
 	line := func(p string) { show(func() { t.addProgress(p) }) }
@@ -411,7 +408,6 @@ func (t *TUI) followLiveRun(ctx context.Context, rc RunController, live LiveRun)
 // beside it, and is closed: nobody waits for the answer any more.
 func (t *TUI) endFollowed(outcome runOutcome) {
 	t.refuseOpen()
-	t.dropAnswer()
 	t.clearCancel()
 	var text string
 	switch {
@@ -424,7 +420,15 @@ func (t *TUI) endFollowed(outcome runOutcome) {
 	default:
 		text = t.tr("the turn finished.")
 	}
-	t.addMessage(AuthorAgent, text)
+	t.draw.Lock()
+	i := slices.IndexFunc(t.messages, isPending)
+	t.draw.Unlock()
+	if i < 0 {
+		t.addMessage(AuthorAgent, text)
+	} else {
+		t.settleWork(i, text)
+	}
+	t.closeTurn(outcome.err)
 	t.endTurn()
 }
 
@@ -511,55 +515,47 @@ func (t *TUI) stopAndCancel(rc RunController, cancel context.CancelFunc) context
 	}
 }
 
-// addProgress writes one line the followed run emitted into the conversation.
-//
-// The line goes in as a FROZEN block: it is what the turn said at that moment, and the next line
-// belongs beside it rather than on top of it. It is the same treatment a plan's phases get - the
-// conversation keeps the account of the run - and it is why coming back to a session mid-turn
-// shows the work rather than only its latest line.
+// addProgress files one line the followed run emitted: the answer it is writing goes into its open
+// block, and everything else into the turn's log. A run followed from here may be driven from
+// somewhere else, so a line this interface has no place for is kept as it came.
 func (t *TUI) addProgress(text string) {
-	if answer, ok := answerSnapshot(text); ok {
-		t.showAnswer(answer)
-		return
-	}
 	if t.takeAgents(text) {
 		t.advance()
 		return
 	}
 	t.noteActivity(text)
-	t.draw.Lock()
-	line := Message{Author: AuthorAgent, Text: text, Frozen: true}
-	if i := slices.IndexFunc(t.messages, isPending); i >= 0 {
-		t.messages = slices.Insert(t.messages, i, line)
-	} else {
-		t.messages = append(t.messages, line)
+	if answer, ok := answerSnapshot(text); ok {
+		t.showAnswer(answer)
+	} else if !aboutWork(text) {
+		t.noteWork(text)
 	}
-	t.draw.Unlock()
 	t.advance()
+}
+
+// noteWork files in the running turn's log a line that says something no other part shows: what
+// another client wrote to the run, a limit it met.
+func (t *TUI) noteWork(text string) {
+	t.draw.Lock()
+	defer t.draw.Unlock()
+	if t.act.log != nil {
+		t.act.log.note(text)
+	}
 }
 
 func isPending(m Message) bool { return m.Pending }
 
-// showAnswer shows the answer a followed run is writing in one block, under the run's lines. Each
-// snapshot replaces the one before (frozen, they would pile up), and one that only says the answer
-// starts again leaves the words until new ones come, as in a turn started here.
+// showAnswer shows the answer a followed run is writing in its open block. Each snapshot replaces
+// the one before, and one that only says the answer starts again leaves the words until new ones
+// come, as in a turn started here.
 func (t *TUI) showAnswer(answer string) {
-	if answer == "" {
-		return
-	}
 	t.draw.Lock()
-	i := slices.IndexFunc(t.messages, isPending)
-	if i < 0 {
-		i = len(t.messages)
-		t.messages = append(t.messages, Message{Author: AuthorAgent, Pending: true})
+	defer t.draw.Unlock()
+	if i := slices.IndexFunc(t.messages, isPending); i >= 0 && answer != "" {
+		t.messages[i].Text = answer
 	}
-	t.messages[i].Text = answer
-	t.draw.Unlock()
-	t.advance()
 }
 
-// dropAnswer takes out the block of an answer that was being written: the run's outcome takes its
-// place, or the run is not followed any more.
+// dropAnswer takes out the block of a run that is not followed any more.
 func (t *TUI) dropAnswer() {
 	t.draw.Lock()
 	defer t.draw.Unlock()

@@ -147,7 +147,7 @@ func (t *TUI) finishTurn(ctx context.Context) {
 		case p := <-t.current.progress:
 			t.current.onProgress(p)
 		case c := <-approvals:
-			t.recordDecision(c.req, false)
+			t.recordConfirm(c.req, verdictRejected)
 			c.reply <- false
 		case out := <-t.current.done:
 			t.endCurrent(ctx, out)
