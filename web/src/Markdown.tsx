@@ -59,12 +59,13 @@
 // Inline HTML in an answer renders (`<kbd>`, `<sup>`, `<details>`), which the old
 // renderer escaped. That widening is only safe because every fragment — the parsed
 // message, a KaTeX render and a mermaid SVG alike — goes through DOMPurify first.
-import { useEffect, useMemo, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { Config as PurifyConfig } from "dompurify";
 import MarkdownIt from "markdown-it";
 import type { MarkdownItOptions, Token } from "markdown-it";
 import DOMPurify from "dompurify";
 import { watchForHydration } from "./hydration";
+import { type Block, patchBlocks } from "./liveBlocks";
 import { t } from "./i18n";
 import footnote from "markdown-it-footnote";
 import deflist from "markdown-it-deflist";
@@ -383,6 +384,13 @@ const MESSAGE_CONFIG: PurifyConfig = {
  * block then gets the interface's own copy button, which only copies the block.
  */
 export function sanitizeMessage(html: string): string {
+  const box = document.createElement("div");
+  box.appendChild(sanitizeNodes(html));
+  return box.innerHTML;
+}
+
+/** sanitizeNodes is sanitizeMessage as nodes, for what goes straight into the page. */
+function sanitizeNodes(html: string): DocumentFragment {
   // DOMPurify types this as nullable since 3.5.1: it returns null only when the parser
   // fails, which happens with PARSER_MEDIA_TYPE application/xhtml+xml. MESSAGE_CONFIG
   // parses as HTML, which always yields a body, so the fragment is never null here.
@@ -396,9 +404,7 @@ export function sanitizeMessage(html: string): string {
     button.textContent = t("copy");
     pre.insertBefore(button, pre.firstChild);
   }
-  const box = document.createElement("div");
-  box.appendChild(frag);
-  return box.innerHTML;
+  return frag;
 }
 
 // --- The deferred half --------------------------------------------------------
@@ -424,8 +430,10 @@ function sourceOf(el: HTMLElement): string {
  * sanitizer has had its pass. Setting a `dataset` entry assigns a value rather than parsing HTML,
  * so this reintroduces nothing — and it is the only way the copy button can see an
  * answer that contains a comment marker.
+ *
+ * Answers whether there was anything to fill in: when there was not, no height changed.
  */
-async function hydrate(root: HTMLElement): Promise<void> {
+async function hydrate(root: HTMLElement): Promise<boolean> {
   const math = Array.from(
     root.querySelectorAll<HTMLElement>(
       ".math-inline:not([data-done]), .math-block:not([data-done])",
@@ -441,7 +449,7 @@ async function hydrate(root: HTMLElement): Promise<void> {
   // rendered, so its marker goes on the ROOT and it runs on every mount that has not had it.
   const wantsEmoji = root.dataset.emoji !== "ok";
   if (math.length + code.length + diagrams.length === 0 && !wantsEmoji) {
-    return;
+    return false;
   }
 
   // Marked BEFORE any await: two effects can overlap while a module loads, and an
@@ -466,6 +474,7 @@ async function hydrate(root: HTMLElement): Promise<void> {
   if (wantsEmoji) {
     await hydrateEmoji(root);
   }
+  return true;
 }
 
 // hydrateCode restores the copy payload of the code blocks and colours them.
@@ -590,6 +599,11 @@ function fail(el: HTMLElement, what: string, err: unknown): void {
  * is set by the component below, after this string is sanitized.
  */
 export function renderMessage(source: string): string {
+  return shell(sanitizeMessage(md.render(source)));
+}
+
+/** shell is the box of a message around its sanitized HTML. */
+function shell(html: string): string {
   // The copy button is the interface's own, built here around the sanitized message: the
   // message itself may not contain a button.
   return (
@@ -597,9 +611,54 @@ export function renderMessage(source: string): string {
     '<button class="copy-msg-btn">' +
     md.utils.escapeHtml(t("copy")) +
     "</button>" +
-    sanitizeMessage(md.render(source)) +
+    html +
     "</div>"
   );
+}
+
+/** The HTML that stays inside its line, closed or not: a break in a table, a task's checkbox. */
+const LINE_HTML = /^<\/?(?:br|input|label)\b[^>]*>$/i;
+
+/** isOpenHTML says a token is HTML of the message's own, which may close blocks later, or never. */
+function isOpenHTML(token: Token): boolean {
+  if (token.type === "html_block") {
+    return true;
+  }
+  return !!token.children?.some(
+    (c) => c.type === "html_inline" && !LINE_HTML.test(c.content),
+  );
+}
+
+/**
+ * The HTML of a message, not sanitized yet, one string per top-level block.
+ *
+ * The message is parsed whole, so a block that needs another one (a link defined at the end, a
+ * footnote) comes out as it does in the whole message. Each block is balanced, so it can be
+ * sanitized and put in the page on its own, except from the first HTML the message carries: a
+ * `<details>` spans the blocks after it, and those stay together as the last one.
+ */
+export function renderBlocks(source: string): string[] {
+  const env = {};
+  const tokens = md.parse(source, env);
+  const blocks: string[] = [];
+  let start = 0;
+  let depth = 0;
+  for (const [i, token] of tokens.entries()) {
+    depth += token.nesting;
+    if (isOpenHTML(token)) {
+      break;
+    }
+    if (depth === 0) {
+      blocks.push(
+        md.renderer.render(tokens.slice(start, i + 1), md.options, env),
+      );
+      start = i + 1;
+    }
+  }
+  if (start < tokens.length) {
+    blocks.push(md.renderer.render(tokens.slice(start), md.options, env));
+  }
+  return blocks;
 }
 
 /**
@@ -625,7 +684,75 @@ export function releaseMessage(
   return true;
 }
 
-export function Markdown({ content }: { content: string }) {
+/**
+ * A message. `draft` says it is an answer still being written: it is then drawn block by block for
+ * as long as it is on screen, also once it is finished, so its end does not draw it all again.
+ */
+export function Markdown({
+  content,
+  draft = false,
+}: {
+  content: string;
+  draft?: boolean;
+}) {
+  const live = useRef(draft);
+  if (live.current) {
+    return <LiveMarkdown content={content} draft={draft} />;
+  }
+  return <StillMarkdown content={content} />;
+}
+
+/** announceHydrated tells the conversation that a message has its final height. */
+function announceHydrated(el: HTMLElement): void {
+  el.dispatchEvent(new CustomEvent("motita:hydrated", { bubbles: true }));
+}
+
+function LiveMarkdown({ content, draft }: { content: string; draft: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drawn = useRef<Block[]>([]);
+  // The empty box, the same string for the message's whole life: preact writes it once, and what
+  // goes in it is this component's to patch.
+  const box = useMemo(() => shell(""), []);
+  const blocks = useMemo(() => renderBlocks(content), [content]);
+
+  const draw = (next: string[]) => {
+    const body = ref.current?.firstElementChild as HTMLElement;
+    drawn.current = patchBlocks(body, drawn.current, next, sanitizeNodes);
+    body.dataset.raw = content;
+  };
+  // Before the paint, and before the effects that follow the conversation's end.
+  useLayoutEffect(() => draw(blocks), [blocks]);
+
+  useEffect(() => {
+    const el = ref.current as HTMLDivElement;
+    if (!draft) {
+      // The emoji are drawn over the text that is there: once more, for all that came after the
+      // first draw.
+      delete el.dataset.emoji;
+    }
+    return watchForHydration(
+      el,
+      async () => {
+        if (await hydrate(el)) {
+          announceHydrated(el);
+        }
+      },
+      () => {
+        if (!el.querySelector("[data-done]")) {
+          return false;
+        }
+        draw([]);
+        draw(blocks);
+        delete el.dataset.emoji;
+        return true;
+      },
+    );
+  }, [blocks, draft]);
+
+  return <div ref={ref} dangerouslySetInnerHTML={{ __html: box }} />;
+}
+
+function StillMarkdown({ content }: { content: string }) {
   const ref = useRef<HTMLDivElement>(null);
   // Parsed and sanitized once per content, not once per render. The conversation re-renders on
   // every streamed event, and every message used to be re-parsed by markdown-it and re-sanitized
@@ -658,10 +785,7 @@ export function Markdown({ content }: { content: string }) {
     return watchForHydration(
       el,
       () => {
-        const announce = () =>
-          el.dispatchEvent(
-            new CustomEvent("motita:hydrated", { bubbles: true }),
-          );
+        const announce = () => announceHydrated(el);
         return hydrate(el).then(announce, announce);
       },
       () => releaseMessage(el, html, content),

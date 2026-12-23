@@ -211,12 +211,31 @@ test("a row's menu and its rename draw that row alone", async () => {
   assert.equal(rename.SessionRow, 1);
 });
 
+test("the answer being written keeps the paragraphs already on screen, also when it ends", async () => {
+  // A draft is drawn at most every so often: the wait is over well before this.
+  const answer = (text) =>
+    drawsOf(async () => {
+      run.send("answer", { text });
+      await new Promise((r) => setTimeout(r, 80));
+    });
+  const written = () =>
+    [...root.querySelectorAll(".turn")].at(-1).querySelectorAll("p");
+  await answer("It works.\n\nThe te");
+  const [first] = written();
+  assert.equal(first.textContent, "It works.");
+  await answer("It works.\n\nThe tests pass.");
+  assert.equal(written()[1].textContent, "The tests pass.");
+  assert.equal(written()[0], first);
+  const done = await drawsOf(() =>
+    run.send("done", { result: "It works.\n\nThe tests pass." }),
+  );
+  assert.equal(written()[0], first);
+  assert.equal(done.SessionRow, 1);
+});
+
 test("the spinner of a session goes with its answer, whatever the list says meanwhile", async () => {
   const spinning = () => root.querySelectorAll(".session-spinner.is-running");
-  assert.equal(spinning().length, 1);
-  const done = await drawsOf(() => run.send("done", { result: "It works." }));
-  assert.equal(spinning().length, 0);
-  assert.equal(done.SessionRow, 1);
+  assert.equal(spinning().length, 0, "the answer above ended the run");
   // The gateway still holds the run for a moment: the list says so, and the row does not.
   gateway.sessions = gateway.sessions.map((s) => ({ ...s, queued: 0 }));
   await drawsOf(() => feed.send("sessions", {}));

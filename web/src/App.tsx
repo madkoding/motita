@@ -247,7 +247,7 @@ function MessageBody({ m, auto }: { m: Message; auto?: boolean }) {
       />
     );
   }
-  return <Markdown content={m.text} />;
+  return <Markdown content={m.text} draft={m.draft} />;
 }
 
 // NoteBody is a line that is not an answer: the empty conversation's card, a failed sign-in with
