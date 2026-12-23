@@ -140,9 +140,13 @@ func (s *Session) Append(m llm.Message) {
 
 // BeginTurn appends the message a turn opens with: the person's request. A compaction in the
 // middle of the turn keeps it verbatim (see Compact).
+//
+// What is said before the conversation (the recall, the pinned plan) is another one from here on, so
+// the model's signed thinking of earlier turns no longer matches it and is not sent again.
 func (s *Session) BeginTurn(m llm.Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.forgetThoughtsLocked()
 	s.messages = append(s.messages, m)
 	s.turnAt = len(s.messages)
 }
@@ -316,9 +320,18 @@ func (s *Session) Compact(ctx context.Context) error {
 	// that were summarised. The rest is copied out so the removed prefix is not kept alive.
 	s.summary = summary
 	s.messages = append(s.keptRequest(len(removed)), s.messages[len(removed):]...)
+	s.forgetThoughtsLocked()
 	s.compactions++
 	s.lastErr = nil
 	return nil
+}
+
+// forgetThoughtsLocked clears the signed thinking of the history, for when what comes before it is
+// about to change (see llm.Message.Signed). The caller holds the lock.
+func (s *Session) forgetThoughtsLocked() {
+	for i := range s.messages {
+		s.messages[i].Signed = nil
+	}
 }
 
 // keptRequest is what a compaction that folds the first n messages keeps in front of the rest:

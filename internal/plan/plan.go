@@ -536,6 +536,7 @@ func (p *Planner) Run(ctx context.Context, input string) (string, error) {
 			Content:   reply.Content,
 			ToolCalls: reply.Calls,
 			Thinking:  reply.Thinking,
+			Signed:    reply.Signed,
 		})
 
 		if !reply.WantsTools() && look.sendBack(reply.Content) {

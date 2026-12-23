@@ -121,6 +121,10 @@ type Reply struct {
 	Calls []ToolCall
 	// Thinking is the model's reasoning before the answer, when the provider sent it apart.
 	Thinking string
+	// Signed are the content blocks of the turn in the order the model wrote them, when its thinking
+	// is among them, signed: sent back whole, they let the model go on from that thinking after its
+	// tools ran. Anthropic only.
+	Signed []json.RawMessage
 	// FinishReason is why the model stopped.
 	FinishReason StopReason
 	// Refusal is the provider's explanation of a refusal, when it gave one.

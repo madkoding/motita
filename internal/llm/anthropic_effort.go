@@ -9,7 +9,7 @@ import (
 // (--effort); a key on the Messages API sent nothing, so the level a person picked in the model
 // switcher never reached the model, and an Opus 5.5 ran at its own default, medium. The level now
 // goes out as output_config.effort, and the models that think only when told to (Claude 4.6 to
-// 4.8) get adaptive thinking on text turns.
+// 4.8) get adaptive thinking.
 
 // anthropicNoEffort are the model families that refuse output_config.effort. Anything newer takes
 // it; a model this list misses is caught by the refusal in postAnthropic.
@@ -46,16 +46,15 @@ func (c *Client) anthropicEffort() string {
 	return r.Level
 }
 
-// setAnthropicReasoning adds the effort, and on a text turn adaptive thinking for a model that does
-// not think on its own. A tool turn gets no thinking switch: its replies drop the thinking blocks,
-// and a model told to think wants them back on the next call.
-func (c *Client) setAnthropicReasoning(body map[string]any, tools bool) {
+// setAnthropicReasoning adds the effort, and adaptive thinking for a model that does not think on its
+// own.
+func (c *Client) setAnthropicReasoning(body map[string]any) {
 	effort := c.anthropicEffort()
 	if effort == "" {
 		return
 	}
 	body["output_config"] = map[string]any{"effort": effort}
-	if !tools && hasPrefixIn(c.cfg.Model, anthropicThinksWhenTold) {
+	if hasPrefixIn(c.cfg.Model, anthropicThinksWhenTold) {
 		body["thinking"] = map[string]any{"type": "adaptive"}
 	}
 }

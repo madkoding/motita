@@ -134,7 +134,7 @@ func (sr *StreamResult) FinalReply() Reply {
 		calls = append(calls, p.done())
 	}
 	r := Reply{Content: sr.Content.String(), Thinking: sr.Thinking.String(), Calls: calls,
-		Refusal: sr.end.Refusal, Usage: sr.end.Usage}
+		Refusal: sr.end.Refusal, Usage: sr.end.Usage, Signed: sr.end.Signed}
 	return r.stopped(string(sr.end.FinishReason))
 }
 

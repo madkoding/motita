@@ -19,7 +19,8 @@ import (
 // values by hand skips the decoder, which is where the fragments used to be joined with their
 // quotes.
 
-// wire is a server that answers every request with recording, and keeps the bodies it was sent.
+// wire is a server that answers each request with the next recording, and keeps the bodies it was
+// sent. A recording that starts with "400 " is a refusal.
 type wire struct {
 	*httptest.Server
 	bodies []string
@@ -33,7 +34,11 @@ func newWire(t *testing.T, recordings ...string) *wire {
 		n := min(len(w.bodies), len(recordings)-1)
 		w.bodies = append(w.bodies, string(data))
 		rw.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(rw, recordings[n])
+		answer, refused := strings.CutPrefix(recordings[n], "400 ")
+		if refused {
+			rw.WriteHeader(http.StatusBadRequest)
+		}
+		_, _ = io.WriteString(rw, answer)
 	}))
 	t.Cleanup(w.Close)
 	return w

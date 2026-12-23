@@ -46,8 +46,8 @@ func reasoningClient(t *testing.T, url, model, level string) *Client {
 }
 
 // TestAnthropicSendsTheReasoningLevel: the level picked reaches the Messages API as the effort,
-// a Claude 4.6-4.8 text turn is told to think, a tool turn and a Claude 5 model are not, and
-// reasoning off or an older model sends nothing.
+// a Claude 4.6-4.8 model is told to think, with tools too, a Claude 5 model is not, and reasoning
+// off or an older model sends nothing.
 func TestAnthropicSendsTheReasoningLevel(t *testing.T) {
 	msgs := []Message{{Role: "user", Content: "hi"}}
 	for _, tc := range []struct {
@@ -81,8 +81,8 @@ func TestAnthropicSendsTheReasoningLevel(t *testing.T) {
 				t.Errorf("%s %s request %d: effort %q, want %q", tc.model, tc.level, i, got, tc.effort)
 			}
 			_, thinks := body["thinking"]
-			if want := tc.thinks && i == 0; thinks != want {
-				t.Errorf("%s request %d: thinking sent = %v, want %v", tc.model, i, thinks, want)
+			if thinks != tc.thinks {
+				t.Errorf("%s request %d: thinking sent = %v, want %v", tc.model, i, thinks, tc.thinks)
 			}
 		}
 	}

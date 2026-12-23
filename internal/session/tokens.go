@@ -44,7 +44,12 @@ func estimateMessage(m llm.Message) int {
 		n += framing + estimateText(call.Function.Name) +
 			estimateText(string(call.Function.Arguments)) + estimateText(call.ID)
 	}
-	return n
+	// A signed turn is sent as it was written, its thinking included.
+	signed := 0
+	for _, block := range m.Signed {
+		signed += len(block)
+	}
+	return max(n, framing+signed/3)
 }
 
 // denseRunes are the punctuation and whitespace that mark machine-written text: JSON

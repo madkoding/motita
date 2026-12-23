@@ -30,8 +30,11 @@ type anthropicContent struct {
 	Text string `json:"text"`
 	// Thinking is what a thinking block says, when the API shows it.
 	Thinking string `json:"thinking"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
+	// Signature vouches for a thinking block, and Data is a whole one the API does not show.
+	Signature string `json:"signature"`
+	Data      string `json:"data"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
 	// Input is the Anthropic function arguments object.
 	Input map[string]any `json:"input"`
 }
@@ -116,7 +119,7 @@ func (c *Client) anthropicBody(ctx context.Context, messages []Message, tools []
 		body["system"] = system
 	}
 	c.setAnthropicSampling(body)
-	c.setAnthropicReasoning(body, len(tools) > 0)
+	c.setAnthropicReasoning(body)
 	c.placeCacheMarks(body, messages)
 	c.giveRoom(ctx, body)
 	return body
@@ -131,6 +134,11 @@ func (c *Client) postAnthropic(ctx context.Context, body map[string]any) (*http.
 		return resp, err
 	}
 	resp, err := post()
+	if refusedThoughts(body, err) {
+		c.log.Warn("the API refuses the model's own thinking back; asking again without it", "error", err)
+		dropThoughts(body)
+		resp, err = post()
+	}
 	if refusedReasoning(body, err) {
 		c.log.Warn("the model refuses the reasoning level; asking again without it and not sending it again",
 			"model", c.cfg.Model)
@@ -206,6 +214,8 @@ func anthropicBlocks(m Message) []map[string]any {
 			"tool_use_id": m.ToolCallID,
 			"content":     nonEmpty(m.Content),
 		})
+	} else if len(m.Signed) > 0 {
+		blocks = signedBlocks(m.Signed)
 	} else {
 		blocks = anthropicTurnBlocks(m)
 	}
@@ -220,14 +230,7 @@ func anthropicTurnBlocks(m Message) []map[string]any {
 	blocks := anthropicTextBlocks(m)
 	blocks = append(blocks, anthropicImages(m.Images)...)
 	for _, tc := range m.ToolCalls {
-		input := map[string]any{}
-		_ = tc.Function.DecodeArguments(&input)
-		blocks = append(blocks, map[string]any{
-			"type":  "tool_use",
-			"id":    tc.ID,
-			"name":  tc.Function.Name,
-			"input": input,
-		})
+		blocks = append(blocks, toolUse(tc))
 	}
 	return blocks
 }

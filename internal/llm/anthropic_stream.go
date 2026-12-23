@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 )
 
 // THE MESSAGES API, STREAMED. Every call used to ask for the whole message at once, which llm.timeout
@@ -27,6 +26,7 @@ type anthropicEvent struct {
 	Delta        struct {
 		Text        string `json:"text"`
 		Thinking    string `json:"thinking"`
+		Signature   string `json:"signature"`
 		PartialJSON string `json:"partial_json"`
 		anthropicStop
 	} `json:"delta"`
@@ -42,15 +42,8 @@ type anthropicStream struct {
 	acc   StreamResult
 	usage anthropicUsage
 	stop  anthropicStop
-	// calls are the message's tool_use blocks, whose input arrives in pieces.
-	calls []anthropicCall
-}
-
-// anthropicCall is a tool_use block and the JSON text of its input so far.
-type anthropicCall struct {
-	index int
-	block anthropicContent
-	input strings.Builder
+	// parts are the message's content blocks, in order.
+	parts []*anthropicPart
 }
 
 // callAnthropicStream opens a message as a stream.
@@ -141,10 +134,9 @@ func (s *anthropicStream) handle(ev anthropicEvent) bool {
 
 // open starts a content block; the text of one that arrives whole is in it already.
 func (s *anthropicStream) open(index int, block anthropicContent) {
-	if block.Type == "tool_use" {
-		s.calls = append(s.calls, anthropicCall{index: index, block: block})
-		return
-	}
+	part := &anthropicPart{index: index, block: block}
+	part.body.WriteString(block.Text + block.Thinking)
+	s.parts = append(s.parts, part)
 	s.say(StreamThinking, block.Thinking)
 	s.say(StreamText, block.Text)
 }
@@ -153,9 +145,10 @@ func (s *anthropicStream) open(index int, block anthropicContent) {
 func (s *anthropicStream) add(ev anthropicEvent) {
 	s.say(StreamThinking, ev.Delta.Thinking)
 	s.say(StreamText, ev.Delta.Text)
-	at := slices.IndexFunc(s.calls, func(call anthropicCall) bool { return call.index == ev.Index })
+	at := slices.IndexFunc(s.parts, func(part *anthropicPart) bool { return part.index == ev.Index })
 	if at >= 0 {
-		s.calls[at].input.WriteString(ev.Delta.PartialJSON)
+		s.parts[at].body.WriteString(ev.Delta.Text + ev.Delta.Thinking + ev.Delta.PartialJSON)
+		s.parts[at].block.Signature += ev.Delta.Signature
 	}
 }
 
@@ -202,24 +195,18 @@ func (s *anthropicStream) fail(err error) { s.out <- StreamChunk{Event: StreamEr
 
 // done sends the calls, whose input is whole only now, and the reply.
 func (s *anthropicStream) done() {
-	for i := range s.calls {
-		call := s.calls[i].call()
-		s.tell(StreamChunk{Event: StreamToolCall, Call: &call})
+	for _, part := range s.parts {
+		if part.block.Type == "tool_use" {
+			call := part.call()
+			s.tell(StreamChunk{Event: StreamToolCall, Call: &call})
+		}
 	}
 	reply := s.acc.FinalReply()
 	reply.Usage = s.usage.usage()
+	reply.Signed = signedTurn(s.parts)
 	reply.Refusal = s.stop.StopDetails.Explanation
 	recordUsage(s.ctx, s.src, reply.Usage)
 	s.out <- StreamChunk{Event: StreamDone, Reply: reply.stopped(s.stop.StopReason)}
-}
-
-// call is the block as a tool call. Its input came in pieces, or whole in the block itself.
-func (a *anthropicCall) call() ToolCall {
-	args := json.RawMessage(a.input.String())
-	if len(args) == 0 {
-		args, _ = json.Marshal(a.block.Input)
-	}
-	return ToolCall{ID: a.block.ID, Type: "function", Function: FunctionCall{Name: a.block.Name, Arguments: args}}
 }
 
 // anthropicReply makes one call and reads its stream to the end.

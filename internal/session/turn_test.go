@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -92,5 +93,34 @@ func TestASessionWithNoTurnCompactsAsBefore(t *testing.T) {
 	})
 	if s.Len() != 4 {
 		t.Errorf("held %d messages, want the 4 kept verbatim", s.Len())
+	}
+}
+
+// Signed thinking only holds while what came before it is unchanged: a new turn, which comes with
+// another recall, and a compaction both leave it out. Within a turn it stays, and it takes room.
+func TestSignedThinkingEndsWithWhatCameBeforeIt(t *testing.T) {
+	signed := func(s *Session) (n int) {
+		for _, m := range s.Messages() {
+			n += len(m.Signed)
+		}
+		return n
+	}
+	thought := assistant("ok")
+	thought.Signed = []json.RawMessage{json.RawMessage(`"` + pad(300) + `"`)}
+
+	s := fullSession(&stubSummariser{out: "the account"})
+	s.BeginTurn(user("first"))
+	before := s.Tokens()
+	s.Append(thought)
+	if grew := s.Tokens() - before; signed(s) != 1 || grew < 100 {
+		t.Errorf("%d signed blocks, %d tokens more", signed(s), grew)
+	}
+	s.BeginTurn(user("second"))
+	if signed(s) != 0 {
+		t.Error("the thinking of the turn before is still sent")
+	}
+	s.Append(thought)
+	if err := s.Compact(context.Background()); err != nil || s.Compactions() != 1 || signed(s) != 0 {
+		t.Errorf("after a compaction: %d signed blocks, %d compactions, %v", signed(s), s.Compactions(), err)
 	}
 }

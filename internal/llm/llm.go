@@ -49,7 +49,10 @@ type Message struct {
 	// DeepSeek wants it back on every later request of a conversation with tools (a 400
 	// otherwise); the other providers are not sent it.
 	Thinking string
-	Images   []Image // pictures a user turn shows the model (see image.go)
+	// Signed is an assistant turn exactly as its provider wrote it (see Reply.Signed). It only counts
+	// while everything before it is unchanged: whoever edits a conversation clears it.
+	Signed []json.RawMessage
+	Images []Image // pictures a user turn shows the model (see image.go)
 	// Stable is how many leading bytes of Content are the same on every call of the run - the
 	// instructions before the task and its history. A provider with an explicit prompt cache
 	// (Anthropic) is told it may keep them; the others cache a repeated prefix on their own.

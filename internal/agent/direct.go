@@ -205,6 +205,7 @@ func (r *directRun) step() bool {
 	r.broke = 0
 	r.msgs = append(r.msgs, llm.Message{
 		Role: "assistant", Content: reply.Content, ToolCalls: reply.Calls, Thinking: reply.Thinking,
+		Signed: reply.Signed,
 	})
 	if reply.WantsTools() {
 		r.used, r.workedSinceCheck = true, true
@@ -292,7 +293,7 @@ func (r *directRun) unusable(reply llm.Reply, err error) (why, note string) {
 		return "its replies were empty", directEmptyNote
 	case cut && !reply.WantsTools():
 		r.partial += reply.Content
-		r.msgs = append(r.msgs, llm.Message{Role: "assistant", Content: reply.Content})
+		r.msgs = append(r.msgs, llm.Message{Role: "assistant", Content: reply.Content, Signed: reply.Signed})
 		return "the output limit kept cutting its answer", llm.ContinueNote
 	default:
 		return "", ""
