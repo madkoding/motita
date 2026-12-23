@@ -75,6 +75,7 @@ func (r *signedRelease) updater(t *testing.T, pub ed25519.PublicKey) (*Updater, 
 		HTTPClient:     r.srv.Client(),
 		AssetHosts:     testHosts,
 		PublicKey:      pub,
+		Try:            saysItIs("v0.7.0"),
 	}, target
 }
 

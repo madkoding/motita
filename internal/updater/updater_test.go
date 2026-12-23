@@ -449,6 +449,7 @@ func TestDownloadAndInstallInstallFails(t *testing.T) {
 		ExePath:    target,
 		HTTPClient: srv.Client(),
 		AssetHosts: testHosts,
+		Try:        saysItIs("v0.7.0"),
 	}
 	err := u.DownloadAndInstall(context.Background(), &release, func(ProgressEvent) {})
 	if err == nil || !strings.Contains(err.Error(), "could not install") {
@@ -662,7 +663,8 @@ func TestTheDownloadIsStagedBesideTheExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	staged := false
-	u := &Updater{Goos: "linux", Goarch: "amd64", ExePath: target, HTTPClient: srv.Client(), AssetHosts: testHosts}
+	u := &Updater{Goos: "linux", Goarch: "amd64", ExePath: target, HTTPClient: srv.Client(),
+		AssetHosts: testHosts, Try: saysItIs("v0.7.0")}
 	err := u.DownloadAndInstall(context.Background(), &release, func(e ProgressEvent) {
 		if e.Stage != "verifying" {
 			return
@@ -681,8 +683,8 @@ func TestTheDownloadIsStagedBesideTheExecutable(t *testing.T) {
 		t.Error("the download must be staged in the executable's directory, not the system temp dir")
 	}
 	entries, _ := os.ReadDir(dir)
-	if len(entries) != 1 || entries[0].Name() != "motita" {
-		t.Errorf("only the installed binary may remain beside it, found %v", entries)
+	if len(entries) != 2 || entries[0].Name() != "motita" || entries[1].Name() != "motita.old" {
+		t.Errorf("only the installed binary and the one it replaced may remain, found %v", entries)
 	}
 }
 

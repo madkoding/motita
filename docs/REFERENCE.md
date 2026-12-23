@@ -315,7 +315,10 @@ matters — a binary that does not run on this machine.
 only a corrupted transfer. The installer also checks `SHA256SUMS.sig`, an ed25519
 signature over `SHA256SUMS` made with the project's release key. The key is built
 into the installers and the updater, so the signature is what refuses a compromised
-release.
+release. The signed file also names the release it belongs to, and the installer
+stops when that is not the version you asked for, so an old release cannot be served
+in place of a new one. A signed file that names no release (those before
+2026-11-25) counts as unverified.
 
 The signature check needs OpenSSL 3 (`openssl pkeyutl -rawin`). Most Linux
 distributions ship it; on Termux run `pkg install openssl`. Stock macOS ships
@@ -327,10 +330,15 @@ brew install openssl@3
 export PATH="$(brew --prefix openssl@3)/bin:$PATH"
 ```
 
-If OpenSSL 3 is missing, or the release has no `SHA256SUMS.sig`, the installer
-stops and installs nothing. `MOTITA_INSECURE_SKIP_VERIFY=1` installs anyway,
-without the check (not recommended). A checksum mismatch or a signature that does
-not verify always stops the install.
+If OpenSSL 3 is missing, the release has no `SHA256SUMS.sig`, or its signed file
+names no release, the installer stops and installs nothing. `MOTITA_INSECURE_SKIP_VERIFY=1` installs anyway,
+without the check (not recommended). A checksum mismatch, a signature that does
+not verify or a signed file of another version always stops the install.
+
+An update from motita itself (`/update`, or the web interface) makes the same checks,
+runs the new binary once before putting it in place, and changes nothing when it does
+not start here or is not the version it should be. The binary it replaces is kept
+beside it as `motita.old`: rename it back to undo the update.
 
 **On Windows**, in PowerShell:
 
