@@ -200,33 +200,6 @@ func (s *Server) releaseProjectFolder(ctx context.Context, p *Project, projectDi
 	}
 }
 
-// discardedRepoChanges are the uncommitted changes deleting p throws away in the project's folders
-// of its other repositories (the worktrees of shared ones always go; any other clone goes only with
-// the folder, when wipe), each path under the repository's folder, and the folders they are in.
-func (s *Server) discardedRepoChanges(ctx context.Context, p *Project, wipe bool) map[string][]gitx.Change {
-	out := map[string][]gitx.Change{}
-	if p == nil {
-		return out
-	}
-	for _, repo := range p.Repos {
-		var changes []gitx.Change
-		if repo.Shared || s.goesWithProject(p, repo, wipe) {
-			// A folder that cannot be read is not proven to hold work; the deletion's own
-			// confirmation covers it.
-			changes, _ = worktreeInspectList(ctx, p.repoPath(repo))
-		}
-		if len(changes) == 0 {
-			continue
-		}
-		rel := repo.relPath(p.Dir)
-		for i := range changes {
-			changes[i].Path = filepath.Join(rel, changes[i].Path)
-		}
-		out[rel] = changes
-	}
-	return out
-}
-
 // fastForward moves the branch checked out at dir forward to ref, when it can without a merge.
 func fastForward(ctx context.Context, dir, ref string) error {
 	args := append(append([]string{"-C", dir}, gitx.HardeningFor(ctx, dir)...), "merge", "--ff-only", ref)
