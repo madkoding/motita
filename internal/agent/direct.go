@@ -218,6 +218,7 @@ func (r *directRun) step() bool {
 		stalled := r.stalled(reply.Calls, outs)
 		r.logRound(reply.Calls, outs)
 		r.deliver(outs)
+		r.remind(outs)
 		for i, out := range outs {
 			r.talk.Append(llm.Message{Role: "tool", Content: truncateMiddle(out, roundDetailOutput),
 				ToolCallID: reply.Calls[i].ID})

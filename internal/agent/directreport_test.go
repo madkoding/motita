@@ -56,3 +56,22 @@ func TestADirectRunLeavesItsReport(t *testing.T) {
 		}
 	}
 }
+
+// A long run reads the request again now and then, after its newest output, and says where it is; one
+// that follows a plan says the step.
+func TestADirectRunIsRemindedOfTheRequest(t *testing.T) {
+	for request, want := range map[string]string{
+		"count the lines": "what of it is done",
+		FollowPlanTask("do it", "1. count the lines"): "which step of the approved plan",
+	} {
+		e, s := directAgent(t, loud(directRemindEvery+1, 10)...)
+		runDirect(e, request)
+		for i := 1; i <= directRemindEvery+1; i++ {
+			last := s.sent[i][len(s.sent[i])-1].Content
+			reminded := strings.Contains(last, "count the lines") && strings.Contains(last, want)
+			if reminded != (i == directRemindEvery) {
+				t.Errorf("round %d of %q ended with %q", i, request, last)
+			}
+		}
+	}
+}

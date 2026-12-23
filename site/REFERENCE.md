@@ -271,6 +271,8 @@ the phases above. The sandbox, the policy and the approvals are the same, and so
 - After a change that passed, the `summary` model writes the task's report (changes, checks, risks,
   suggestions, lessons) from what the run did, with `prompts.synthesize`; blank that prompt to have
   none. The answer stays the one the model gave.
+- Every twelve rounds the request is repeated to the model, which says what is left of it, or which
+  step of an approved plan it is on.
 - What each round did is kept with the turn, so a run started again after a restart goes on from it.
 
 Direct mode does not read `agent.subtask_depth`, `agent.subtask_retries`, `agent.criteria_audit`,
