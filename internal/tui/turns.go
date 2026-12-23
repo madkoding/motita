@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -102,7 +103,7 @@ func (t *TUI) endCurrent(ctx context.Context, out runOutcome) {
 	// A turn the user STOPPED does not start the next one on its own: Escape means "stop", not
 	// "skip to the next". The message goes back into the input, where one Enter sends it, unless
 	// the user has started typing something else there.
-	if out.err == context.Canceled {
+	if errors.Is(out.err, context.Canceled) {
 		if t.draft == "" {
 			t.draft = q
 		}

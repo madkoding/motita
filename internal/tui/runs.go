@@ -183,7 +183,7 @@ func (t *TUI) openTask(ctx context.Context, task, shown string) (context.Context
 
 			var messageText string
 			switch {
-			case outcome.err == context.Canceled:
+			case errors.Is(outcome.err, context.Canceled):
 				messageText = t.tr("cancelled.")
 			case outcome.err != nil:
 				messageText = t.errorText(outcome.err)
@@ -372,7 +372,7 @@ func (s *planStream) openPending() {
 // settle applies the outcome of the run to the block still open.
 func (s *planStream) settle(err error, answer string) {
 	switch {
-	case err == context.Canceled:
+	case errors.Is(err, context.Canceled):
 		s.setText(s.tui.tr("cancelled."))
 	case err != nil:
 		s.setText(s.tui.errorText(err))

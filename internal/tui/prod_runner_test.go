@@ -273,6 +273,75 @@ func TestSummariseIsTheOnlyMapping(t *testing.T) {
 	if got := summarise(agent.TaskResult{Pass: false, Reason: "why"}); got != "failed: why" {
 		t.Errorf("got %q", got)
 	}
+	if got := summarise(agent.TaskResult{Reason: "why", Summary: " s\n"}); got != "failed: why\n\ns" {
+		t.Errorf("a failure carries what the model said about it, got %q", got)
+	}
+}
+
+// failingRunner is an AppRunner whose task ends with the outcome given.
+func failingRunner(tr agent.TaskResult, err error) *AppRunner {
+	r := NewAppRunner(&bytes.Buffer{}, &bytes.Buffer{}, configWithKey("k"), &llm.Client{}, &sandbox.Sandbox{},
+		logx.Global())
+	r.newAgent = func(config.Config, *logx.Logger, *llm.Client, *sandbox.Sandbox, taskpkg.Source, bool) AgentRunner {
+		return &resultAgent{tr: tr, err: err}
+	}
+	return r
+}
+
+// TestARedGateKeepsWhatTheModelSaid: the agent returns an error for a task that did not pass, and
+// the error said only which check failed: the model's account of the work, the one place that says
+// what was changed and what is left, was dropped (F176). It is in the error, so a client of the
+// gateway shows it too.
+func TestARedGateKeepsWhatTheModelSaid(t *testing.T) {
+	gate := errors.New("1 of 1 tasks failed: \"fix it\": make test exited 1")
+	r := failingRunner(agent.TaskResult{
+		Reason: "make test exited 1", Summary: "I fixed the parser. The page answers 404: that test needs the network.",
+	}, gate)
+	_, err := r.RunTask(context.Background(), "fix it", func(string, ...any) {})
+	if !errors.Is(err, gate) || !strings.HasPrefix(err.Error(), gate.Error()+"\n\nI fixed the parser.") {
+		t.Fatalf("err = %v, want the reason and what the model said", err)
+	}
+
+	tu := newFakeTUI("", r)
+	tu.runTask(context.Background(), "fix it")
+	text := messageTexts(tu)
+	if !strings.Contains(text, "make test exited 1") || !strings.Contains(text, "that test needs the network") {
+		t.Errorf("the conversation lacks the explanation:\n%s", text)
+	}
+	if strings.Contains(text, "hint:") {
+		t.Errorf("a hint was read off the model's own words:\n%s", text)
+	}
+}
+
+// TestAStoppedTurnSaysItWasStopped: the engine's error wraps the cancellation ("could not reach the
+// reasoning engine: context canceled"), and the turn was reported as an engine that did not answer.
+func TestAStoppedTurnSaysItWasStopped(t *testing.T) {
+	wrapped := fmt.Errorf("could not reach the reasoning engine: %w", context.Canceled)
+	for name, run := range map[string]func(*TUI, context.Context, string){
+		"plan": (*TUI).runPlan, "task": (*TUI).runTask,
+	} {
+		lr := newLiveRunner()
+		tu := newFakeTUI("", lr)
+		go func() { <-lr.started; lr.release <- runOutcome{err: wrapped} }()
+		run(tu, context.Background(), "explain")
+		if text := messageTexts(tu); !strings.Contains(text, "cancelled.") || strings.Contains(text, "could not reach") {
+			t.Errorf("%s: a stopped turn must say so:\n%s", name, text)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := failingRunner(agent.TaskResult{}, wrapped).RunTask(ctx, "x", func(string, ...any) {})
+	if err != context.Canceled {
+		t.Errorf("err = %v, want the cancellation alone", err)
+	}
+	// And a message queued behind it is not sent.
+	tu := newFakeTUI("", &fakeRunner{})
+	tu.current = &turn{onDone: func(runOutcome) {}, tick: time.NewTicker(time.Hour)}
+	tu.queued = "next"
+	tu.endCurrent(context.Background(), runOutcome{err: wrapped})
+	if tu.draft != "next" || !strings.Contains(messageTexts(tu), "Stopped.") {
+		t.Errorf("draft = %q, want the queued message back in the input", tu.draft)
+	}
 }
 
 // resultAgent is an AgentRunner that reports a fixed outcome, so the runner's

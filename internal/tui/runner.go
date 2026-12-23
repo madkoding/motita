@@ -1007,9 +1007,28 @@ func summarise(tr agent.TaskResult) string {
 		}
 		return out
 	default:
-		return fmt.Sprintf("failed: %s", tr.Reason)
+		return withSaid("failed: "+tr.Reason, tr.Summary)
 	}
 }
+
+// withSaid is a verdict followed by what the model said about it. A red gate says what failed; only
+// the model's own answer says what was changed, what it tried and why it stopped.
+func withSaid(verdict, said string) string {
+	if said = strings.TrimSpace(said); said == "" {
+		return verdict
+	}
+	return verdict + "\n\n" + said
+}
+
+// failedTurn is the error of a task that did not pass, with what the model said when it ended. The
+// error is all a client of the gateway receives of such a turn, so the explanation travels in it.
+type failedTurn struct {
+	error
+	said string
+}
+
+func (e failedTurn) Error() string { return withSaid(e.error.Error(), e.said) }
+func (e failedTurn) Unwrap() error { return e.error }
 
 // questionText is the question of a turn that needs the user, with the assumption the agent
 // would proceed on.
@@ -1051,7 +1070,7 @@ func (r *AppRunner) RunTask(ctx context.Context, task string, progress func(stri
 	if err != nil {
 		return "", err
 	}
-	var result string
+	var result, said string
 	ag := r.newAgent(cfg, r.Log, engine, r.Box, source, true)
 	// The confirmation channel goes in FIRST, before the run: an action the policy would ask
 	// about is proposed in the middle of the turn, and an approver installed afterwards would
@@ -1102,7 +1121,7 @@ func (r *AppRunner) RunTask(ctx context.Context, task string, progress func(stri
 		live.SetLiveThinking(true)
 	}
 	if o, ok := ag.(taskObserver); ok {
-		r.observe(o, task, progress, &result)
+		r.observe(o, task, progress, &result, &said)
 	}
 	r.live.set(ag)
 	runErr := ag.Run(ctx)
@@ -1117,11 +1136,12 @@ func (r *AppRunner) RunTask(ctx context.Context, task string, progress func(stri
 	// stopped came back as a finished one: the gateway recorded it as done, and went on to ask the
 	// model for the conversation's title while still holding the conversation, refusing the
 	// user's next message for as long as that took.
-	if runErr == nil && ctx.Err() != nil {
-		runErr = ctx.Err()
+	// Whatever error the agent gave while it was being stopped, the person stopped it.
+	if ctx.Err() != nil {
+		return result, ctx.Err()
 	}
 	if runErr != nil {
-		return result, runErr
+		return result, failedTurn{runErr, said}
 	}
 	if result == "" {
 		return "the task finished without reporting a result", nil
@@ -1129,11 +1149,12 @@ func (r *AppRunner) RunTask(ctx context.Context, task string, progress func(stri
 	return result, nil
 }
 
-// observe has the agent report its progress and, when the turn ends, its result into *result.
-func (r *AppRunner) observe(o taskObserver, task string, progress func(string, ...any), result *string) {
+// observe has the agent report its progress and, when the turn ends, its result into *result and the
+// model's own account of it into *said.
+func (r *AppRunner) observe(o taskObserver, task string, progress func(string, ...any), result, said *string) {
 	o.SetProgress(progress)
 	o.SetObserver(func(tr agent.TaskResult) {
-		*result = summarise(tr)
+		*result, *said = summarise(tr), tr.Summary
 		if r.releaseFollowedPlan(task, tr.Pass) && progress != nil {
 			progress("plan done: it is no longer pinned")
 		}
