@@ -402,6 +402,7 @@ func (t *TUI) followLiveRun(ctx context.Context, rc RunController, live LiveRun)
 // beside it, and is closed: nobody waits for the answer any more.
 func (t *TUI) endFollowed(outcome runOutcome) {
 	t.refuseOpen()
+	t.dropAnswer()
 	t.clearCancel()
 	var text string
 	switch {
@@ -508,8 +509,8 @@ func (t *TUI) stopAndCancel(rc RunController, cancel context.CancelFunc) context
 // conversation keeps the account of the run - and it is why coming back to a session mid-turn
 // shows the work rather than only its latest line.
 func (t *TUI) addProgress(text string) {
-	// A snapshot of the answer is replaced by the next one; frozen, it would pile up.
-	if _, ok := answerSnapshot(text); ok {
+	if answer, ok := answerSnapshot(text); ok {
+		t.showAnswer(answer)
 		return
 	}
 	if t.takeAgents(text) {
@@ -518,9 +519,42 @@ func (t *TUI) addProgress(text string) {
 	}
 	t.noteActivity(text)
 	t.draw.Lock()
-	t.messages = append(t.messages, Message{Author: AuthorAgent, Text: text, Frozen: true})
+	line := Message{Author: AuthorAgent, Text: text, Frozen: true}
+	if i := slices.IndexFunc(t.messages, isPending); i >= 0 {
+		t.messages = slices.Insert(t.messages, i, line)
+	} else {
+		t.messages = append(t.messages, line)
+	}
 	t.draw.Unlock()
 	t.advance()
+}
+
+func isPending(m Message) bool { return m.Pending }
+
+// showAnswer shows the answer a followed run is writing in one block, under the run's lines. Each
+// snapshot replaces the one before (frozen, they would pile up), and one that only says the answer
+// starts again leaves the words until new ones come, as in a turn started here.
+func (t *TUI) showAnswer(answer string) {
+	if answer == "" {
+		return
+	}
+	t.draw.Lock()
+	i := slices.IndexFunc(t.messages, isPending)
+	if i < 0 {
+		i = len(t.messages)
+		t.messages = append(t.messages, Message{Author: AuthorAgent, Pending: true})
+	}
+	t.messages[i].Text = answer
+	t.draw.Unlock()
+	t.advance()
+}
+
+// dropAnswer takes out the block of an answer that was being written: the run's outcome takes its
+// place, or the run is not followed any more.
+func (t *TUI) dropAnswer() {
+	t.draw.Lock()
+	defer t.draw.Unlock()
+	t.messages = slices.DeleteFunc(t.messages, isPending)
 }
 
 // turnCount describes how much was read back, so the user can tell a conversation with three turns

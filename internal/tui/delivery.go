@@ -185,6 +185,7 @@ func (t *TUI) leaveRuns() {
 	case <-w.done:
 	case <-time.After(detachWait):
 	}
+	t.dropAnswer()
 }
 
 // takeOver ends the run being followed, which a new turn replaces.

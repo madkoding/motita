@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,12 +59,33 @@ func TestTheAnswerIsShownWhileItIsWritten(t *testing.T) {
 	}
 }
 
-// TestAFollowedRunDoesNotKeepAnswerSnapshots: a followed run writes every line as a frozen block,
-// and a snapshot there would pile up a word at a time.
-func TestAFollowedRunDoesNotKeepAnswerSnapshots(t *testing.T) {
+// TestAFollowedRunShowsTheAnswerBeingWritten: a followed run writes every line as a frozen block, and
+// the snapshots used to be left out. They grow in one block under those lines, never one each, which
+// the outcome replaces.
+func TestAFollowedRunShowsTheAnswerBeingWritten(t *testing.T) {
 	tu := newFakeTUI("", &fakeRunner{})
-	tu.addProgress(agent.AnswerPrefix + "The ans")
-	if len(tu.messages) != 0 {
-		t.Errorf("the snapshot was kept: %+v", tu.messages)
+	for _, line := range []string{"The ans", "The answer is", ""} {
+		tu.addProgress(agent.AnswerPrefix + line)
+	}
+	tu.addProgress("[using tool: grep]")
+	want := []Message{
+		{Author: AuthorAgent, Text: "[using tool: grep]", Frozen: true},
+		{Author: AuthorAgent, Text: "The answer is", Pending: true},
+	}
+	if !slices.Equal(tu.messages, want) {
+		t.Fatalf("messages = %+v", tu.messages)
+	}
+	tu.endFollowed(runOutcome{result: "The answer is final."})
+	if last := tu.messages[len(tu.messages)-1]; len(tu.messages) != 2 || last.Text != "The answer is final." || last.Pending {
+		t.Errorf("messages = %+v", tu.messages)
+	}
+
+	// Left before it ended: nothing keeps spinning.
+	tu.addProgress(agent.AnswerPrefix + "Half")
+	tu.watching = &follow{leave: func() {}, done: make(chan struct{})}
+	close(tu.watching.done)
+	tu.leaveRuns()
+	if len(tu.messages) != 2 {
+		t.Errorf("messages = %+v", tu.messages)
 	}
 }
