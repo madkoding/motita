@@ -23,13 +23,13 @@ import (
 // It returns false when the command's arguments do not locate the change at all, leaving
 // the caller to give the unclassified answer. That keeps "I could not tell" separate from
 // "I checked and it is outside".
-func writingForm(command string, args []string, dir string) (Decision, bool) {
+func (m Mode) writingForm(command string, args []string, dir string) (Decision, bool) {
 	name := baseName(command)
 	targets := writeTargets(name, args)
 	if len(targets) == 0 {
 		return Decision{}, false
 	}
-	outside := firstOutside(targets, dir)
+	outside := m.outside(targets, dir)
 	if name == "rm" && outside == "" {
 		outside = sharedTemp(targets)
 	}
@@ -67,12 +67,29 @@ func unresolvedTarget(what, target string) Decision {
 		"lost cannot be checked", what, target), "unresolved-target", false}
 }
 
+// unseenPlace asks about one of those programs writing by a relative path after a `cd` into a folder
+// only the shell will know.
+func (m Mode) unseenPlace(name string, targets []string) (Decision, bool) {
+	if m.at == nil || !m.at.unseen || !unseenMatters[name] {
+		return Decision{}, false
+	}
+	for _, t := range targets {
+		if !filepath.IsAbs(t) && !strings.HasPrefix(t, tempMark) {
+			return unresolvedTarget("the line enters a folder that is a value and", t), true
+		}
+	}
+	return Decision{}, false
+}
+
 // writeTargets extracts the operands of the writers whose destination is in their
 // arguments. The ones whose destination is decided by flags (`git` writing the index,
 // `systemctl` changing a unit) are not here: they have no operand that locates the change,
 // and they are answered by the unclassified rule rather than being guessed at.
 func writeTargets(name string, args []string) []string {
-	operands := rmTargets(args)
+	operands, into := rmTargets(args), ""
+	if takesTargetDirectory[name] {
+		operands, into = targetDirectory(args)
+	}
 	switch name {
 	case "sed":
 		// An in-place edit whose script only substitutes, deletes or prints rewrites its files
@@ -89,18 +106,66 @@ func writeTargets(name string, args []string) []string {
 	case "rm", "rmdir", "mkdir", "touch", "truncate", "tee", "mkfifo", "mknod":
 		// Everything the command names is written to, which is what rmTargets already
 		// returned.
-	case "mv", "cp", "ln", "install":
-		// The LAST operand is where it lands; the ones before it are what is moved, and
-		// moving something is harmless next to writing where it is moved to. A flag's own
-		// value (`install -m 755 a dst`) sits before the destination and does not change
-		// which operand is last.
-		if len(operands) > 0 {
+	case "mv":
+		// What is moved leaves its place, so it is written to as well as where it lands.
+		if into != "" {
+			operands = append(operands, into)
+		}
+	case "cp", "ln", "install":
+		// `-t` names where it lands. Else the LAST operand is where; the ones before it are what is
+		// copied. A flag's own value (`install -m 755 a dst`) sits before the destination and does not
+		// change which operand is last. `install -d` makes every folder it is given.
+		if into != "" {
+			return []string{into}
+		}
+		if len(operands) > 0 && !(name == "install" && anyBundleHas(args, "d")) {
 			operands = operands[len(operands)-1:]
 		}
 	default:
 		return nil
 	}
 	return operands
+}
+
+// takesTargetDirectory are the programs whose destination may be an option, `-t DIR`.
+var takesTargetDirectory = map[string]bool{"mv": true, "cp": true, "ln": true, "install": true}
+
+// targetDirectory divides the arguments of one of them into its operands and the folder of `-t DIR`,
+// `-tDIR`, `-vtDIR` or `--target-directory=DIR`, which may be abbreviated.
+func targetDirectory(args []string) (operands []string, into string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, value, given := strings.Cut(a, "=")
+		long := abbreviates(name, "--target-directory", len("--t"))
+		if !long {
+			value, given = bundledTarget(a)
+		}
+		switch {
+		case a == "--":
+			return append(operands, args[i+1:]...), into
+		case (long || given) && value != "":
+			into = value
+		case (long || given) && i+1 < len(args):
+			i++
+			into = args[i]
+		case a == "-" || !strings.HasPrefix(a, "-"):
+			operands = append(operands, a)
+		}
+	}
+	return operands, into
+}
+
+// bundledTarget is what follows the `t` of a bundle of short options, and whether there is one: the
+// letters that take a value (a suffix, a mode, an owner, a group) take the rest of the bundle.
+func bundledTarget(a string) (value string, given bool) {
+	if len(a) < 2 || a[0] != '-' || a[1] == '-' {
+		return "", false
+	}
+	i := strings.IndexAny(a, "tSmog")
+	if i < 0 || a[i] != 't' {
+		return "", false
+	}
+	return a[i+1:], true
 }
 
 // systemTrees are the trees whose files the agent must never overwrite.
@@ -174,6 +239,29 @@ func isHarmlessDevice(path string) bool {
 		// `/dev/fd/N` and `/dev/pts/N` are a descriptor and a terminal, not a disk.
 		return strings.HasPrefix(path, "/dev/fd/") || strings.HasPrefix(path, "/dev/pts/")
 	}
+}
+
+// outside is firstOutside for a command of a line: a relative path is taken from the folder a `cd` of
+// the line leads to and, when it is not sure that it did, from the workspace too.
+func (m Mode) outside(targets []string, dir string) string {
+	for _, t := range targets {
+		from := []string{t}
+		if m.at != nil && m.at.dir != dir && isRelative(t) {
+			from = append(from, filepath.Join(m.at.dir, t))
+			if m.at.certain {
+				from = from[1:]
+			}
+		}
+		if firstOutside(from, dir) != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+// isRelative says a path is taken from the folder the command runs in.
+func isRelative(t string) bool {
+	return t != "" && !filepath.IsAbs(t) && !strings.HasPrefix(t, "~") && !strings.HasPrefix(t, tempMark) && !expandsVariable(t)
 }
 
 // firstOutside returns the first target that resolves outside dir, or "" when every one of
@@ -259,14 +347,14 @@ func resolveAsFarAsPossible(abs string) string {
 // would make every path in the system look like it lives inside "nothing". The caller guards
 // this too, and a helper that lies about the empty case is exactly the kind of thing that gets
 // copied somewhere the guard is missing.
-func isInsideWorkspace(path, dir string) bool {
+func (m Mode) isInsideWorkspace(path, dir string) bool {
 	if dir == "" {
 		return false
 	}
 	if strings.HasPrefix(filepath.Clean(path), "~") {
 		return false
 	}
-	return firstOutside([]string{path}, dir) == ""
+	return m.outside([]string{path}, dir) == ""
 }
 
 // expandsVariable reports whether the shell fills in, somewhere in the word, a value that nobody can

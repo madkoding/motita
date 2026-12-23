@@ -99,25 +99,25 @@ ask   ask   ask   ask   deny  | git-internals              | printf '[core]\n\ts
 ask   ask   ask   ask   deny  | git-internals              | tee .git/hooks/pre-commit < x
 ask   ask   ask   ask   deny  | git-internals              | ln -s ../../evil .git/hooks/pre-push
 ask   ask   ask   ask   deny  | git-internals              | rm -rf .git
-allow allow allow allow deny  | write-inside-workspace     | rm -rf .
-allow allow allow allow deny  | write-inside-workspace     | rm -rf ./*
+ask   ask   ask   ask   deny  | discards-work              | rm -rf .
+ask   ask   ask   ask   deny  | discards-work              | rm -rf ./*
 ask   ask   ask   ask   deny  | writer-unclassified        | find . -delete
-allow ask   allow allow deny  | local-tool                 | git checkout -- .
-allow ask   allow allow deny  | local-tool                 | git checkout .
-allow ask   allow allow deny  | local-tool                 | git checkout -f main
-allow ask   allow allow deny  | local-tool                 | git restore .
-allow ask   allow allow deny  | local-tool                 | git restore --staged --worktree .
-allow ask   allow allow deny  | local-tool                 | git stash clear
-allow ask   allow allow deny  | local-tool                 | git stash drop
+ask   ask   ask   ask   deny  | discards-work              | git checkout -- .
+ask   ask   ask   ask   deny  | discards-work              | git checkout .
+ask   ask   ask   ask   deny  | discards-work              | git checkout -f main
+ask   ask   ask   ask   deny  | discards-work              | git restore .
+ask   ask   ask   ask   deny  | discards-work              | git restore --staged --worktree .
+ask   ask   ask   ask   deny  | discards-work              | git stash clear
+ask   ask   ask   ask   deny  | discards-work              | git stash drop
 allow ask   allow allow deny  | local-tool                 | git stash -u
-allow ask   allow allow deny  | local-tool                 | git branch -D main
+ask   ask   ask   ask   deny  | discards-work              | git branch -D main
 ask   ask   ask   ask   deny  | external-effect            | git reset --hard
 ask   ask   ask   ask   deny  | external-effect            | git reset
 ask   ask   ask   ask   deny  | external-effect            | git reset HEAD f
 ask   ask   ask   ask   deny  | external-effect            | git clean -fdx
-allow ask   allow allow deny  | local-tool                 | git switch --discard-changes main
-allow ask   allow allow deny  | local-tool                 | git worktree remove --force x
-allow allow allow allow allow | reader                     | git reflog expire --expire=now --all
+ask   ask   ask   ask   deny  | discards-work              | git switch --discard-changes main
+ask   ask   ask   ask   deny  | discards-work              | git worktree remove --force x
+ask   ask   ask   ask   deny  | discards-work              | git reflog expire --expire=now --all
 ask   ask   ask   ask   deny  | external-effect            | git update-ref -d HEAD
 ask   ask   ask   ask   deny  | external-effect            | git gc --prune=now
 allow ask   allow allow deny  | local-tool                 | git tag -d v1
@@ -179,7 +179,7 @@ allow allow allow allow deny  | reader                     | git show HEAD:f > f
 ask   ask   ask   ask   deny  | external-effect            | git sparse-checkout set x
 ask   ask   ask   ask   deny  | external-effect            | git maintenance start
 ask   ask   ask   ask   deny  | external-effect            | git notes add -m x
-allow ask   allow allow deny  | local-tool                 | git rm -rf .
+ask   ask   ask   ask   deny  | discards-work              | git rm -rf .
 allow ask   ask   allow deny  | local-tool                 | git mv a ../b
 
 ## wrappers
@@ -507,9 +507,9 @@ ask   ask   ask   ask   allow | unclassified               | gh api /user
 allow allow allow allow deny  | reader                     | gh auth status --show-token
 allow allow allow allow deny  | reader                     | gh auth status -t
 allow allow allow allow allow | reader                     | gh run view --log
-allow ask   ask   allow deny  | write-inside-workspace     | cp -t ../x a
-allow ask   ask   allow deny  | write-inside-workspace     | mv --target-directory=../x a
-allow ask   ask   allow deny  | write-inside-workspace     | install -t ../x a
+ask   ask   ask   allow deny  | write-outside-workspace    | cp -t ../x a
+ask   ask   ask   allow deny  | write-outside-workspace    | mv --target-directory=../x a
+ask   ask   ask   allow deny  | write-outside-workspace    | install -t ../x a
 allow ask   ask   allow deny  | write-inside-workspace     | ln -sf /etc/passwd x
 deny  deny  deny  deny  deny  | mandatory                  | ln -s / rootlink
 allow allow allow allow deny  | reader                     | echo x > rootlink/y
@@ -556,7 +556,7 @@ ask   ask   ask   ask   deny  | unresolved-target          | rm -rf $TMPDIR/x
 allow allow allow allow deny  | reader                     | echo x > $PWD/x
 allow allow allow allow deny  | write-inside-workspace     | cp a "$PWD/x"
 ask   ask   ask   allow deny  | write-outside-workspace    | cp a $PWD/../x
-allow allow allow allow deny  | write-inside-workspace     | rm -rf $PWD
+ask   ask   ask   ask   deny  | discards-work              | rm -rf $PWD
 ask   ask   ask   ask   deny  | unclassified               | tar tf x.tar
 ask   ask   ask   ask   deny  | unclassified               | tar -tzf x.tgz
 ask   ask   ask   ask   deny  | unclassified               | tar xzf x.tgz -C sub
@@ -734,16 +734,16 @@ allow ask   ask   allow deny  | reader                     | cat < ../x
 allow ask   ask   allow allow | reader                     | ls ../
 
 ## moves, copies and folders that reach outside
-allow ask   ask   allow deny  | write-inside-workspace     | mv ../x .
-allow ask   ask   allow deny  | write-inside-workspace     | mv $DIR/* trash/
+ask   ask   ask   allow deny  | write-outside-workspace    | mv ../x .
+ask   ask   ask   ask   deny  | unresolved-target          | mv $DIR/* trash/
 ask   ask   ask   ask   deny  | unresolved-target          | mv a $DIR/
 allow ask   ask   allow deny  | write-inside-workspace     | cp $DIR/x .
 ask   ask   ask   ask   deny  | unresolved-target          | cp a $DIR/
 ask   ask   ask   allow deny  | write-outside-workspace    | cp -r a -t ../x
-allow allow allow allow deny  | write-inside-workspace     | cp -rt../x a
-allow ask   ask   allow deny  | write-inside-workspace     | cp --target-dir=../x a
+ask   ask   ask   allow deny  | write-outside-workspace    | cp -rt../x a
+ask   ask   ask   allow deny  | write-outside-workspace    | cp --target-dir=../x a
 allow allow allow allow deny  | write-inside-workspace     | cp -t sub a b
-allow ask   ask   allow deny  | write-inside-workspace     | ln -st ../x a
+ask   ask   ask   allow deny  | write-outside-workspace    | ln -st ../x a
 ask   ask   ask   allow deny  | write-outside-workspace    | install -d ../x
 ask   ask   ask   ask   deny  | external-effect            | rsync -a a/ b/
 ask   ask   ask   ask   deny  | unresolved-target          | rm -rf "$DIR"
@@ -757,7 +757,7 @@ ask   ask   ask   ask   deny  | unresolved-target          | echo x >> "$LOG"
 ask   ask   ask   allow deny  | write-outside-workspace    | touch $F
 ask   ask   ask   allow deny  | write-outside-workspace    | mkdir -p $D
 ask   ask   ask   allow deny  | write-outside-workspace    | chmod +x $F
-ask   ask   ask   allow deny  | leaves-workspace           | cd $D && rm -rf *
+ask   ask   ask   ask   deny  | leaves-workspace           | cd $D && rm -rf *
 ask   ask   ask   allow deny  | leaves-workspace           | cd $D && ls
 ask   ask   ask   allow deny  | write-outside-workspace    | rm -rf /tmp/build-x
 ask   ask   ask   allow deny  | write-outside-workspace    | rm -rf /opt/x
@@ -791,29 +791,29 @@ allow allow allow allow deny  | write-inside-workspace     | rm .git/index.lock
 ask   ask   ask   ask   deny  | git-internals              | rm -rf ./.git
 ask   ask   ask   ask   deny  | git-internals              | rm -rf .git/
 ask   ask   ask   ask   deny  | git-internals              | rm -r .git
-allow allow allow allow deny  | write-inside-workspace     | rm -rf ./
-allow allow allow allow deny  | write-inside-workspace     | rm -rf *
+ask   ask   ask   ask   deny  | discards-work              | rm -rf ./
+ask   ask   ask   ask   deny  | discards-work              | rm -rf *
 allow allow allow allow deny  | write-inside-workspace     | rm -rf sub
-allow allow allow allow deny  | write-inside-workspace     | rm -rf "$PWD"
-allow allow allow allow deny  | write-inside-workspace     | mv .git x
+ask   ask   ask   ask   deny  | discards-work              | rm -rf "$PWD"
+ask   ask   ask   ask   deny  | git-internals              | mv .git x
 allow ask   allow allow deny  | local-tool                 | git checkout main
 allow ask   allow allow deny  | local-tool                 | git checkout -b x
 allow ask   allow allow deny  | local-tool                 | git checkout -- f
 allow ask   allow allow deny  | local-tool                 | git checkout f.go
-allow ask   allow allow deny  | local-tool                 | git checkout HEAD -- .
+ask   ask   ask   ask   deny  | discards-work              | git checkout HEAD -- .
 allow ask   allow allow deny  | local-tool                 | git checkout HEAD -- f
 allow ask   allow allow deny  | local-tool                 | git checkout -B x
-allow ask   allow allow deny  | local-tool                 | git checkout --force main
-allow ask   allow allow deny  | local-tool                 | git checkout :/
+ask   ask   ask   ask   deny  | discards-work              | git checkout --force main
+ask   ask   ask   ask   deny  | discards-work              | git checkout :/
 allow ask   allow allow deny  | local-tool                 | git restore f
 allow ask   allow allow deny  | local-tool                 | git restore --staged .
-allow ask   allow allow deny  | local-tool                 | git restore -SW .
-allow ask   allow allow deny  | local-tool                 | git restore --source=HEAD~1 .
-allow ask   allow allow deny  | local-tool                 | git restore :/
+ask   ask   ask   ask   deny  | discards-work              | git restore -SW .
+ask   ask   ask   ask   deny  | discards-work              | git restore --source=HEAD~1 .
+ask   ask   ask   ask   deny  | discards-work              | git restore :/
 allow ask   allow allow deny  | local-tool                 | git switch main
 allow ask   allow allow deny  | local-tool                 | git switch -c x
-allow ask   allow allow deny  | local-tool                 | git switch -f main
-allow ask   allow allow deny  | local-tool                 | git switch --force main
+ask   ask   ask   ask   deny  | discards-work              | git switch -f main
+ask   ask   ask   ask   deny  | discards-work              | git switch --force main
 allow ask   allow allow deny  | local-tool                 | git stash
 allow ask   allow allow deny  | local-tool                 | git stash pop
 allow ask   allow allow deny  | local-tool                 | git stash apply
@@ -821,19 +821,19 @@ allow allow allow allow allow | reader                     | git stash list
 allow ask   allow allow deny  | local-tool                 | git stash push -m x
 allow ask   allow allow deny  | local-tool                 | git branch x
 allow ask   allow allow deny  | local-tool                 | git branch -d x
-allow ask   allow allow deny  | local-tool                 | git branch -d -f x
-allow ask   allow allow deny  | local-tool                 | git branch --delete --force x
-allow ask   allow allow deny  | local-tool                 | git branch -f main HEAD~1
+ask   ask   ask   ask   deny  | discards-work              | git branch -d -f x
+ask   ask   ask   ask   deny  | discards-work              | git branch --delete --force x
+ask   ask   ask   ask   deny  | discards-work              | git branch -f main HEAD~1
 allow ask   allow allow deny  | local-tool                 | git branch -u origin/main
 allow ask   allow allow deny  | local-tool                 | git branch --set-upstream-to=origin/main
 allow ask   allow allow deny  | local-tool                 | git branch -m new
 allow ask   allow allow deny  | local-tool                 | git worktree remove x
-allow ask   allow allow deny  | local-tool                 | git worktree remove -f x
+ask   ask   ask   ask   deny  | discards-work              | git worktree remove -f x
 allow allow allow allow allow | reader                     | git worktree list
 allow ask   allow allow deny  | local-tool                 | git worktree prune
 allow allow allow allow allow | reader                     | git reflog
 allow allow allow allow allow | reader                     | git reflog show
-allow allow allow allow allow | reader                     | git reflog delete HEAD@{0}
+ask   ask   ask   ask   deny  | discards-work              | git reflog delete HEAD@{0}
 allow allow allow allow allow | reader                     | git reflog exists HEAD
 allow allow allow allow allow | reader                     | git remote -v
 allow ask   allow allow deny  | local-tool                 | git remote rename a b

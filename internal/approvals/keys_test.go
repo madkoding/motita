@@ -173,6 +173,7 @@ func TestLeavingTheWorkspaceIsAllowedByFolder(t *testing.T) {
 		"cd /tmp":                            {"cd /tmp"},
 		"cd /tmp/other && ls && git push":    {"cd /tmp/other", "external-effect: git push"},
 		"cd /tmp/other && rm -rf x":          {"cd /tmp/other", "rm"},
+		"cd /tmp/other && rm -rf /else/x":    {"cd /tmp/other", "write-outside-workspace: rm"},
 		"rm -rf x && cd /tmp/other":          {"cd /tmp/other"},
 		"cd /tmp/other && echo a > x":        nil,
 		"cd /tmp/other && X=1; echo $X | wc": {"cd /tmp/other"},

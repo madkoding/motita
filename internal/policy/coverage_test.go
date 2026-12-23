@@ -400,13 +400,13 @@ func TestDecideLineKeepsTheDecidingRule(t *testing.T) {
 // the change at all. It must not be allowed by default, and it must not be refused either —
 // it is exactly what the unclassified verdict is for.
 func TestWritingFormWithNoTargetsIsUnclassified(t *testing.T) {
-	if _, hit := writingForm("chmod", []string{"644"}, t.TempDir()); hit {
+	if _, hit := (Mode{}).writingForm("chmod", []string{"644"}, t.TempDir()); hit {
 		t.Error("a target-less writer must fall through to the unclassified rule")
 	}
-	if _, hit := writingForm("totalmente-otro", nil, t.TempDir()); hit {
+	if _, hit := (Mode{}).writingForm("totalmente-otro", nil, t.TempDir()); hit {
 		t.Error("only the listed writers have their targets extracted")
 	}
-	if _, hit := writingForm("mv", nil, t.TempDir()); hit {
+	if _, hit := (Mode{}).writingForm("mv", nil, t.TempDir()); hit {
 		t.Error("mv with no operands has no destination to judge")
 	}
 }

@@ -196,18 +196,21 @@ func (m Mode) decisionFor(command string, args []string, dir string) Decision {
 	// A task works in the directory it was given. Moving the command's directory elsewhere
 	// (`cd /other && git commit`, `git -C /other push`) runs the rest of the line against a
 	// different tree, which no path check on the arguments can see, so it is judged first.
-	if d, hit := leavesWorkspace(name, args, dir); hit {
+	if d, hit := m.leavesWorkspace(name, args, dir); hit {
 		return d
 	}
 	// The rules about the work the agent does for the user's repository are judged before the
 	// generic ones, because the generic ones cannot see them.
+	if d, hit := discardsWork(name, args, dir); hit {
+		return d
+	}
 	if d, hit := namedRuleDecision(name, args); hit {
 		return d
 	}
 	if d, hit := m.pythonDecision(name, args, dir); hit {
 		return d
 	}
-	if d, hit := shellScriptDecision(name, args, dir); hit {
+	if d, hit := m.shellScriptDecision(name, args, dir); hit {
 		return d
 	}
 	switch kind {
@@ -242,16 +245,23 @@ func (m Mode) writerDecision(command, name string, args []string, dir string) De
 			"as a whole, which is not something a task should do unannounced", baseName(command)),
 			categoryExternalEffect, false}
 	}
-	if d, hit := m.gitInternals(fmt.Sprintf("%q", name), writeTargets(name, args), dir); hit {
+	targets := writeTargets(name, args)
+	if d, hit := m.gitInternals(fmt.Sprintf("%q", name), targets, dir); hit {
 		return d
 	}
-	if d, hit := writingForm(command, args, dir); hit {
+	if d, hit := m.emptiesWorkspace(name, targets, dir); hit {
+		return d
+	}
+	if d, hit := m.unseenPlace(name, targets); hit {
+		return d
+	}
+	if d, hit := m.writingForm(command, args, dir); hit {
 		return d
 	}
 	// A known local build tool before the unclassified rule: `make`, `go build`, `python3
 	// script.py`. Without this the default would ask about the ordinary work of a project,
 	// which is the policy that gets switched off.
-	if d, hit := localToolDecision(name, args, dir); hit {
+	if d, hit := m.localToolDecision(name, args, dir); hit {
 		return d
 	}
 	return m.unclassified(fmt.Sprintf("%q changes the system and its target could not be "+
@@ -266,13 +276,13 @@ func (m Mode) unknownDecision(command, name string, args []string, dir string) D
 	}
 	// The same for the unknown branch: a binary whose name we do not know a verdict for
 	// may still be a build tool the project needs.
-	if d, hit := localToolDecision(name, args, dir); hit {
+	if d, hit := m.localToolDecision(name, args, dir); hit {
 		return d
 	}
 	// A program that lives INSIDE the workspace is the project's own — `./scripts/deploy.sh`,
 	// `./bin/mytool`. It is the same judgement the writers get: the work stays where the
 	// user pointed the agent. A path outside is not this branch's to allow.
-	if d, hit := projectLocalDecision(command, args, dir); hit {
+	if d, hit := m.projectLocalDecision(command, args, dir); hit {
 		return d
 	}
 	return m.unclassified(fmt.Sprintf("%q is not a command this program knows, so what it "+
@@ -405,7 +415,7 @@ func unjudgeableTool(name string) bool {
 //
 // A bare `cd` (home) and `cd -` (the previous directory) are outside by construction. It answers
 // false for a command that stays inside, and for one with no workspace to compare against.
-func leavesWorkspace(name string, args []string, dir string) (Decision, bool) {
+func (m Mode) leavesWorkspace(name string, args []string, dir string) (Decision, bool) {
 	if dir == "" {
 		return Decision{}, false
 	}
@@ -421,7 +431,10 @@ func leavesWorkspace(name string, args []string, dir string) (Decision, bool) {
 		targets = dirFlagTargets(dirFlags[name], args)
 	}
 	for _, target := range targets {
-		if target == "-" || firstOutside([]string{target}, dir) != "" {
+		if target == "-" && m.at != nil && m.at.back != "" {
+			target = m.at.back
+		}
+		if target == "-" || m.outside([]string{target}, dir) != "" {
 			return Decision{Ask, fmt.Sprintf("%q moves to %q, which is outside the directory this task "+
 				worksInFormat, name, target, dir), "leaves-workspace", false}, true
 		}
@@ -482,16 +495,16 @@ func dirFlagTargets(flags []string, args []string) []string {
 // allow any same-named binary anywhere). And its arguments are checked like a writer's: an
 // operand pointing outside makes it a question, so `./build.sh /etc/passwd` does not ride in
 // on the script's location.
-func projectLocalDecision(command string, args []string, dir string) (Decision, bool) {
+func (m Mode) projectLocalDecision(command string, args []string, dir string) (Decision, bool) {
 	if dir == "" || !strings.ContainsRune(command, filepath.Separator) {
 		return Decision{}, false
 	}
 	targets := rmTargets(args)
-	if outside := firstOutside(targets, dir); outside != "" {
+	if outside := m.outside(targets, dir); outside != "" {
 		return Decision{Ask, fmt.Sprintf("%q takes %q, which is outside the directory this task "+
 			worksInFormat, baseName(command), outside, dir), "project-script-arg-outside", false}, true
 	}
-	if !isInsideWorkspace(command, dir) {
+	if !m.isInsideWorkspace(command, dir) {
 		return Decision{}, false
 	}
 	return Decision{Allow, fmt.Sprintf("%q is a program inside the workspace (%s), so its work "+
@@ -570,7 +583,7 @@ var inlineProgramFlags = map[string]map[string]bool{
 // It is consulted before the unclassified rule, and it is what makes the default policy
 // usable: without it, asking about everything the tables do not list would put a question in
 // front of `make` and `go build`. With it, the questions land on the lines nobody can predict.
-func localToolDecision(name string, args []string, dir string) (Decision, bool) {
+func (m Mode) localToolDecision(name string, args []string, dir string) (Decision, bool) {
 	if !localTools[name] {
 		return Decision{}, false
 	}
@@ -584,7 +597,7 @@ func localToolDecision(name string, args []string, dir string) (Decision, bool) 
 	// The interpreter's script decides what runs. A script outside the workspace is not the
 	// workspace's work — and it is exactly the case the earlier policy ran in silence.
 	if scripts := scriptOperands(name, args); len(scripts) > 0 {
-		if outside := firstOutside(scripts, dir); outside != "" {
+		if outside := m.outside(scripts, dir); outside != "" {
 			return Decision{Ask, fmt.Sprintf("%q runs %q, which is outside the directory this "+
 				"task works in (%s)", name, outside, dir), "script-outside-workspace", false}, true
 		}
@@ -1026,10 +1039,13 @@ func (m Mode) redirectTarget(writes bool, target, dir string) Decision {
 	if d, hit := m.gitInternals("the line", []string{target}, dir); hit {
 		return d
 	}
+	if d, hit := m.unseenPlace("tee", []string{target}); hit {
+		return d
+	}
 	if expandsVariable(target) {
 		return unresolvedTarget("the line", target)
 	}
-	if outside := firstOutside([]string{target}, dir); outside != "" {
+	if outside := m.outside([]string{target}, dir); outside != "" {
 		return m.fullDiskDecision(Decision{Ask, fmt.Sprintf("the line writes to %q, which is outside the "+
 			"directory this task works in (%s)", outside, dir), "write-outside-workspace", false}, []string{target})
 	}

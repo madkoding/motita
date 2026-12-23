@@ -406,12 +406,16 @@ func (v *variables) lookups(expansions []*shellread.Expansion, at int) []shellre
 type place struct {
 	dir     string
 	certain bool
+	// unseen says a `cd` led to a folder that is a value nobody can see.
+	unseen bool
+	// back is the folder `cd -` returns to, when it is sure.
+	back string
 }
 
 // placeAt is where the command numbered at runs. A `cd` counts when it surely ran and its folder is
 // there: after one that may fail, the line is still where it was.
 func (v *variables) placeAt(at int) place {
-	here := place{v.dir, v.dir != ""}
+	here := place{dir: v.dir, certain: v.dir != ""}
 	for _, m := range v.moves {
 		if m.at >= at || at >= m.until {
 			continue
@@ -431,14 +435,21 @@ func (v *variables) moved(here place, m move) place {
 			target = ""
 		}
 	}
+	if target == "-" && here.back != "" {
+		target = here.back
+	}
 	if target == "" || strings.HasPrefix(target, "-") || strings.HasPrefix(target, "~") || expandsVariable(target) {
-		return place{here.dir, false}
+		return place{dir: here.dir, unseen: here.unseen || expandsVariable(target)}
 	}
-	to, certain := filepath.Join(here.dir, target), here.certain
-	if filepath.IsAbs(target) {
-		to, certain = filepath.Clean(target), true
+	next := place{dir: filepath.Clean(target), certain: true}
+	if !filepath.IsAbs(target) {
+		next = place{dir: filepath.Join(here.dir, target), certain: here.certain, unseen: here.unseen}
 	}
-	return place{to, certain && isDirectory(to)}
+	next.certain = next.certain && isDirectory(next.dir)
+	if here.certain && next.certain {
+		next.back = here.dir
+	}
+	return next
 }
 
 // stays says no `cd` later in the line can bring it back to the command numbered at, as one in a loop

@@ -25,7 +25,7 @@ var shellScriptFlags = regexp.MustCompile(`^-[euxvn]+$`)
 // projectLocalDecision). Asked about, it was the same program behind a second question. A script
 // outside the workspace, a line handed with `-c`, or a shell reading its standard input is not
 // this rule's and is still asked about.
-func shellScriptDecision(name string, args []string, dir string) (Decision, bool) {
+func (m Mode) shellScriptDecision(name string, args []string, dir string) (Decision, bool) {
 	if !posixShells[name] && name != "source" && name != "." {
 		return Decision{}, false
 	}
@@ -34,10 +34,10 @@ func shellScriptDecision(name string, args []string, dir string) (Decision, bool
 		i++
 	}
 	if i >= len(args) || args[i] == "" || args[i][0] == '-' || strings.HasPrefix(args[i], tempMark) ||
-		!isInsideWorkspace(args[i], dir) {
+		!m.isInsideWorkspace(args[i], dir) {
 		return Decision{}, false
 	}
-	if outside := firstOutside(rmTargets(args[i+1:]), dir); outside != "" {
+	if outside := m.outside(rmTargets(args[i+1:]), dir); outside != "" {
 		return Decision{Ask, fmt.Sprintf("%q takes %q, which is outside the directory this task "+
 			worksInFormat, args[i], outside, dir), "project-script-arg-outside", false}, true
 	}

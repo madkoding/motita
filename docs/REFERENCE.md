@@ -901,6 +901,14 @@ gives a value to, and judge the value: `D=build; rm -rf "$D"` is `rm -rf build`.
 move, a copy or a redirection goes to a value that is only known when it runs (`rm -rf "$DIR"`, with
 `DIR` from the environment), it is asked about, on the whole disk too (rule `unresolved-target`).
 
+**Work that is not kept anywhere else.** A git command that throws away more than a file is asked
+about, as `git reset --hard` and `git clean` are (rule `discards-work`): the changes of the whole tree
+(`git checkout -- .`, `git restore .`, `git switch --discard-changes`, `git rm -rf .`), a stash
+(`stash clear`, `stash drop`), a branch by force (`branch -D`), a worktree by force, the reflog
+(`expire`, `delete`), and an `rm` of everything in the working directory. One file (`git checkout -- f`,
+`rm f`), a folder (`rm -rf build`) and `git restore --staged .` stay silent. A relative path is taken
+from where the line's own `cd` leads, so `cd web && rm -rf dist && cd ..` is not asked about.
+
 Under `cmd.exe` (the Windows fallback when PowerShell is missing) only a line of
 plain words (letters, digits, `.`, `_`, `-` and blanks) is classified. Anything
 else — `%VAR%`, `!VAR!`, `^`, a backslash, a drive, a quote, a redirection — is

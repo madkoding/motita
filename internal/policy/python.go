@@ -75,7 +75,7 @@ func (m Mode) pythonModuleDecision(name, module string, rest []string, dir strin
 			paths = append(paths, p)
 		}
 	}
-	if outside := firstOutside(paths, dir); outside != "" {
+	if outside := m.outside(paths, dir); outside != "" {
 		return Decision{Ask, fmt.Sprintf("%s -m %s works on %q, which is outside the directory this "+
 			"task works in (%s)", name, module, outside, dir), "script-outside-workspace", false}, true
 	}

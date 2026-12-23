@@ -270,7 +270,8 @@ func (j *judge) simple(c *shellread.Command, lookup shellread.Lookup, filled boo
 func (j *judge) modeAt(c *shellread.Command) Mode {
 	here := j.vars.placeAt(j.vars.order[c])
 	m := j.mode
-	m.at = &place{here.dir, here.certain && j.vars.stays(c) && !j.trapped}
+	here.certain = here.certain && j.vars.stays(c) && !j.trapped
+	m.at = &here
 	return m
 }
 

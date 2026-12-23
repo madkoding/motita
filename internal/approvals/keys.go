@@ -68,8 +68,10 @@ func KeysOf(rule, command, dir string) ([]Key, bool) {
 		k := Key{p.Decision.Rule, program}
 		if k.Rule == "leaves-workspace" {
 			left = true
-		} else if p.Decision.Verdict == policy.Allow {
-			// Past a `cd` out of the workspace, a path that reads as inside it is not.
+		} else if p.Decision.Verdict == policy.Allow ||
+			left && k.Rule == "write-outside-workspace" && !slices.ContainsFunc(p.Words[1:], goesElsewhere) {
+			// Past a `cd` out of the workspace, a path that reads as inside it is not. The yes was to
+			// this in that folder, and not in any other.
 			k.Rule = "leaves-workspace"
 		}
 		if rule == "tool-missing" && k.Rule == "unclassified" {
@@ -80,6 +82,11 @@ func KeysOf(rule, command, dir string) ([]Key, bool) {
 		}
 	}
 	return keys, len(keys) > 0
+}
+
+// goesElsewhere says a word may be a path that is not under the folder the line is in.
+func goesElsewhere(w string) bool {
+	return filepath.IsAbs(w) || strings.HasPrefix(w, "~") || strings.Contains(w, "..") || unseen(w)
 }
 
 // changesNothing are the rules whose Allow holds wherever the line is.

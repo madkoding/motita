@@ -336,3 +336,18 @@ func checkAwkProgramWritesHelper(t *testing.T) {
 		t.Error("a quoted redirection must be found")
 	}
 }
+
+// TestReflogOnlyReads: the verbs that erase the record of where the branches were are not reads.
+func TestReflogOnlyReads(t *testing.T) {
+	for _, args := range [][]string{{"reflog"}, {"reflog", "-5"}, {"reflog", "HEAD"}, {"reflog", "show", "main"},
+		{"reflog", "exists", "HEAD"}} {
+		if kind, why := Classify("git", args); kind != KindReader {
+			t.Errorf("git %v only reads: %s", args, why)
+		}
+	}
+	for _, args := range [][]string{{"reflog", "expire", "--all"}, {"reflog", "delete", "HEAD@{1}"}, {"reflog", "drop", "--all"}} {
+		if d := Check("git", args); d.Allowed || !strings.Contains(d.Reason, "reflog") {
+			t.Errorf("git %v erases the record: %+v", args, d)
+		}
+	}
+}
