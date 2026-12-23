@@ -76,6 +76,10 @@ func directAgent(t *testing.T, turns ...[]llm.StreamChunk) (*fixture, *scriptedT
 		Timeout: 10 * time.Second}, func(c *config.Config) { c.Agent.Direct = true })
 	s := &scriptedTools{turns: turns}
 	e.agent.toolEngine = s
+	// Whether this machine has a container runtime must not decide what a test reads.
+	old := boxInstalled
+	t.Cleanup(func() { boxInstalled = old })
+	boxInstalled = func() bool { return false }
 	return e, s
 }
 
@@ -113,7 +117,7 @@ func TestDirectModeChangesAndPassesTheGate(t *testing.T) {
 	for _, tool := range s.tools {
 		names = append(names, tool.Function.Name)
 	}
-	if strings.Join(names, ",") != "shell,write_file,edit_file,recall,remember" {
+	if strings.Join(names, ",") != "shell,write_file,edit_file,recall,remember,spawn_agent,wait_agents" {
 		t.Errorf("tools: %v", names)
 	}
 }

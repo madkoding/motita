@@ -240,6 +240,10 @@ the exit code.
 With `agent.direct` on (the default) a task is one conversation with native tool calls instead of
 the phases above. The sandbox, the policy and the approvals are the same, and so is the verdict:
 
+- The tools are a shell, `write_file`, `edit_file`, `recall` and `remember`, and those the session can
+  carry out: background agents (`agent.max_parallel` above 0), the project's threads, services in a
+  box (with podman or docker installed), the desktop (`agent.desktop_control`) and MCP servers
+  (`agent.mcp`). The model is told how the anchor will judge its change.
 - The run ends when the model stops calling tools. If nothing changed, its answer is the result.
   Otherwise the anchor runs, with the same baseline and the same guard on a gate the run rewrote.
   What git ignores is build output; any other file counts as a change, lock files included.
@@ -248,7 +252,8 @@ the phases above. The sandbox, the policy and the approvals are the same, and so
 - A red gate goes back to the model up to `agent.max_retries` times. It goes back once when the model
   answers again without working on it.
 - An answer also goes back while a check the model ran itself still fails. If the model leaves it
-  that way, the result says `STILL FAILING` or `NOT VALIDATED` and names the check.
+  that way, the result says `STILL FAILING` or `NOT VALIDATED` and names the check. An answer given
+  while background agents are running goes back once; a second one cancels them.
 - `final_action` runs after a PASS, and after work that changed nothing when nobody is watching
   (except `git_commit`, which would have nothing to commit). `agent.on_failure` runs when the task
   does not pass, unless a person cancelled it.

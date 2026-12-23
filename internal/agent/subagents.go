@@ -645,12 +645,11 @@ func (a *Agent) waitAgents(ctx context.Context, command string) string {
 	return b.String()
 }
 
-// holdForChildren decides a claim of done made while background agents are running: the first
-// such claim is sent back (true, with the reason in the journal), a later one cancels them and
-// lets the claim go on (false).
-func (a *Agent) holdForChildren(round int, commands string, journal *[]roundRecord) bool {
+// heldByChildren decides an end claimed while background agents are running: the first such claim is
+// sent back, and the agents are named; a later one cancels them and lets the claim go on (nil).
+func (a *Agent) heldByChildren() []string {
 	if a.subs == nil {
-		return false
+		return nil
 	}
 	a.subs.mu.Lock()
 	var running []string
@@ -665,22 +664,32 @@ func (a *Agent) holdForChildren(round int, commands string, journal *[]roundReco
 	}
 	a.subs.mu.Unlock()
 	if len(running) == 0 {
-		return false
+		return nil
 	}
 	if first {
 		a.report(childrenPrefix+"%d background agent(s) are still running; asking the model first", len(running))
-		*journal = append(*journal, roundRecord{
-			round: round, kind: roundProgress, commands: commands,
-			detail: fmt.Sprintf("You reported \"done\": true, but %d background agent(s) you started are still "+
-				"running: %s. Finishing now cancels them and their work and reports are lost. Use wait_agents "+
-				"to wait for them and bring in what they did, or report \"done\": true again to cancel them.",
-				len(running), strings.Join(running, ", ")),
-		})
-		return true
+		return running
 	}
 	a.report("cancelling %d background agent(s): the run is finishing without them", len(running))
 	a.stopChildren()
-	return false
+	return nil
+}
+
+// holdForChildren is heldByChildren for the phased rounds: it reports whether the claim was sent
+// back, with the reason in the journal.
+func (a *Agent) holdForChildren(round int, commands string, journal *[]roundRecord) bool {
+	running := a.heldByChildren()
+	if running == nil {
+		return false
+	}
+	*journal = append(*journal, roundRecord{
+		round: round, kind: roundProgress, commands: commands,
+		detail: fmt.Sprintf("You reported \"done\": true, but %d background agent(s) you started are still "+
+			"running: %s. Finishing now cancels them and their work and reports are lost. Use wait_agents "+
+			"to wait for them and bring in what they did, or report \"done\": true again to cancel them.",
+			len(running), strings.Join(running, ", ")),
+	})
+	return true
 }
 
 // validateClaim is the verdict on a claim of done. A read-only background agent cannot change

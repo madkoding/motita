@@ -38,6 +38,14 @@ const directEmptyNote = "Your last reply was empty. If the request is done, answ
 const directRepeatNote = "Your last reply was cut because it kept repeating the same text. " +
 	"Continue from where you were, briefly, without repeating yourself."
 
+// directNoGate is said of a project that declares no gate. The phased rules ask for one to be written;
+// here a turn may be a question or a small errand, and that would be work nobody asked for.
+const directNoGate = "- This project declares no check of its own (.motita/anchor, a Makefile with check or test, " +
+	"go.mod, package.json...), so a change ends as done but NOT verified. Run what the project does have (README, " +
+	"CI workflow, scripts) yourself and say what you ran.\n" +
+	"- To have it checked from then on, its commands go in .motita/anchor, one per line; the person is asked before " +
+	"a gate written during the run counts.\n"
+
 // toolStreamer is what direct mode needs from an engine: a tool-calling stream. *llm.Client is one.
 type toolStreamer interface {
 	CompleteToolsStream(ctx context.Context, messages []llm.Message, tools []llm.Tool) <-chan llm.StreamChunk
@@ -64,7 +72,9 @@ this machine and this code.
 - When the work is done, stop calling tools and answer in the person's language: what you
   changed, how you checked it, and anything left or worth their decision. When the request only
   needed an answer, give it.
-
+%s
+A change is judged by the program once you answer (your answer is the claim of done):
+%s
 Working directory: %s
 %s%s`
 
@@ -158,7 +168,15 @@ func (a *Agent) directSystem(ctx context.Context, t task.Task) string {
 	if b := a.contextBrief(ctx, t, 0); b != "" {
 		known += "\n" + b + "\n"
 	}
-	return fmt.Sprintf(directPrompt, a.cfg.Agent.WorkspaceDir, machine, known)
+	var notes strings.Builder
+	for _, group := range a.extraTools() {
+		notes.WriteString("- " + group.note + "\n")
+	}
+	rules := vars["rules"]
+	if rules == noGateRules {
+		rules = directNoGate
+	}
+	return fmt.Sprintf(directPrompt, notes.String(), rules, a.cfg.Agent.WorkspaceDir, machine, known)
 }
 
 // step asks the model for its next turn and acts on it. It reports whether the run ended.
@@ -193,9 +211,11 @@ func (r *directRun) step() bool {
 		r.again, r.partial = 0, ""
 		outs := r.a.directRunAll(r.ctx, reply.Calls, r.mem, r.res.Attempts)
 		stalled := r.stalled(reply.Calls, outs)
+		r.deliver(outs)
 		for i, out := range outs {
 			r.msgs = append(r.msgs, llm.Message{Role: "tool", Content: out, ToolCallID: reply.Calls[i].ID})
 		}
+		r.showScreen()
 		r.noteTrail(reply)
 		r.shrinkOutputs()
 		// A change is noted when it happens: one put back later is still judged by the gate.
@@ -327,7 +347,7 @@ func (r *directRun) shrinkOutputs() {
 // answer closes the run on the model's answer: a reply when nothing changed, the gate otherwise.
 func (r *directRun) answer(text string) bool {
 	a := r.a
-	if r.goalCheck() {
+	if r.waitsForAgents() || r.goalCheck() {
 		return false
 	}
 	r.res.Summary = text
@@ -458,7 +478,7 @@ func (a *Agent) directReply(ctx context.Context, msgs []llm.Message) (llm.Reply,
 	}
 	var acc llm.StreamResult
 	defer since(&a.clock.model, &a.clock.modelCalls, time.Now())
-	for chunk := range eng.CompleteToolsStream(ctx, msgs, directTools()) {
+	for chunk := range eng.CompleteToolsStream(ctx, msgs, a.directTools()) {
 		switch chunk.Event {
 		case llm.StreamError:
 			return llm.Reply{}, chunk.Error
@@ -482,7 +502,7 @@ func (a *Agent) directRunAll(ctx context.Context, calls []llm.ToolCall, mem *wor
 	var actions []Command
 	var at []int
 	for i, tc := range calls {
-		c, err := directCommand(tc)
+		c, err := a.directCommand(tc)
 		if err != nil {
 			outs[i] = "Error: " + err.Error()
 			continue

@@ -32,7 +32,7 @@ func (r *directRun) resumed() string {
 func (r *directRun) noteTrail(reply llm.Reply) {
 	calls := make([]string, 0, len(reply.Calls))
 	for _, tc := range reply.Calls {
-		calls = append(calls, callLine(tc))
+		calls = append(calls, r.a.callLine(tc))
 	}
 	line := fmt.Sprintf("round %d: %s", r.res.Attempts, strings.Join(calls, " | "))
 	if words := truncate(collapse(reply.Content), trailWords); words != "" {
@@ -44,8 +44,8 @@ func (r *directRun) noteTrail(reply llm.Reply) {
 
 // callLine names a call in one line: a command line as it is, any other tool by its name and the
 // first line of what it was given, which for a file is its path.
-func callLine(tc llm.ToolCall) string {
-	c, err := directCommand(tc)
+func (a *Agent) callLine(tc llm.ToolCall) string {
+	c, err := a.directCommand(tc)
 	if err != nil {
 		return tc.Function.Name + " (not run)"
 	}

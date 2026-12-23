@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/madkoding/motita/internal/llm"
@@ -73,10 +74,20 @@ var baseTools = []directTool{
 var describeArg = directArg{name: "description", optional: true,
 	desc: "3 to 8 words in the person's language: what this call is for"}
 
-// directTools are the tools as the engine is told of them.
-func directTools() []llm.Tool {
-	tools := make([]llm.Tool, 0, len(baseTools))
-	for _, t := range baseTools {
+// directSet is every tool this run has.
+func (a *Agent) directSet() []directTool {
+	set := slices.Clone(baseTools)
+	for _, group := range a.extraTools() {
+		set = append(set, group.tools...)
+	}
+	return set
+}
+
+// directTools are the run's tools as the engine is told of them.
+func (a *Agent) directTools() []llm.Tool {
+	set := a.directSet()
+	tools := make([]llm.Tool, 0, len(set))
+	for _, t := range set {
 		tools = append(tools, t.schema())
 	}
 	return tools
@@ -100,9 +111,10 @@ func (t directTool) schema() llm.Tool {
 }
 
 // directCommand turns a tool call into the action a round runs.
-func directCommand(tc llm.ToolCall) (Command, error) {
-	names := make([]string, 0, len(baseTools))
-	for _, t := range baseTools {
+func (a *Agent) directCommand(tc llm.ToolCall) (Command, error) {
+	set := a.directSet()
+	names := make([]string, 0, len(set))
+	for _, t := range set {
 		if t.name == tc.Function.Name {
 			return t.command(tc.Function)
 		}

@@ -27,12 +27,12 @@ func TestDirectCommand(t *testing.T) {
 		{"remember", `{"text":"e :: m","description":null}`, "remember", "e :: m"},
 	}
 	for _, c := range cases {
-		got, err := directCommand(rawCall(c.name, c.args))
+		got, err := new(Agent).directCommand(rawCall(c.name, c.args))
 		if err != nil || got.Kind != c.kind || got.Command != c.body {
 			t.Errorf("%s: %+v %v", c.name, got, err)
 		}
 	}
-	got, err := directCommand(rawCall("edit_file", `{"path":"a","search":"x\n","replace":""}`))
+	got, err := new(Agent).directCommand(rawCall("edit_file", `{"path":"a","search":"x\n","replace":""}`))
 	if err != nil || got.Command != "a" || *got.edit != (fileEdit{search: "x\n"}) {
 		t.Errorf("edit_file: %+v %v", got, err)
 	}
@@ -49,7 +49,7 @@ func TestDirectCommand(t *testing.T) {
 		{"edit_file", `{"path":"a","search":"x"}`, `"replace" is missing`},
 		{"edit_file", `{"path":"a","search":"","replace":"y"}`, `"search" is empty`},
 	} {
-		if _, err := directCommand(rawCall(c.name, c.args)); err == nil || !strings.Contains(err.Error(), c.says) {
+		if _, err := new(Agent).directCommand(rawCall(c.name, c.args)); err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s %s: %v, want %q", c.name, c.args, err, c.says)
 		}
 	}
