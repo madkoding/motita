@@ -233,8 +233,13 @@ func TestMemoryForgets(t *testing.T) {
 	n := 0
 	ask := func() (int, time.Duration) { n++; return n, time.Minute }
 	now := time.Now()
-	if m.get("a", now, ask) != 1 || m.get("a", now, ask) != 1 || m.get("a", now.Add(time.Hour), ask) != 2 {
-		t.Errorf("asked %d times", n)
+	for _, c := range []struct {
+		at   time.Time
+		want int
+	}{{now, 1}, {now.Add(time.Second), 1}, {now.Add(time.Hour), 2}} {
+		if got := m.get("a", c.at, ask); got != c.want {
+			t.Errorf("after %v: answer %d, want %d", c.at.Sub(now), got, c.want)
+		}
 	}
 }
 
