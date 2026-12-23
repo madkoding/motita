@@ -78,7 +78,8 @@ func (q *queuedQuestions) open(command string) string {
 
 func (q *queuedQuestions) answer(id, rest string) int {
 	q.t.Helper()
-	return post(q.t, q.srv, sessionPath(q.srv, DefaultSession, "/runs/approval"), `{"id":"`+id+`",`+rest+`}`, testToken).Code
+	path := sessionPath(q.srv, DefaultSession, "/runs/approval")
+	return post(q.t, q.srv, path, `{"id":"`+id+`",`+rest+`}`, testToken).Code
 }
 
 func received(t *testing.T, got <-chan bool) bool {
