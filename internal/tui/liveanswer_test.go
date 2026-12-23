@@ -76,7 +76,7 @@ func TestAFollowedRunShowsTheAnswerBeingWritten(t *testing.T) {
 		t.Fatalf("messages = %+v", tu.messages)
 	}
 	tu.endFollowed(runOutcome{result: "The answer is final."})
-	if last := tu.messages[len(tu.messages)-1]; len(tu.messages) != 2 || last.Text != "The answer is final." || last.Pending {
+	if last := tu.messages[1]; len(tu.messages) != 2 || last.Text != "The answer is final." || last.Pending {
 		t.Errorf("messages = %+v", tu.messages)
 	}
 
