@@ -221,11 +221,16 @@ test("the approval panel asks the question, shows the command and takes the thre
   );
   assert.ok(all.className.endsWith(" is-picked"));
   assert.ok(!run.className.includes("is-picked"));
+  // Said aloud wherever the focus is.
+  const alert = root.querySelector('[role="alert"]');
+  assert.ok(alert.contains(root.querySelector("h2")));
+  assert.ok(alert.contains(root.querySelector("pre")));
   for (const b of [run, all, no]) {
-    b.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    // A resting pointer highlights nothing: only the keyboard does.
     b.dispatchEvent(new MouseEvent("mouseenter"));
     b.click();
   }
+  assert.ok(!calls.some((c) => c[0] === "setApprovalSel"));
   // A button reached with Tab is the one Enter takes: Enter on a focused "No" must not run it.
   const tabbed = calls.length;
   for (const b of [no, run, all]) {
@@ -252,7 +257,7 @@ test("the approval panel asks the question, shows the command and takes the thre
         calls.filter((c) => c[0] === "setApprovalSel").map((c) => c[1]),
       ),
     ],
-    [0, 1, 2],
+    [2, 0, 1],
   );
   await done();
 });

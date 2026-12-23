@@ -15,6 +15,7 @@ import {
 
 const { useCheckpoints, RUN_MENU } = await load("useCheckpoints.ts");
 const { useShellApproval } = await load("useShellApproval.ts");
+const { TASK_INPUT_ID } = await load("appConst.ts");
 
 const badJson = (status) => new Response("not json", { status });
 
@@ -464,15 +465,15 @@ test("the approval panel takes focus, and the keyboard moves and answers it", as
   };
   s.c().onApprovalKey(e0);
   assert.equal(e0.prevented, undefined);
-  // A question arrives: the highlight resets to the first option and the panel is focused.
+  // A question arrives: the highlight resets to "No" and the panel is focused.
   const panel = document.createElement("fieldset");
   panel.tabIndex = 0;
   document.body.appendChild(panel);
   s.rs.approvalRef.current = panel;
   s.rs.approval = { id: "q1", question: "?" };
-  s.rs.approvalSel = 2;
+  s.rs.approvalSel = 0;
   await s.rerender();
-  assert.equal(s.rs.approvalSel, 0);
+  assert.equal(s.rs.approvalSel, 2);
   assert.equal(document.activeElement, panel);
   clock.now += 500;
   const press = async (k) => {
@@ -488,7 +489,8 @@ test("the approval panel takes focus, and the keyboard moves and answers it", as
     return e;
   };
   for (const [k, sel] of [
-    ["ArrowRight", 1],
+    ["ArrowRight", 0],
+    ["ArrowDown", 1],
     ["ArrowDown", 2],
     ["ArrowDown", 0],
     ["ArrowLeft", 2],
@@ -499,7 +501,7 @@ test("the approval panel takes focus, and the keyboard moves and answers it", as
     assert.equal(s.rs.approvalSel, sel, k);
   }
   assert.equal(
-    (await press("x")).prevented,
+    (await press("Escape")).prevented,
     false,
     "any other key is the browser's",
   );
@@ -515,7 +517,6 @@ test("the approval panel takes focus, and the keyboard moves and answers it", as
   s.rs.approval = { id: "q2", question: "?" };
   s.rs.approvalRef.current = null;
   await s.rerender();
-  s.rs.approvalSel = 2;
   await s.rerender();
   clock.now += 500;
   await press("Enter");
@@ -524,12 +525,9 @@ test("the approval panel takes focus, and the keyboard moves and answers it", as
   // Enter on "run".
   s.rs.approval = { id: "q3", question: "?" };
   await s.rerender();
-  assert.equal(
-    s.rs.approvalSel,
-    0,
-    "a new question starts on the first option",
-  );
+  assert.equal(s.rs.approvalSel, 2, "a new question starts on No");
   await s.rerender();
+  await press("ArrowRight");
   clock.now += 500;
   await press("Enter");
   await tick();
@@ -570,13 +568,77 @@ test("an Enter meant for the composer does not answer a question that just came 
   assert.equal(enter({ repeat: true }).prevented, true);
   await tick();
   assert.equal(s.api.calls.length, 0);
-  // A fresh Enter once the question has been on screen a moment answers it.
+  // A fresh Enter once the question has been on screen a moment answers it, with a no.
+  await s.rerender();
   enter();
   await tick();
-  assert.deepEqual(s.api.calls.at(-1).body, { id: "q1", approve: true });
+  assert.deepEqual(s.api.calls.at(-1).body, { id: "q1", approve: false });
   panel.remove();
   clock.restore();
   await s.hook.unmount();
+});
+
+test("a question does not take the keyboard from someone who is writing", async () => {
+  const s = await shell(() => json({}));
+  const panel = document.createElement("fieldset");
+  panel.tabIndex = -1;
+  const field = document.createElement("textarea");
+  field.id = TASK_INPUT_ID;
+  document.body.append(panel, field);
+  s.rs.approvalRef.current = panel;
+  const ask = async (id) => {
+    s.rs.approval = { id, question: "?" };
+    await s.rerender();
+  };
+  // Half a sentence in the composer: the focus stays there.
+  field.value = "when you are done, also";
+  field.focus();
+  await ask("q1");
+  assert.equal(document.activeElement, field);
+  // An empty composer gives it up, and the first letter typed takes it back.
+  field.value = "";
+  await ask("q2");
+  assert.equal(document.activeElement, panel);
+  const send = (from, init) => {
+    const e = new window.KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    from.dispatchEvent(e);
+    return e;
+  };
+  panel.addEventListener("keydown", (e) => s.c().onApprovalKey(e));
+  for (const mods of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+    send(panel, { key: "c", ...mods });
+    assert.equal(document.activeElement, panel, "a shortcut is not a letter");
+  }
+  const button = document.createElement("button");
+  panel.append(button);
+  button.focus();
+  send(button, { key: " " });
+  assert.equal(document.activeElement, button, "Space presses the button");
+  panel.focus();
+  const typed = send(panel, { key: "a" });
+  assert.equal(document.activeElement, field);
+  assert.equal(typed.defaultPrevented, false, "the letter lands in the field");
+  // With no composer on the page, nothing moves.
+  field.remove();
+  panel.focus();
+  send(panel, { key: "a" });
+  assert.equal(document.activeElement, panel);
+  panel.remove();
+  await s.hook.unmount();
+});
+
+test("isWriting: a field with text, a terminal and a dialog keep the keyboard", async () => {
+  const { isWriting } = await load("a11y.ts");
+  assert.equal(isWriting(null), false);
+  document.body.innerHTML =
+    '<input id="a" value="x"><input id="b"><div class="xterm"><textarea id="c"></textarea></div><div aria-modal="true"><button id="d"></button></div>';
+  const at = (id) => isWriting(document.getElementById(id));
+  assert.deepEqual(["a", "b", "c", "d"].map(at), [true, false, true, true]);
+  document.body.innerHTML = "";
 });
 
 test("a typed command's question that comes back after a session switch is dropped", async () => {

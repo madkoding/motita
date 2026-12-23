@@ -2,6 +2,7 @@
 // is doing right now, the commands it ran, the question it is waiting on and its agents.
 import { useCallback, useRef, useState } from "preact/hooks";
 import type { RunLink } from "./runLink";
+import { APPROVAL_NO } from "./appConst";
 import type {
   AgentInfo,
   CheckpointInfo,
@@ -47,9 +48,9 @@ export function useRunState() {
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [agentOpenId, setAgentOpenId] = useState<string | null>(null);
   const [approval, setApproval] = useState<PendingApproval | null>(null);
-  // The option the keyboard has highlighted in the approval panel (0 run, 1 allow all, 2 no), and
-  // the panel itself, which takes focus when a question arrives so the arrows and Enter work.
-  const [approvalSel, setApprovalSel] = useState(0);
+  // The option the keyboard has highlighted in the approval panel (see APPROVAL_NO), and the panel
+  // itself, which takes focus when a question arrives and nobody is writing (useShellApproval).
+  const [approvalSel, setApprovalSel] = useState(APPROVAL_NO);
   const approvalRef = useRef<HTMLFieldSetElement>(null);
   const [sessionId, setSessionId] = useState<string>("");
   // noSession is true once the page knows there is no conversation to show (none exists, or the
