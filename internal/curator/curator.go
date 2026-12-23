@@ -445,6 +445,9 @@ func (c *Curator) consolidationPass(ctx context.Context) error {
 	return c.procs.Usage.Save()
 }
 
+// buildCandidateList is what the consolidation reads: the documents it may work on. A pinned or
+// disabled one, and one the background did not write, is left out, as the deterministic pass leaves
+// it alone; save_skill refuses to write over them too (see plan.Planner).
 func (c *Curator) buildCandidateList() string {
 	entries := c.procs.Usage.All()
 	var b strings.Builder
@@ -452,8 +455,8 @@ func (c *Curator) buildCandidateList() string {
 	all, _ := c.procs.Library.List()
 	for _, s := range all {
 		e := entries[s.Name]
-		if e.CreatedBy != usage.ByAgent {
-			continue // only curator-managed
+		if e.CreatedBy != usage.ByAgent || e.Pinned || e.Disabled {
+			continue
 		}
 		fmt.Fprintf(&b, "### %s\n", s.Name)
 		fmt.Fprintf(&b, "Title: %s\n", s.Title)
@@ -481,11 +484,13 @@ beats five narrow siblings for discoverability.
 
 ## Hard rules
 
-1. DO NOT touch skills you did not create (created_by != "agent").
-2. DO NOT delete skills. save_skill replaces a file, but do not remove files
-   you cannot absorb into an umbrella first.
-3. DO NOT touch pinned skills.
-4. DO NOT use usage counters as a reason to skip consolidation. Judge overlap
+1. Work ONLY on the skills in the candidate list. Any other skill you find with
+   list_skills or search_skills was written, pinned or turned off by a person:
+   you may read it, and save_skill refuses to write over it.
+2. You cannot delete, rename or archive a skill, so do not try, and do not empty
+   one with save_skill. Leave a skill you absorbed as it is: the maintenance
+   pass archives it on its own when nobody uses it.
+3. DO NOT use usage counters as a reason to skip consolidation. Judge overlap
    on CONTENT, not on use_count.
 
 ## How to work
@@ -494,11 +499,12 @@ beats five narrow siblings for discoverability.
    keyword).
 2. For each cluster with 2+ members, ask: "Would a maintainer write this as N
    separate skills, or as one skill with N labeled subsections?" When the
-   answer is the latter, MERGE.
-3. Three ways to consolidate:
+   answer is the latter, MERGE. A cluster an umbrella already covers needs
+   nothing.
+3. Three ways to consolidate, all of them a save_skill:
    a. MERGE INTO EXISTING UMBRELLA — patch it to add sections for each sibling.
    b. CREATE A NEW UMBRELLA — no member is broad enough.
-   c. DEMOTE — fold narrow-but-valuable depth into the umbrella's body.
+   c. FOLD — narrow-but-valuable depth goes into the umbrella's body.
 4. When merging: DISTILL, do not copy. Absorbed content becomes rules. The same
    lesson stated twice becomes one rule. Drop incident narration.
 
@@ -509,9 +515,9 @@ Before patching an existing skill, call read_skill on it FIRST.`
 const curatorInstruction = `
 ## YOUR TASK
 
-Process every obvious cluster. Merge overlapping skills into umbrellas. If you
-end the pass with fewer than 5 archives, you stopped too early. Write a summary
-of what you consolidated.`
+Process every obvious cluster of the list above: write or extend one umbrella for each. If no
+skills overlap, change nothing and say so. Write a summary of what you consolidated: each
+umbrella, and the skills it now covers.`
 
 func enabledLabel(b bool) string {
 	if b {

@@ -521,7 +521,7 @@ func TestTheCandidateListSkipsSkillsThatAreNotTheCurators(t *testing.T) {
 	now := time.Now()
 	dir := t.TempDir()
 	lib := skills.New(dir)
-	for _, name := range []string{"mine", "theirs"} {
+	for _, name := range []string{"mine", "theirs", "held", "switched-off"} {
 		if _, err := lib.Save(name, "# "+name+"\n\nbody\n"); err != nil {
 			t.Fatal(err)
 		}
@@ -533,6 +533,16 @@ func TestTheCandidateListSkipsSkillsThatAreNotTheCurators(t *testing.T) {
 			e.CreatedBy = usage.ByForeground
 			return e
 		}(),
+		"held": func() usage.Entry {
+			e := agentEntry(now)
+			e.Pinned = true
+			return e
+		}(),
+		"switched-off": func() usage.Entry {
+			e := agentEntry(now)
+			e.Disabled = true
+			return e
+		}(),
 	})
 	led, _ := usage.Open(filepath.Join(dir, ".usage.json"))
 	cfg := config.Curator{Enabled: true, Consolidate: true, IntervalHours: 168, StaleAfterDays: 14, ArchiveAfterDays: 30}
@@ -541,12 +551,25 @@ func TestTheCandidateListSkipsSkillsThatAreNotTheCurators(t *testing.T) {
 		builderFor(fakeRunner{result: "done"}, nil))
 	c.now = func() time.Time { return now }
 
-	if got := c.buildCandidateList(); strings.Contains(got, "theirs") {
-		t.Errorf("the candidate list offers a user-authored skill:\n%s", got)
-	} else if !strings.Contains(got, "### mine") {
+	got := c.buildCandidateList()
+	// Pinned and turned-off skills are the person's decision, and the list did not say so (F189).
+	for _, name := range []string{"theirs", "held", "switched-off"} {
+		if strings.Contains(got, "### "+name) {
+			t.Errorf("the candidate list offers %q, which is not the curator's to change:\n%s", name, got)
+		}
+	}
+	if !strings.Contains(got, "### mine") {
 		t.Errorf("the candidate list is missing the curator's own skill:\n%s", got)
-	} else {
-		// the expected outcome: nothing more to check
+	}
+}
+
+// F189: the pass was told it had stopped too early below "5 archives", with no tool to archive one.
+func TestTheConsolidationIsOnlyAskedForWhatItsToolsDo(t *testing.T) {
+	if strings.Contains(curatorInstruction, "archive") {
+		t.Errorf("the task asks for archives:\n%s", curatorInstruction)
+	}
+	if !strings.Contains(curatorSystemPrompt, "cannot delete, rename or archive") {
+		t.Error("the prompt must say what the tools cannot do")
 	}
 }
 

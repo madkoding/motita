@@ -740,6 +740,8 @@ is connected to one through Other computers, says that computer did not keep it 
 `POST /v1/sessions/{id}/auto-approve`. What the policy forbids stays forbidden. In the terminal
 the confirmation window's `a` key does the same for the folder the commands run in, kept in
 `~/.motita/approvals.json`; the transcript says when a command ran without asking.
+That window can open while you are writing: the keys go on with your message, and answer nothing,
+until you pause for a moment. The message then waits aside and comes back when the window closes.
 
 Two rules keep the questions to one per decision. When a round proposes two or more lines that need
 approval, they are asked about **together**, before the round runs: one card with every line, one
@@ -773,7 +775,10 @@ A message typed while a task runs goes to the task (`POST /v1/sessions/{id}/stee
 reads it at its next step, it wins over the plan where they differ, and the turn's trail shows
 it as `you: …`. When nothing can read it (a plan, a task between steps) it is queued for the end
 of the turn, as `/queue` does. In the web UI Enter sends while a run works and Escape stops it;
-in the TUI a line typed during a task is added to it, and Esc stops it.
+in the TUI a line typed during a task is added to it, and Esc stops it. The TUI also says when
+the gateway queued the line or started a turn with it, and then follows that turn; a line the
+gateway did not confirm comes back to the input box and is never sent twice. The answer is shown
+while it is being written, in a turn started there and in one it follows.
 
 After a task routed by auto mode, the suggestions the agent marks as needed (the request is
 not done or correct without them, they stay in scope and are safe to undo) are applied
@@ -2293,6 +2298,9 @@ the only route to a missing file in this library.
 **Only agent-written documents are aged.** The pass reads `created_by` off the ledger
 and skips everything else: a document you wrote by hand is yours, and the machine does
 not get to call it stale. Setting `pinned` takes a document out of the pass entirely.
+The model's pass (`consolidate`) is held to the same rule in code: a document that is
+pinned, turned off or not agent-written is left out of its list, and a save over one is
+refused. It can write and extend documents, never archive one.
 
 The status codes are the ordinary ones, and they are worth naming because a client
 has to tell them apart: `201` when `POST /v1/skills` creates, `204` from `pin`,

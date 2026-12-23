@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -345,5 +346,36 @@ func TestTheLiveAnswerIsSentAsWhatEachSubscriberLacks(t *testing.T) {
 	say("%sOtra vez", agent.AnswerPrefix)
 	if ev := next(a); ev.Text != "Otra vez" || ev.At != nil {
 		t.Fatalf("after a missed reset-and-start, want the whole text: %+v", ev)
+	}
+}
+
+// TestTheClientHandsOnTheAnswerBeingWritten: the client left the answer events out, so an interface
+// behind a gateway showed only a spinner until the turn ended. The pieces are put together into the
+// line the agent writes in local mode, and one that does not fit what is held is left out.
+func TestTheClientHandsOnTheAnswerBeingWritten(t *testing.T) {
+	var lines []string
+	rs := &runStreamReader{from: new(uint64), progress: func(format string, args ...any) {
+		lines = append(lines, fmt.Sprintf(format, args...))
+	}}
+	for _, data := range []string{
+		`{"text":"Hola 🎉"}`, `{"text":" ñandú","at":7}`, `{"text":"lost","at":3}`, `{"text":"!","at":13}`, `{"text":""}`,
+	} {
+		if err := rs.event(0, EventAnswer, []byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"Hola 🎉", "Hola 🎉 ñandú", "Hola 🎉 ñandú!", ""}
+	for i := range want {
+		want[i] = agent.AnswerPrefix + want[i]
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("lines = %q, want %q", lines, want)
+	}
+	if err := rs.event(0, EventAnswer, []byte("{")); err == nil {
+		t.Error("a broken event must be reported")
+	}
+	rs.progress = nil
+	if err := rs.event(0, EventAnswer, []byte(`{"text":"unseen"}`)); err != nil {
+		t.Error(err)
 	}
 }

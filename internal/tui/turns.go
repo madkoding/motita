@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -36,6 +37,10 @@ type turn struct {
 	// tick animates the spinner while nothing is reported: a model that thinks for a minute before
 	// its first word still has to look alive.
 	tick *time.Ticker
+	// more says a message of this turn is in the gateway, which may run it next (see expectRun).
+	more bool
+	// stopped says the turn ended because the user stopped it.
+	stopped bool
 }
 
 // spinInterval is how often the spinner moves while a turn runs.
@@ -89,10 +94,12 @@ func (t *TUI) endCurrent(ctx context.Context, out runOutcome) {
 	tr.tick.Stop()
 	// A confirmation still open belongs to a turn that is over: nobody is waiting for the answer,
 	// and a window left open would capture the keys of the next message.
-	if t.confirm != nil {
-		t.decideConfirm(false)
-	}
+	t.refuseOpen()
 	tr.onDone(out)
+	tr.stopped = errors.Is(out.err, context.Canceled)
+	if tr.more {
+		t.watchNext(ctx, tr.stopped)
+	}
 	t.requeueUnread()
 	q := t.queued
 	if q == "" {
@@ -102,14 +109,17 @@ func (t *TUI) endCurrent(ctx context.Context, out runOutcome) {
 	// A turn the user STOPPED does not start the next one on its own: Escape means "stop", not
 	// "skip to the next". The message goes back into the input, where one Enter sends it, unless
 	// the user has started typing something else there.
-	if out.err == context.Canceled {
-		if t.draft == "" {
-			t.draft = q
-		}
-		t.addMessage(AuthorSystem, t.tr("Stopped. Your queued message was not sent; it is in the input box if it was empty."))
+	if tr.stopped {
+		t.notSent(q)
 		return
 	}
 	t.submit(ctx, q)
+}
+
+// notSent gives back a message whose turn the user stopped.
+func (t *TUI) notSent(line string) {
+	t.giveBack(line)
+	t.addMessage(AuthorSystem, t.tr("Stopped. Your queued message was not sent; it is in the input box if it was empty."))
 }
 
 // stopper is what Escape calls to stop a turn this interface started. Behind a gateway, stopping
@@ -186,24 +196,35 @@ func (t *TUI) queue(line string) {
 	//
 	// Steering can be a request to a gateway, so it is made off the input loop (see offLoop): the
 	// spinner keeps turning and Escape is read while it is delivered. The gateway client bounds it.
+	if d, ok := t.Runner.(deliverer); ok {
+		t.deliver(d, line)
+		return
+	}
 	if st, ok := t.Runner.(steerer); ok {
+		tr := t.current
 		t.offLoop(func() func() {
-			steered := st.Steer(line)
-			return func() { t.steered(line, steered) }
+			taken := st.Steer(line)
+			return func() { t.steered(tr, line, taken) }
 		})
 		return
 	}
 	t.queueLine(line)
 }
 
-// steered shows where a message typed during a turn went: into the turn, or into the queue.
-func (t *TUI) steered(line string, taken bool) {
-	if !taken {
+// steered shows where a message typed during turn tr went: into the turn, into the queue, or, when
+// tr ended before it could take it and nothing is left to send the queue, on as a turn of its own.
+func (t *TUI) steered(tr *turn, line string, taken bool) {
+	switch {
+	case taken:
+		t.addMessage(AuthorUser, line)
+		t.addMessage(AuthorSystem, t.tr("Added to the turn in progress; it reads it now. Esc stops it."))
+	case t.current != nil:
 		t.queueLine(line)
-		return
+	case tr != nil && tr.stopped:
+		t.notSent(line)
+	default:
+		t.submit(t.loopCtxOr(context.Background()), line)
 	}
-	t.addMessage(AuthorUser, line)
-	t.addMessage(AuthorSystem, t.tr("Added to the turn in progress; it reads it now. Esc stops it."))
 }
 
 // queueLine keeps line to send when the turn in flight ends.

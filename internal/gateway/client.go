@@ -29,10 +29,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/session"
+	"github.com/madkoding/motita/internal/steer"
 )
 
 // Literals used more than once in this file.
@@ -741,6 +743,8 @@ type runStreamReader struct {
 	// between "the gateway said how it ended" and "the socket died" survives the callback's error
 	// return. Only the second is worth resuming.
 	answered bool
+	// answer is the answer being written, as far as this connection has been told it.
+	answer string
 }
 
 // event reads one event of the stream.
@@ -756,6 +760,8 @@ func (rs *runStreamReader) event(seq uint64, event string, data []byte) error {
 		err = rs.agents(data)
 	case EventProgress:
 		err = rs.progressLine(data)
+	case EventAnswer:
+		err = rs.answerPiece(data)
 	case EventApproval:
 		err = rs.approval(data)
 	case EventDone:
@@ -823,6 +829,27 @@ func (rs *runStreamReader) progressLine(data []byte) error {
 	}
 	if rs.progress != nil {
 		rs.progress("%s", p.Text)
+	}
+	return nil
+}
+
+// answerPiece reads a piece of the answer being written, and hands over the answer so far as the
+// line the agent writes in local mode. A piece that does not start where the text held here ends (a
+// length in UTF-16 units, see answerEvent) is left out: the answer arrives whole at the end.
+func (rs *runStreamReader) answerPiece(data []byte) error {
+	var p answerEvent
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	if p.At != nil {
+		if *p.At != len(utf16.Encode([]rune(rs.answer))) {
+			return nil
+		}
+		p.Text = rs.answer + p.Text
+	}
+	rs.answer = p.Text
+	if rs.progress != nil {
+		rs.progress("%s%s", agent.AnswerPrefix, rs.answer)
 	}
 	return nil
 }
@@ -959,20 +986,30 @@ func (c *Client) CancelRun(ctx context.Context) error {
 	return c.do(ctx, http.MethodPost, c.scoped("/cancel"), nil, nil)
 }
 
-// Steer hands a message to the task in flight in this session, without stopping it, and reports
-// whether the task took it. When nothing took it the gateway queued or started the message, and
-// the caller shows it as a message of its own; a gateway that cannot be reached reports false
-// too, since the message was not delivered either way.
-func (c *Client) Steer(text string) bool {
+// Steer hands a message to the task in flight in this session, without stopping it, and reports what
+// the gateway did with it. A message that nothing took is not the caller's to send again: the
+// gateway has already queued it, or started it.
+func (c *Client) Steer(text string) steer.Outcome {
 	var out struct {
 		Steered bool `json:"steered"`
+		Queued  bool `json:"queued"`
+		Started bool `json:"started"`
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := c.postJSON(ctx, c.scoped("/steer"), map[string]any{"task": text}, &out); err != nil {
-		return false
+	err := c.postJSON(ctx, c.scoped("/steer"), map[string]any{"task": text}, &out)
+	switch {
+	case err != nil:
+		return steer.Failed
+	case out.Steered:
+		return steer.Taken
+	case out.Started:
+		return steer.Started
+	case out.Queued:
+		return steer.Queued
+	default:
+		return steer.Failed
 	}
-	return out.Steered
 }
 
 // StopRun asks the gateway to stop the run in this session, and reports whether there was one.

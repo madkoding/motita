@@ -29,7 +29,10 @@ func (t *TUI) errorText(err error) string {
 // errorHint matches the error against the failures that have a known fix. It returns "" for
 // anything else: a hint that is wrong is worse than none.
 func (t *TUI) errorHint(err error) string {
-	msg := strings.ToLower(err.Error())
+	// Only the failure itself: what the model said about it follows after a blank line (see
+	// failedTurn), and a "404" it wrote about the person's own site is not the provider's.
+	failure, _, _ := strings.Cut(err.Error(), "\n\n")
+	msg := strings.ToLower(failure)
 	llmCfg := t.Runner.Config().LLM
 	has := func(subs ...string) bool {
 		for _, s := range subs {

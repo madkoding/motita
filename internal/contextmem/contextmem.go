@@ -244,6 +244,9 @@ func Sweep(root string, keep map[string]bool) error {
 // Sync writes every turn that is not in the archive yet, and rewrites the last one: a
 // request is archived when it finishes, and the outcome replaces the pending text its
 // own file may already carry. seq is the position of the turn in the conversation.
+//
+// A turn older than the range prune keeps is left out: it would be written only to be deleted
+// again, on every turn of a long conversation.
 func (s *Store) Sync(turns []Turn) error {
 	if s == nil {
 		return nil
@@ -252,9 +255,13 @@ func (s *Store) Sync(turns []Turn) error {
 	defer s.mu.Unlock()
 
 	bySeq := s.files()
+	gone := max(len(turns), newestSeq(bySeq)) - s.opts.MaxTurns
 	var firstErr error
 	for i, t := range turns {
 		seq := i + 1
+		if seq <= gone {
+			continue
+		}
 		_, exists := bySeq[seq]
 		if exists && seq != len(turns) {
 			continue

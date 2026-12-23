@@ -95,8 +95,11 @@ func TestNewOpensAnotherSessionWhileATurnRuns(t *testing.T) {
 		t.Errorf("leaving the session asked the gateway to stop its run %d time(s)", n)
 	}
 	// The message queued for the first session is not sent to the new one: it is back in the input.
-	if ui.queued != "" || ui.draft != "a follow-up for the first session" {
-		t.Errorf("queued=%q draft=%q: the queued message must go back to the input", ui.queued, ui.draft)
+	// It is read back through the next line, because that is where it used to be lost: the reader
+	// clears the input when a line begins.
+	ui.In, ui.reader = strings.NewReader("\n"), nil
+	if line, _ := ui.readLine(ctx); ui.queued != "" || line != "a follow-up for the first session" {
+		t.Errorf("queued=%q line=%q: the queued message must go back to the input", ui.queued, line)
 	}
 	if !ui.viewContains("which has no turns yet") {
 		t.Errorf("the new session was not entered visibly: %+v", ui.messagesSnapshot())
