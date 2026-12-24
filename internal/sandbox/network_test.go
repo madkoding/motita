@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/madkoding/motita/internal/execx"
@@ -81,5 +82,25 @@ func TestNetworkIsolationReason(t *testing.T) {
 	withNetworkIsolation(t, nil)
 	if got := NetworkIsolationReason(); got != "" {
 		t.Errorf("reason = %q", got)
+	}
+}
+
+// A command nobody approved reaches the user's git remotes only with the network and their keys.
+func TestReachesRemotes(t *testing.T) {
+	s := &Sandbox{noNetwork: new(atomic.Bool)}
+	if !s.ReachesRemotes() {
+		t.Error("nothing is taken from it")
+	}
+	s.op.ConfineWrites = true
+	if s.ReachesRemotes() {
+		t.Error("confined, it cannot read the keys")
+	}
+	s.op.UseChroot = true
+	if !s.ReachesRemotes() {
+		t.Error("in a chroot the confinement does not apply")
+	}
+	s.noNetwork.Store(true)
+	if s.ReachesRemotes() {
+		t.Error("it has no network")
 	}
 }

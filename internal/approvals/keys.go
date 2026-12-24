@@ -24,7 +24,7 @@ const (
 // it, so the project's own code counts as a part of its own: a line the person allowed runs with more
 // reach than one the policy lets through, and a yes to `git push` is not a yes to that for whatever
 // script stands beside it.
-var strictest = policy.Mode{Enforce: true, Unconfined: true}
+var strictest = policy.Mode{Enforce: true, Unconfined: true, AskFetch: true}
 
 // KeysOf reads what "always allow" has to cover for a line asked about under rule in the workspace dir,
 // or false when no yes may cover it.

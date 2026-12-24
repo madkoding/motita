@@ -56,7 +56,8 @@ func (m Mode) maybeOnPath(script, dir string) bool {
 // gitFetchDecision answers `git fetch`, which plan mode - the mode that changes nothing - already
 // runs (see readonly.PlanRead): it updates the remote-tracking references and never the working
 // tree, the checked-out branch or the remote. Asked about here, the stricter mode allowed what
-// this one stopped for. Whether it can reach the network at all is still the sandbox's to say.
+// this one stopped for. Whether it can reach the remote at all is the sandbox's to say (see
+// fetchDecision).
 func gitFetchDecision(name string, args []string) (Decision, bool) {
 	if name != "git" {
 		return Decision{}, false
@@ -65,7 +66,21 @@ func gitFetchDecision(name string, args []string) (Decision, bool) {
 	if !ok || !allowed {
 		return Decision{}, false
 	}
-	return Decision{Allow, reason, "git-fetch", false}, true
+	return Decision{Allow, reason, fetchRule, false}, true
+}
+
+// fetchRule names the decision about a `git fetch` that runs in silence.
+const fetchRule = "git-fetch"
+
+// fetchDecision asks about `git fetch` where a command that was not approved has no network or none
+// of the user's keys and logins: let through, it failed on every remote, and the answer ("could not
+// resolve host") sent the agent looking for a fault in the repository.
+func (m Mode) fetchDecision(d Decision) Decision {
+	if d.Rule != fetchRule || !m.AskFetch {
+		return d
+	}
+	return Decision{Ask, "git fetch needs the network and your git login, which a command only gets when you approve it",
+		categoryExternalEffect, false}
 }
 
 // xargsReaders are the readers xargs may hand its input to without a question: programs whose

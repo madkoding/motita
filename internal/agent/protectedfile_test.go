@@ -68,11 +68,14 @@ func TestFileActionsKeepWhatCommandsKeep(t *testing.T) {
 }
 
 // TestAllowingEveryCommandAllowsTheGitOnes: a line that names one of git's files runs as an approved
-// one when the person allowed them all, so the sandbox does not undo it.
+// one when the person allowed them all, so the sandbox does not undo it, and so does one that needs a
+// git host.
 func TestAllowingEveryCommandAllowsTheGitOnes(t *testing.T) {
 	e := fileAgent(t)
 	e.agent.SetApproveAllSource(func() bool { return true })
-	for line, want := range map[string]bool{"mkdir x && echo x > .git/hooks/pre-push": true, "mkdir x": false} {
+	for line, want := range map[string]bool{"mkdir x && echo x > .git/hooks/pre-push": true, "mkdir x": false,
+		// Without the network and the user's keys these only fail.
+		"git push origin main": true, "git fetch": true, `git commit -m "fix: x"`: false} {
 		if plan := e.agent.planRequest(line); plan.Verdict != policy.Allow || plan.Request.Approved != want {
 			t.Errorf("%q: %+v", line, plan)
 		}
