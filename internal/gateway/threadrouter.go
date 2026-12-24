@@ -100,7 +100,7 @@ func sameTopic(a, b string) bool {
 // threadFor is the thread of a topic: the one that exists, or a new one in a worktree of its own.
 func (s *Server) threadFor(main *conversation, topic string) (*conversation, bool, error) {
 	for _, th := range s.threadsOf(main) {
-		if sameTopic(th.status().Title, topic) {
+		if sameTopic(th.titleNow(), topic) {
 			return th, false, nil
 		}
 	}
@@ -126,7 +126,7 @@ func (s *Server) threadFor(main *conversation, topic string) (*conversation, boo
 // discard it.
 func (s *Server) closeThread(main *conversation, topic string) string {
 	for _, th := range s.threadsOf(main) {
-		if !sameTopic(th.status().Title, topic) {
+		if !sameTopic(th.titleNow(), topic) {
 			continue
 		}
 		if !th.isMerged() {
