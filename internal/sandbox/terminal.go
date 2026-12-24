@@ -28,12 +28,13 @@ type TerminalSession interface {
 // terminalEnv is what a shell on a terminal is told about it: a terminal emulator that speaks
 // xterm's colours and keys, and a prompt (a shell with no rc file of its own in the sandbox's home
 // falls back to this one). bash's names the folder; a plain sh does not expand \W, so it gets `$`.
+// Here there is somebody to type a passphrase, so ssh may ask for it, unlike in any other command.
 func terminalEnv(command string) []string {
 	prompt := "PS1=$ "
 	if filepath.Base(command) == "bash" {
 		prompt = `PS1=\W \$ `
 	}
-	return []string{"TERM=xterm-256color", prompt}
+	return []string{"TERM=xterm-256color", prompt, "SSH_ASKPASS_REQUIRE=never"}
 }
 
 // maxTerminalSize bounds a size a client asks for; a terminal this large is a mistake, and the

@@ -78,8 +78,8 @@ func (s *Server) gitCommandEnv() []string {
 		env = gitforge.CloneEnv(s.opts.ExePath, s.opts.GitAuthDir)
 	}
 	// GIT_TERMINAL_PROMPT=0: the gateway has no terminal, and a prompt for a password nobody can type
-	// would hold the command for ever.
-	return append(env, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
+	// would hold the command for ever. ssh asks by itself, and is told the same.
+	return append(env, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=force")
 }
 
 // installGitEnv hands gitx the environment of the gateway's own git commands.

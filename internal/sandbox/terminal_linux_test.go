@@ -115,7 +115,7 @@ func TestATerminalEndsWithItsShellOrItsContext(t *testing.T) {
 }
 
 func TestATerminalPromptFitsItsShell(t *testing.T) {
-	if got := terminalEnv("/usr/bin/bash"); got[1] != `PS1=\W \$ ` {
+	if got := terminalEnv("/usr/bin/bash"); got[1] != `PS1=\W \$ ` || got[2] != "SSH_ASKPASS_REQUIRE=never" {
 		t.Errorf("bash: %q", got)
 	}
 	if got := terminalEnv("sh"); got[0] != "TERM=xterm-256color" || got[1] != "PS1=$ " {

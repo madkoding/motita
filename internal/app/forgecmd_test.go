@@ -501,3 +501,17 @@ func TestGitCredentialSubcommand(t *testing.T) {
 	}
 	_ = f
 }
+
+// git runs `motita git-ssh` in the agent's shell; the exit code and the output are ssh's own.
+func TestGitSSHSubcommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a POSIX shell")
+	}
+	t.Setenv("MOTITA_GIT_HOME", t.TempDir())
+	t.Setenv("MOTITA_GIT_GIT_SSH_COMMAND", "echo asked; exit 4;")
+	var out, errs bytes.Buffer
+	op := Options{Args: []string{"git-ssh", "git@host"}, Out: &out, Err: &errs, Stdin: strings.NewReader(""), BaseCtx: context.Background()}
+	if code := Run(op); code != 4 || out.String() != "asked\n" {
+		t.Errorf("code %d out %q err %q", code, out.String(), errs.String())
+	}
+}

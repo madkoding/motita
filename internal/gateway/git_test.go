@@ -520,7 +520,7 @@ func TestInstallGitEnvGivesGitxTheCredentialEnvironment(t *testing.T) {
 	s := &Server{opts: Options{ExePath: "/bin/motita", GitAuthDir: t.TempDir()}}
 	s.installGitEnv()
 	env := strings.Join(gitx.Env(), "\n")
-	for _, want := range []string{"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_KEY_0=credential.helper", "MOTITA_AUTH_DIR="} {
+	for _, want := range []string{"GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=force", "GIT_CONFIG_KEY_0=credential.helper", "MOTITA_AUTH_DIR="} {
 		if !strings.Contains(env, want) {
 			t.Fatalf("gitx env lacks %q:\n%s", want, env)
 		}

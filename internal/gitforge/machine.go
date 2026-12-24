@@ -27,8 +27,10 @@ import (
 const machineEnvPrefix = "MOTITA_GIT_"
 
 // machineVars are where the user's helpers keep or look for their logins: the desktop keyring and
-// the configuration of git and gh when it is not under the home.
-var machineVars = []string{"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "GH_CONFIG_DIR"}
+// the configuration of git and gh when it is not under the home. The last two name the ssh their git
+// uses (see RunSSH).
+var machineVars = []string{"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "GH_CONFIG_DIR",
+	"GIT_SSH_COMMAND", "GIT_SSH"}
 
 // machineTimeout bounds one question to the user's helpers. machineFresh is how long an answer is
 // used before asking again: following a pull request opens the host's API every few seconds.

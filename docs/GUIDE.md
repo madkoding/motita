@@ -780,7 +780,7 @@ never touched while they work.
 **If git already works on your computer, there is nothing to connect.** motita uses the git it
 finds there, in the terminal and in the browser alike: your global configuration, your saved
 logins (the system keychain, `git-credential-store`, Git Credential Manager, `gh auth login`), your
-SSH keys and agent, and the key a folder names in its own `core.sshCommand`. The same logins open
+SSH keys, `~/.ssh/config` and agent, and the key a folder names in its own `core.sshCommand`. The same logins open
 the host's API, so listing your repositories, opening pull requests and following their CI work too
 when git or `gh` keeps a token for the host. motita reads a login when it needs it and never stores
 it. Settings → Git connections and `/git` say when a host is used this way.

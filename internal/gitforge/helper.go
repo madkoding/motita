@@ -106,7 +106,7 @@ func GitEnv(exe, authDir, realHome string) []string {
 	if authDir != "" {
 		env = append(env, "MOTITA_AUTH_DIR="+authDir)
 	}
-	env = append(env, "GIT_TERMINAL_PROMPT=0")
+	env = append(env, "GIT_TERMINAL_PROMPT=0", noSSHPrompt)
 	if realHome != "" {
 		if cfg := filepath.Join(realHome, ".gitconfig"); fileExists(cfg) {
 			env = append(env, "GIT_CONFIG_GLOBAL="+cfg)
@@ -123,6 +123,7 @@ func GitEnv(exe, authDir, realHome string) []string {
 	if realHome != "" {
 		helpers = append([]string{""}, helpers...) // an empty helper forgets the ones before it
 		env = append(env, carryMachine(realHome)...)
+		env = append(env, "GIT_SSH_COMMAND="+shellQuote(exe)+" "+SSHCommand)
 		// The keys of an SSH remote, when they are in an agent. ssh finds the files by itself.
 		if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
 			env = append(env, "SSH_AUTH_SOCK="+sock)
