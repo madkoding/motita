@@ -54,6 +54,10 @@ func clipLine(s string, width int) string {
 //     and broke the promise this function makes: `wordWrap("one accents", 4)` returned a
 //     7-column line for a 4-column width.
 //
+// The indentation of each line is kept, and a line that wraps continues under its own text: without
+// it a nested list came out flat. Code between ``` fences is not text to wrap: its lines are kept
+// as written, and one that is too long is cut where it reaches the edge.
+//
 // The caller then hands that line to cell(), which clips it to the panel and marks the cut with
 // an ellipsis. So the visible damage is SILENT TRUNCATION: a path or a URL in a conversation
 // block loses its tail and the reader has no way to know something is missing — they see a
@@ -64,7 +68,13 @@ func wordWrap(s string, width int) []string {
 		return []string{s}
 	}
 	wr := &wrapper{width: width}
+	fenced := false
 	for _, para := range strings.Split(s, "\n") {
+		if fence := isFence(para); fence || fenced {
+			fenced = fenced != fence
+			wr.code(para)
+			continue
+		}
 		// A blank line between paragraphs is kept, once: it is what separates the steps of an
 		// answer, and dropping it ran a list and the sentence after it together. Runs of blank
 		// lines are collapsed, and the ones at either end are trimmed below.
@@ -72,14 +82,16 @@ func wordWrap(s string, width int) []string {
 			wr.blankLine()
 			continue
 		}
-		for _, word := range strings.Fields(para) {
+		words := strings.Fields(para)
+		wr.startAt(indentOf(para), words[0])
+		for _, word := range words {
 			wr.add(word)
 		}
 		wr.flush()
 	}
 	lines := wr.lines
-	if n := len(lines); n > 0 && lines[n-1] == "" {
-		lines = lines[:n-1]
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
 	}
 	if len(lines) == 0 {
 		lines = append(lines, "")
@@ -87,13 +99,72 @@ func wordWrap(s string, width int) []string {
 	return lines
 }
 
-// wrapper holds the state of wordWrap: the lines done, and the one being filled with its width
-// in columns.
+// codeTab is what a tab in indentation or code is drawn as: the terminal's own tab stops know
+// nothing of the margins, and the width of a line has to be known before it is drawn.
+const codeTab = "    "
+
+// isFence reports whether a line opens or closes a Markdown block of code.
+func isFence(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), "```") }
+
+// indentOf is how many columns of space a line starts with.
+func indentOf(line string) int {
+	lead := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+	return len(strings.ReplaceAll(lead, "\t", codeTab))
+}
+
+// isListMarker reports whether a word opens an item of a list: a bullet, or a number with its dot
+// or parenthesis.
+func isListMarker(word string) bool {
+	switch word {
+	case "-", "*", "+", "•":
+		return true
+	}
+	digits := strings.TrimRight(word, ".)")
+	return len(word) == len(digits)+1 && digits != "" && strings.Trim(digits, "0123456789") == ""
+}
+
+// wrapper holds the state of wordWrap: the lines done, and the one being filled with the width of
+// its words in columns. indent is what the line being filled starts with, and hang what the ones
+// after it do.
 type wrapper struct {
 	width    int
 	lines    []string
 	cur      strings.Builder
 	curWidth int
+	indent   int
+	hang     int
+}
+
+// startAt begins a paragraph indented by some columns, whose first word is given. An indentation
+// deeper than half the line leaves no room for the text, so it stops there.
+func (wr *wrapper) startAt(indent int, first string) {
+	deepest := max(0, min(wr.width/2, wr.width-2))
+	wr.indent = min(indent, deepest)
+	wr.hang = wr.indent
+	if isListMarker(first) {
+		wr.hang = min(wr.indent+visibleLen(first)+1, deepest)
+	}
+}
+
+// room is how many columns of words the line being filled takes.
+func (wr *wrapper) room() int { return wr.width - wr.indent }
+
+// put ends a line: the ones after it start where the paragraph's text does.
+func (wr *wrapper) put(words string) {
+	wr.lines = append(wr.lines, strings.Repeat(" ", wr.indent)+words)
+	wr.indent = wr.hang
+}
+
+// code keeps one line of code as it was written, cut into pieces when it is too long.
+func (wr *wrapper) code(line string) {
+	wr.indent, wr.hang = 0, 0
+	line = strings.TrimRight(strings.ReplaceAll(line, "\t", codeTab), " ")
+	for visibleLen(line) > wr.width {
+		cut, piece := splitAtWidth(line, wr.width)
+		wr.put(piece)
+		line = line[cut:]
+	}
+	wr.put(line)
 }
 
 // blankLine keeps one blank line between paragraphs, never two in a row nor one at the top.
@@ -106,7 +177,7 @@ func (wr *wrapper) blankLine() {
 // flush ends the line being filled, if it holds anything.
 func (wr *wrapper) flush() {
 	if wr.cur.Len() > 0 {
-		wr.lines = append(wr.lines, strings.TrimSpace(wr.cur.String()))
+		wr.put(strings.TrimSpace(wr.cur.String()))
 		wr.cur.Reset()
 		wr.curWidth = 0
 	}
@@ -121,7 +192,7 @@ func (wr *wrapper) add(word string) {
 	if wr.curWidth > 0 {
 		need++
 	}
-	if wr.curWidth+need <= wr.width {
+	if wr.curWidth+need <= wr.room() {
 		if wr.curWidth > 0 {
 			wr.cur.WriteByte(' ')
 			wr.curWidth++
@@ -132,7 +203,7 @@ func (wr *wrapper) add(word string) {
 	}
 	// The word does not fit on the current line.
 	wr.flush()
-	if w <= wr.width {
+	if w <= wr.room() {
 		wr.cur.WriteString(word)
 		wr.curWidth = w
 		return
@@ -143,9 +214,9 @@ func (wr *wrapper) add(word string) {
 // hardSplit cuts a word wider than a whole line into width-sized pieces, keeping the remainder
 // on the current line so the next word can share it.
 func (wr *wrapper) hardSplit(word string, w int) {
-	for w > wr.width {
-		cut, piece := splitAtWidth(word, wr.width)
-		wr.lines = append(wr.lines, piece)
+	for w > wr.room() {
+		cut, piece := splitAtWidth(word, wr.room())
+		wr.put(piece)
 		word = word[cut:]
 		w = visibleLen(word)
 	}

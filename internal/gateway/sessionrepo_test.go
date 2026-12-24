@@ -81,7 +81,7 @@ func TestASessionFindsTheRepositoriesOfItsFolder(t *testing.T) {
 	if got := c.sessionRepoDir(ctx, "nope"); got != "" {
 		t.Errorf("an unknown name is no repository, got %q", got)
 	}
-	if got := c.changesAcrossRepos(ctx); got != 1 {
+	if got := c.status().Changes; got != 1 {
 		t.Errorf("changes = %d, want 1 across the repositories", got)
 	}
 }

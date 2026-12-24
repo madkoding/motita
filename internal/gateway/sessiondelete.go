@@ -57,7 +57,7 @@ func (s *Server) handleDeletionPreview(w http.ResponseWriter, r *http.Request) {
 	release := s.inspectWorktree(c)
 	out := map[string]any{
 		"session_id": c.id,
-		"title":      c.status().Title,
+		"title":      c.titleNow(),
 		"worktree":   release.Workspace,
 		"changes":    []gitx.Change{},
 		"count":      0,
@@ -219,7 +219,7 @@ func (s *Server) handleProjectDeletionPreview(w http.ResponseWriter, r *http.Req
 
 	for _, c := range s.sessionsOfProject(id) {
 		release := s.inspectWorktree(c)
-		entry := sessionPreview{ID: c.id, Title: c.status().Title, Changes: []gitx.Change{}}
+		entry := sessionPreview{ID: c.id, Title: c.titleNow(), Changes: []gitx.Change{}}
 		if len(release.Changes) > 0 {
 			entry.Changes = release.Changes
 			out.Count += len(release.Changes)

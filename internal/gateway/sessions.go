@@ -603,7 +603,7 @@ func (c *conversation) status() SessionStatus {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	st := SessionStatus{ID: c.id, Title: c.title, ProjectID: c.projectID, ParentID: c.parentID,
-		Created: c.created, LastUsed: c.lastUsed, Running: c.running && c.terminal == nil, Rev: c.rev,
+		Created: c.created, LastUsed: c.lastUsed, Running: c.runningNow(), Rev: c.rev,
 		Terminal: c.terminal != nil, AutoApprove: c.autoApprove, AgentsRunning: runningSubagents(c.agents),
 		AwaitingApproval: len(c.pending) > 0, Queued: len(c.queue)}
 	st.Workspace = c.workspace
@@ -648,9 +648,13 @@ func (c *conversation) workspaceStatus(st *SessionStatus) {
 	// this session has done. An unreadable tree reports 0 rather than an
 	// error: the count decorates a badge, and a badge that cannot be
 	// computed should be absent rather than break the sidebar.
-	st.Changes = c.changesAcrossRepos(ctx)
+	repos := repoDirsIn(ctx, c.workspace)
+	st.Changes = changesAcross(ctx, repos)
 	if !c.merged {
-		st.PRReady = c.hasProposableWork(ctx)
+		// Something a pull request could carry: uncommitted changes, or commits on a work branch.
+		// It does not need the session to have a worktree of its own: the project's main session
+		// works in the project's folder, and its work is as proposable as an isolated session's.
+		st.PRReady = st.Changes > 0 || slices.ContainsFunc(repos, func(dir string) bool { return hasOwnCommits(ctx, dir) })
 	}
 	// Mergeable compares the session's branch against the PROJECT's branch,
 	// not against whatever the session's own checkout is on. A session with
@@ -801,6 +805,24 @@ func (c *conversation) setTitle(t string) {
 	defer c.stateMu.Unlock()
 	c.title = t
 }
+
+// titleNow is the session's title alone: status also reads its checkout, which starts git.
+func (c *conversation) titleNow() string {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return c.title
+}
+
+// runInFlight reports whether a run is in flight, without reading the session's checkout.
+func (c *conversation) runInFlight() bool {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return c.runningNow()
+}
+
+// runningNow is runInFlight with stateMu held: a person's terminal holds the run slot as well, and
+// it is not a run.
+func (c *conversation) runningNow() bool { return c.running && c.terminal == nil }
 
 // conversationKeyType is the context key the resolved conversation travels under. It is an
 // unexported type so that nothing outside this package can collide with it.
@@ -1180,18 +1202,42 @@ func (s *Server) pruneFreeSessionDirs(known map[string]bool) {
 // Sorted by id so that a client reading it twice sees the same order, and so does a test.
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	all := s.snapshot()
-	out := make([]SessionStatus, 0, len(all))
+	live := make([]*conversation, 0, len(all))
 	for _, c := range all {
-		if c.dormant() {
-			continue
+		if !c.dormant() {
+			live = append(live, c)
 		}
-		out = append(out, c.status())
 	}
+	out := statusesOf(live)
 	s.markUnserved(r.Context(), out)
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	// max_sessions is the ceiling, so a front end can say how close to it the gateway is before a
 	// new session is refused with 409.
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": out, "max_sessions": s.maxSessions()})
+}
+
+// statusReaders is how many sessions are read at the same time: each one waits on git, and more
+// than a few git at once only compete for the disk on a small machine.
+const statusReaders = 8
+
+// statusesOf reads the status of each session, in the order given. They are read side by side: a
+// status is several git commands, and one after another the list took seconds with a few dozen
+// sessions.
+func statusesOf(all []*conversation) []SessionStatus {
+	out := make([]SessionStatus, len(all))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, statusReaders)
+	for i, c := range all {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			out[i] = c.status()
+			<-slots
+		}()
+	}
+	wg.Wait()
+	return out
 }
 
 // dormant reports whether this is the default session, or one a terminal opened for its folder

@@ -53,6 +53,7 @@ var esMenu = map[string]string{
 		"o high.",
 	"[level]": "[nivel]",
 	"[step]":  "[paso]",
+	"[text]":  "[texto]",
 	"Which language should the interface use?": "¿En qué idioma quieres la interfaz?",
 	"the same as this terminal":                "el mismo de esta terminal",
 	"Which model of %s?":                       "¿Qué modelo de %s?",

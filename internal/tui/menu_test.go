@@ -396,7 +396,7 @@ func TestTheHelpRunsWhatItNames(t *testing.T) {
 	r := &fakeRunner{}
 	tu := menuTUI(r)
 	press(tu, "?")
-	wantMenu(t, tu, "/task")
+	wantMenu(t, tu, "/task [text]")
 	press(tu, up)
 	wantMenu(t, tu, "Ctrl+C") // over the title, to the last key
 	press(tu, enter)
