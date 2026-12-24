@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -64,7 +65,11 @@ func (s *scriptServer) handler(t *testing.T) http.HandlerFunc {
 			} `json:"messages"`
 			Stream bool `json:"stream"`
 		}
-		json.NewDecoder(r.Body).Decode(&req)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return // the client hung up while sending: a cancelled run, not a prompt
+		}
+		json.Unmarshal(body, &req)
 		var text string
 		for _, m := range req.Messages {
 			text += m.Content
@@ -615,5 +620,22 @@ func TestTruncationNeverSplitsACharacter(t *testing.T) {
 	}
 	if !strings.Contains(got, fmt.Sprintf("of %d bytes", len(long))) {
 		t.Errorf("the marker must say how long the whole was: %q", got)
+	}
+}
+
+// brokenBody is a request body that ends in the middle, as the server reads it when the client hangs
+// up while it is still sending.
+type brokenBody struct{}
+
+func (brokenBody) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+// A cancelled run hangs up on the call it has in flight. When the server had not finished reading
+// that request, the fake model took it for an empty prompt and failed a run that was right.
+func TestTheScriptedModelIgnoresARequestCutShort(t *testing.T) {
+	s := &scriptServer{}
+	rec := httptest.NewRecorder()
+	s.handler(t)(rec, httptest.NewRequest(http.MethodPost, "/", brokenBody{}))
+	if rec.Body.Len() != 0 {
+		t.Errorf("a client that hung up was answered: %s", rec.Body)
 	}
 }
