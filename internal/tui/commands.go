@@ -40,11 +40,13 @@ type Command struct {
 // change mode first, then the ones that act, then the ones about the session, then leaving.
 var commands = []Command{
 	{Name: "/task", Aliases: []string{"/t"}, Help: "Task mode: make changes and prove them with your check",
-		Group: "mode"},
+		Arg: "[text]", Group: "mode"},
 	{Name: "/goal", Help: "Goal: decides alone, never asks", Arg: "goal", Group: "mode"},
 	{Name: "/init", Help: "write an AGENTS.md for this project, which later sessions load", Group: "action"},
-	{Name: "/plan", Aliases: []string{"/p"}, Help: "Plan mode: ask about the project, nothing is changed", Group: "mode"},
-	{Name: "/auto", Help: "Auto mode: picks plan or task from what you write", Group: "mode"},
+	{Name: "/plan", Aliases: []string{"/p"}, Help: "Plan mode: ask about the project, nothing is changed",
+		Arg: "[text]", Group: "mode"},
+	{Name: "/auto", Help: "Auto mode: picks plan or task from what you write", Arg: "[text]",
+		Group: "mode"},
 	{Name: "/models", Aliases: []string{"/m"}, Help: "list the provider's models, or switch to one", Arg: "[id]",
 		Group: "mode"},
 	{Name: "/config", Aliases: []string{"/c"}, Help: "run the setup again: provider, key, model, check", Group: "mode"},
@@ -85,8 +87,8 @@ func Commands() []Command { return append([]Command(nil), commands...) }
 // `/find <text>` without a second, parallel list of "commands that carry an argument". Two
 // lists meant two places to add a command, and the one that was forgotten did nothing.
 var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bool{
-	"/task": func(t *TUI, _ context.Context, _ string) bool {
-		t.setScreen(ScreenTask)
+	"/task": func(t *TUI, ctx context.Context, arg string) bool {
+		t.enterMode(ctx, ScreenTask, arg)
 		return false
 	},
 	// The prompt is shown as the short command the person typed; the task is the full request.
@@ -99,12 +101,12 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 		t.approvalsCommand(arg)
 		return false
 	},
-	"/plan": func(t *TUI, _ context.Context, _ string) bool {
-		t.setScreen(ScreenPlan)
+	"/plan": func(t *TUI, ctx context.Context, arg string) bool {
+		t.enterMode(ctx, ScreenPlan, arg)
 		return false
 	},
-	"/auto": func(t *TUI, _ context.Context, _ string) bool {
-		t.setScreen(ScreenAuto)
+	"/auto": func(t *TUI, ctx context.Context, arg string) bool {
+		t.enterMode(ctx, ScreenAuto, arg)
 		return false
 	},
 	// A goal is a task the agent runs without asking. The prefix travels with the text, so the

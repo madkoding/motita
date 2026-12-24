@@ -529,16 +529,27 @@ func (t *TUI) dispatchLine(ctx context.Context, line string) bool {
 		return quit
 	}
 
-	// A message typed while the agent works goes to it or waits for it, instead of being lost or
-	// starting a second turn over the first.
+	t.send(ctx, line)
+	return false
+}
+
+// send passes on what the person typed. A message typed while the agent works goes to it or waits
+// for it, instead of being lost or starting a second turn over the first.
+func (t *TUI) send(ctx context.Context, line string) {
 	t.sent.add(strings.TrimSpace(line))
 	if (t.current != nil || t.followingRun()) && strings.TrimSpace(line) != "" {
 		t.queue(line)
-		return false
+		return
 	}
-
 	t.runLine(ctx, line)
-	return false
+}
+
+// enterMode switches to a mode, and sends the text typed after its name as a message in it.
+func (t *TUI) enterMode(ctx context.Context, mode Screen, text string) {
+	t.setScreen(mode)
+	if text != "" {
+		t.send(ctx, text)
+	}
 }
 
 // leaveIfQuitting lets go of the turn in flight when /quit was chosen from a list, and reports it.
