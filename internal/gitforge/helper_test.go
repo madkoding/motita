@@ -94,6 +94,8 @@ func TestGitEnv(t *testing.T) {
 	for _, want := range []string{
 		"MOTITA_AUTH_DIR=/auth",
 		"GIT_TERMINAL_PROMPT=0",
+		"SSH_ASKPASS_REQUIRE=force",
+		"GIT_SSH_COMMAND='/opt/my motita/motita' git-ssh",
 		"MOTITA_GIT_HOME=" + home,
 		// The empty one forgets the user's helpers, which would run with the wrong HOME.
 		"GIT_CONFIG_COUNT=2",
@@ -130,7 +132,7 @@ func TestGitEnv(t *testing.T) {
 	if env = strings.Join(GitEnv("", "", home3), "\n"); strings.Contains(env, "GIT_CONFIG") {
 		t.Errorf("env = %s", env)
 	}
-	if got := GitEnv("", "", ""); len(got) != 1 || got[0] != "GIT_TERMINAL_PROMPT=0" {
+	if got := GitEnv("", "", ""); strings.Join(got, " ") != "GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=force" {
 		t.Errorf("minimal env = %v", got)
 	}
 	if shellQuote("it's") != `'it'\''s'` {
@@ -141,7 +143,8 @@ func TestGitEnv(t *testing.T) {
 func TestCloneEnvKeepsTheProcessEnvironment(t *testing.T) {
 	t.Setenv("MOTITA_TEST_MARKER", "1")
 	env := strings.Join(CloneEnv("m", "/auth"), "\n")
-	if !strings.Contains(env, "MOTITA_TEST_MARKER=1") || !strings.Contains(env, "GIT_CONFIG_COUNT=1") {
+	if !strings.Contains(env, "MOTITA_TEST_MARKER=1") || !strings.Contains(env, "GIT_CONFIG_COUNT=1") ||
+		strings.Contains(env, "GIT_SSH_COMMAND='m'") {
 		t.Errorf("env missing parts")
 	}
 }

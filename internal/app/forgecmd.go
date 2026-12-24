@@ -182,11 +182,12 @@ func (op Options) openRepo(ctx context.Context) (forgeRepo, gitforge.API, error)
 			"add one with `git remote add origin <url>`")
 	}
 	store := forgeStore()
-	svc, remote, err := store.ForRemote(url)
+	svc, remote, err := store.Resolve(ctx, url)
 	switch {
 	case errors.Is(err, gitforge.ErrNoService):
-		return forgeRepo{}, gitforge.API{}, fmt.Errorf("%s is not a git host motita knows: "+
-			"it handles GitHub, GitLab, Bitbucket and Gitea", remote.Host)
+		return forgeRepo{}, gitforge.API{}, fmt.Errorf("%s has no API motita can open pull requests "+
+			"with (it handles GitHub, GitLab, Bitbucket and Gitea): git works with it as usual, so push the branch and "+
+			"open the pull request on the server's own page, if it has them", orThisServer(remote.Host))
 	case err != nil:
 		return forgeRepo{}, gitforge.API{}, err
 	default:
@@ -202,6 +203,14 @@ func (op Options) openRepo(ctx context.Context) (forgeRepo, gitforge.API, error)
 	}
 	branch, _ := forgeGit(ctx, dir, "branch", "--show-current")
 	return forgeRepo{dir: dir, store: store, svc: svc, remote: remote, branch: branch}, api, nil
+}
+
+// orThisServer is a host, or what to call the server of a remote that has none, such as a folder.
+func orThisServer(host string) string {
+	if host == "" {
+		return "the server of this repository"
+	}
+	return host
 }
 
 // defaultBranch is the branch the repository's origin treats as its default.

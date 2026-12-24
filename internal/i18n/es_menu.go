@@ -69,12 +69,12 @@ var esMenu = map[string]string{
 	"New conversation":          "Conversación nueva",
 
 	// Git.
-	"Your git hosts":                           "Tus hosts de git",
-	"not connected: Enter signs in":            "sin conectar: Enter inicia sesión",
-	"A server of your own":                     "Un servidor propio",
-	"type its address after gitlab: or gitea:": "escribe su dirección después de gitlab: o gitea:",
-	"See your repositories":                    "Ver tus repositorios",
-	"Sign in again":                            "Iniciar sesión de nuevo",
+	"Your git hosts":                         "Tus hosts de git",
+	"not connected: Enter signs in":          "sin conectar: Enter inicia sesión",
+	"A server of your own":                   "Un servidor propio",
+	"type its address, like git.example.com": "escribe su dirección, como git.example.com",
+	"See your repositories":                  "Ver tus repositorios",
+	"Sign in again":                          "Iniciar sesión de nuevo",
 	"with another account, or when the login expired": "con otra cuenta, o si la sesión " +
 		"venció",
 	"Disconnect":                "Desconectar",

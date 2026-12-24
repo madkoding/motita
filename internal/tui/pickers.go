@@ -157,8 +157,8 @@ func (t *TUI) gitMenu(ctx context.Context) {
 			run: func(t *TUI, _ context.Context) { t.gitHostMenu(svc) }})
 	}
 	m.items = append(m.items, menuItem{label: t.tr("A server of your own"),
-		note: t.tr("type its address after gitlab: or gitea:"),
-		run:  func(t *TUI, _ context.Context) { t.prefill("/git connect gitlab:") }})
+		note: t.tr("type its address, like git.example.com"),
+		run:  func(t *TUI, _ context.Context) { t.prefill("/git connect ") }})
 	t.openMenu(m)
 	// The highlight starts on the first host, not on a connected one: the dots say which those are.
 	m.sel = 0

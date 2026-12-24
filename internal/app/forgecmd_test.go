@@ -273,12 +273,18 @@ func TestForgeRepoResolution(t *testing.T) {
 	}
 	f.remote = "https://example.org/a/b.git"
 	if code := f.run("pr", "create", "--title", "feat: x"); code != RunError ||
-		!strings.Contains(f.errs.String(), "example.org is not a git host") {
+		!strings.Contains(f.errs.String(), "example.org has no API motita can open pull requests with") {
 		t.Errorf("code %d: %s", code, f.errs.String())
 	}
-	f.remote = "nonsense"
+	// A repository in a folder has no server to name.
+	f.remote = "/srv/git/app.git"
 	if code := f.run("pr", "create", "--title", "feat: x"); code != RunError ||
-		!strings.Contains(f.errs.String(), "not a repository address") {
+		!strings.Contains(f.errs.String(), "the server of this repository has no API") {
+		t.Errorf("code %d: %s", code, f.errs.String())
+	}
+	f.remote = "https://github.com/alone"
+	if code := f.run("pr", "create", "--title", "feat: x"); code != RunError ||
+		!strings.Contains(f.errs.String(), "does not name an owner and a repository") {
 		t.Errorf("code %d: %s", code, f.errs.String())
 	}
 	// A login file that cannot be read is reported, not mistaken for "not connected".
@@ -494,4 +500,18 @@ func TestGitCredentialSubcommand(t *testing.T) {
 		}
 	}
 	_ = f
+}
+
+// git runs `motita git-ssh` in the agent's shell; the exit code and the output are ssh's own.
+func TestGitSSHSubcommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a POSIX shell")
+	}
+	t.Setenv("MOTITA_GIT_HOME", t.TempDir())
+	t.Setenv("MOTITA_GIT_GIT_SSH_COMMAND", "echo asked; exit 4;")
+	var out, errs bytes.Buffer
+	op := Options{Args: []string{"git-ssh", "git@host"}, Out: &out, Err: &errs, Stdin: strings.NewReader(""), BaseCtx: context.Background()}
+	if code := Run(op); code != 4 || out.String() != "asked\n" {
+		t.Errorf("code %d out %q err %q", code, out.String(), errs.String())
+	}
 }

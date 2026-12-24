@@ -95,7 +95,7 @@ func TestCustom(t *testing.T) {
 	if _, err := Custom(KindBitbucket, "bb.corp.io", noEnv); err == nil {
 		t.Error("a self-hosted bitbucket is not supported")
 	}
-	for _, bad := range []string{"", ".x.io", "-x.io", "a/b", "a b", "a:8080", "u@h.io", strings.Repeat("a", 260)} {
+	for _, bad := range []string{"", ".x.io", "-x.io", "a/b", "a b", "a:", "a:0", "a:080", "a:99999", "a:b", "u@h.io", "https://", "ftp://a", strings.Repeat("a", 260)} {
 		if _, err := Custom(KindGitLab, bad, noEnv); err == nil {
 			t.Errorf("host %q must be refused", bad)
 		}

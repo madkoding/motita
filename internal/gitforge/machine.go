@@ -27,8 +27,10 @@ import (
 const machineEnvPrefix = "MOTITA_GIT_"
 
 // machineVars are where the user's helpers keep or look for their logins: the desktop keyring and
-// the configuration of git and gh when it is not under the home.
-var machineVars = []string{"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "GH_CONFIG_DIR"}
+// the configuration of git and gh when it is not under the home. The last two name the ssh their git
+// uses (see RunSSH).
+var machineVars = []string{"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "GH_CONFIG_DIR",
+	"GIT_SSH_COMMAND", "GIT_SSH"}
 
 // machineTimeout bounds one question to the user's helpers. machineFresh is how long an answer is
 // used before asking again: following a pull request opens the host's API every few seconds.
@@ -54,6 +56,9 @@ type Machine struct {
 	mu   sync.Mutex
 	seen map[string]machineAnswer
 	now  func() time.Time
+
+	kinds   memory[Kind]             // what each server said it is (see Resolve)
+	clients memory[oauth.HTTPClient] // the transport of each server's API (see clientFor)
 }
 
 type machineAnswer struct {
@@ -73,23 +78,25 @@ func NewMachine() *Machine { return &Machine{seen: map[string]machineAnswer{}, n
 func (m *Machine) Login(ctx context.Context, svc Service) (oauth.Credential, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	a, ok := m.seen[svc.Host]
+	a, ok := m.seen[svc.Address()]
 	if !ok || m.now().Sub(a.at) > machineFresh {
 		a = machineAnswer{at: m.now(), cred: askMachine(ctx, svc)}
 		if ctx.Err() == nil {
-			m.seen[svc.Host] = a
+			m.seen[svc.Address()] = a
 		}
 	}
 	if a.cred.AccessToken == "" {
 		return oauth.Credential{}, oauth.ErrNoCredential
 	}
+	// The answer may have been asked for before the server was recognised (see Resolve).
+	a.cred.Provider = credentialPrefix + svc.ID
 	return a.cred, nil
 }
 
 func askMachine(ctx context.Context, svc Service) oauth.Credential {
 	env := append(MachineEnv(os.Environ()), "GIT_DIR="+noRepository)
-	user, pass := fillCredential(ctx, env, map[string]string{"protocol": "https", "host": svc.Host})
-	if pass == "" && svc.Kind == KindGitHub {
+	user, pass := fillCredential(ctx, env, map[string]string{"protocol": svc.protocol(), "host": svc.Host})
+	if pass == "" && (svc.Kind == KindGitHub || svc.Kind == KindGit) {
 		c, cancel := context.WithTimeout(ctx, machineTimeout)
 		defer cancel()
 		if out, err := runMachine(c, env, "", "gh", "auth", "token", "--hostname", svc.Host); err == nil {
@@ -100,7 +107,7 @@ func askMachine(ctx context.Context, svc Service) oauth.Credential {
 		return oauth.Credential{}
 	}
 	return oauth.Credential{
-		Provider: credentialPrefix + svc.ID, AccessToken: pass, Username: user, BaseURL: svc.Host,
+		AccessToken: pass, Username: user, BaseURL: svc.Host,
 		// Bitbucket takes an app password with the account it belongs to; what it calls
 		// x-token-auth is an OAuth token.
 		Basic: svc.Kind == KindBitbucket && user != "x-token-auth",

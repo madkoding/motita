@@ -13,8 +13,9 @@ import {
 } from "./cov-git-helpers.mjs";
 
 installDom();
-const { GitConnections } = await loadSources({
+const { GitConnections, serverAddress } = await loadSources({
   GitConnections: "GitConnections.tsx",
+  serverAddress: "GitConnections.tsx",
 });
 const { h, render } = await import("preact");
 const { act } = await import("preact/test-utils");
@@ -292,6 +293,7 @@ test("adding a self-hosted server: kind and cleaned-up address go to the app", a
   assert.deepEqual(m.connects, []);
 
   const select = form.querySelector("select");
+  assert.equal(select.value, "git", "any server, unless one says which");
   const input = form.querySelector("input");
   await act(() => {
     select.value = "gitea";
@@ -317,4 +319,16 @@ test("adding a self-hosted server: kind and cleaned-up address go to the app", a
   assert.equal(m.root.querySelector("form"), null);
   assert.equal(m.connects.length, 1);
   await m.done();
+});
+
+test("the server is read out of whatever address was typed", () => {
+  for (const [typed, want] of [
+    ["git.corp", "git.corp"],
+    [" HTTPS://Git.Corp:8443/team/app.git ", "git.corp:8443"],
+    ["http://ana:pw@10.0.0.5:3000/app.git", "http://10.0.0.5:3000"],
+    ["http://", ""],
+    ["", ""],
+  ]) {
+    assert.equal(serverAddress(typed), want, typed);
+  }
 });

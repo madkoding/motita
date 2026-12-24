@@ -344,6 +344,36 @@ test("a self-hosted server not connected yet: the token form, sent by kind and h
   await m.done();
 });
 
+test("any other git server asks for the user name and the password git needs", async () => {
+  const m = await mount(
+    {
+      "POST /v1/git/connect": json(200, {
+        account: "ana",
+        service: "git@git.corp_8443",
+      }),
+    },
+    { selfHosted: { kind: "git", host: "git.corp:8443" } },
+  );
+  const form = m.root.querySelector("form");
+  assert.match(text(form), /git asks for on git\.corp:8443/);
+  assert.match(text(form), /User name/);
+  assert.match(text(form), /Password or access token/);
+  const [user, secret] = form.querySelectorAll("input");
+  await type(secret, "s3cret");
+  assert.equal(form.querySelector("[type=submit]").disabled, true);
+  await type(user, " ana ");
+  await submit(form);
+  assert.deepEqual(m.f.calls.find((c) => c.method === "POST").body, {
+    kind: "git",
+    host: "git.corp:8443",
+    method: "token",
+    token: "s3cret",
+    username: "ana",
+  });
+  assert.deepEqual(m.connected, [["git@git.corp_8443", "ana"]]);
+  await m.done();
+});
+
 test("a known self-hosted server can switch between the token and the browser login", async () => {
   const m = await mount(
     {

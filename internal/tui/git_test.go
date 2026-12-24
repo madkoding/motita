@@ -785,7 +785,7 @@ func TestEveryGitStringHasASpanishTranslation(t *testing.T) {
 		}
 	}
 	keys["hint: git could not sign in to the host with the logins and keys of this computer. Sign in with git "+
-		"in your terminal, or type /git connect to connect GitHub, GitLab or Bitbucket."] = true
+		"in your terminal, or type /git connect to connect GitHub, GitLab, Bitbucket or your own server."] = true
 	keys["using this computer's git login: Enter signs in with another"] = true
 	if len(keys) < 25 {
 		t.Fatalf("only %d strings found: the scan is broken", len(keys))

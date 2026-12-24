@@ -128,6 +128,9 @@ type Mode struct {
 	TrustUnconfinedRuns bool
 	// FullDisk is sandbox.disk_access: full, so leaving the workspace is not asked about. See fulldisk.go.
 	FullDisk bool
+	// AskFetch says a command nobody approved reaches no remote (sandbox.ReachesRemotes), so
+	// `git fetch` is asked about: run in silence it could only fail.
+	AskFetch bool
 	// Cmd says the line runs under cmd.exe, whose expansions (`%VAR%`, `!VAR!`), escape (`^`) and
 	// word division the POSIX reading does not know. Only a line of plain words is classified;
 	// anything else is approved as a whole. See cmdLine.
@@ -205,7 +208,7 @@ func (m Mode) decisionFor(command string, args []string, dir string) Decision {
 		return d
 	}
 	if d, hit := namedRuleDecision(name, args); hit {
-		return d
+		return m.fetchDecision(d)
 	}
 	if d, hit := m.exportDecision(name, args, dir); hit {
 		return d

@@ -78,8 +78,8 @@ func (s *Server) gitCommandEnv() []string {
 		env = gitforge.CloneEnv(s.opts.ExePath, s.opts.GitAuthDir)
 	}
 	// GIT_TERMINAL_PROMPT=0: the gateway has no terminal, and a prompt for a password nobody can type
-	// would hold the command for ever.
-	return append(env, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
+	// would hold the command for ever. ssh asks by itself, and is told the same.
+	return append(env, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=force")
 }
 
 // installGitEnv hands gitx the environment of the gateway's own git commands.
@@ -124,14 +124,14 @@ type gitAccountView struct {
 
 func accountView(a gitforge.Account) gitAccountView {
 	v := gitAccountView{
-		ID: a.Service.ID, Name: a.Service.Name, Kind: string(a.Service.Kind), Host: a.Service.Host,
+		ID: a.Service.ID, Name: a.Service.Name, Kind: string(a.Service.Kind), Host: a.Service.Address(),
 		Connected: a.Connected, Username: a.Username, Machine: a.Machine, OAuthReady: a.Service.OAuthReady(),
 		TokenURL: a.Service.TokenURL,
 	}
 	for _, m := range a.Service.Methods() {
 		v.Methods = append(v.Methods, string(m))
 	}
-	if !v.OAuthReady {
+	if !v.OAuthReady && a.Service.HasAPI() {
 		v.SetupHint = "Set " + a.Service.EnvPrefix +
 			"_CLIENT_ID (an OAuth application of yours) to log in with one click, or connect with a token."
 	}
@@ -207,6 +207,7 @@ func (s *Server) handleGitConnect(w http.ResponseWriter, r *http.Request) {
 func connectGitToken(
 	w http.ResponseWriter, r *http.Request, st gitforge.Store, svc gitforge.Service, token, user string,
 ) {
+	svc = st.Recognize(r.Context(), svc, token)
 	who, err := st.ConnectToken(r.Context(), svc, token, user)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -370,6 +371,11 @@ func (s *Server) handleGitRepos(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "the service must be the id of a git host")
 		return
 	}
+	if !svc.HasAPI() {
+		// A plain git server cannot say what it has.
+		writeJSON(w, http.StatusOK, map[string]any{"repos": []gitforge.Repo{}, "more": false, "account": ""})
+		return
+	}
 	api, err := st.Open(r.Context(), svc)
 	if gitforge.IsNotConnected(err) {
 		writeJSON(w, http.StatusConflict, map[string]string{
@@ -400,52 +406,6 @@ func (s *Server) handleGitRepos(w http.ResponseWriter, r *http.Request) {
 		repos = []gitforge.Repo{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"repos": repos, "more": more, "account": api.Cred.Username})
-}
-
-// errGitAuthRequired is the machine-readable reason a clone or a listing was
-// refused for lack of a login: the client offers to connect, then repeats.
-const errGitAuthRequired = "git_auth_required"
-
-// writeCloneError answers a failed clone. A refusal for credentials is not a
-// generic bad gateway: it names the host to connect, so the dialog can offer it.
-func (s *Server) writeCloneError(w http.ResponseWriter, gitURL string, err error) {
-	if isGitAuthFailure(err.Error()) {
-		resp := map[string]string{
-			"error": "git was not allowed to read this repository with the logins and keys of this computer: " +
-				"connect your account and try again",
-			"code": errGitAuthRequired,
-		}
-		if st := s.gitStore(); st != nil {
-			if svc, _, ferr := st.ForRemote(gitURL); ferr == nil {
-				resp["service"] = svc.ID
-			}
-		}
-		writeJSON(w, http.StatusConflict, resp)
-		return
-	}
-	writeError(w, http.StatusBadGateway, err.Error())
-}
-
-// isGitAuthFailure recognises git's refusals for credentials. They are matched on
-// wording, which git localises, so the variables that make git's output English
-// are set by the caller.
-func isGitAuthFailure(msg string) bool {
-	msg = strings.ToLower(msg)
-	for _, marker := range []string{
-		"authentication failed",
-		"could not read username",
-		"could not read password",
-		"terminal prompts disabled",
-		"http basic: access denied",
-		"invalid username or password",
-		"repository not found",
-		"permission denied (publickey)",
-	} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 // defaultBranchTimeout bounds the question to a remote: it is asked while somebody types a URL,

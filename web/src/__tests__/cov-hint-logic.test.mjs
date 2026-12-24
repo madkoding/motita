@@ -26,6 +26,24 @@ test("repositories are read from web and ssh addresses, once each", () => {
   assert.deepEqual(repoMentions("nothing here"), []);
 });
 
+test("a server of one's own is read in every spelling git takes", () => {
+  const urls = (s) => repoMentions(s).map((r) => r.url);
+  assert.deepEqual(
+    urls("(see ssh://git@git.corp:2222/team/app.git) or dev@box:tools/x.git."),
+    ["ssh://git@git.corp:2222/team/app.git", "dev@box:tools/x.git"],
+  );
+  assert.deepEqual(urls("https://git.corp/app.git"), [
+    "https://git.corp/app.git",
+  ]);
+  assert.deepEqual(urls('"dev@box:app.git"'), ["dev@box:app.git"]);
+  // A mail address, a file and a bare site are not repositories.
+  assert.deepEqual(
+    urls("me@corp.com: hi, @x:y.git app.git me@corp.git https://git.corp/"),
+    [],
+  );
+  assert.equal(repoKey("dev@box:tools/x.git"), "box/tools/x");
+});
+
 test("spellings of one address have one key", () => {
   const k = repoKey("https://GitHub.com/ada/engine.git/");
   assert.equal(k, "github.com/ada/engine");
@@ -103,6 +121,7 @@ function mountHint({
   }
   const toasts = [];
   const refreshed = [];
+  const connects = [];
   const props = {
     api,
     rs: {
@@ -119,12 +138,14 @@ function mountHint({
       fetchSessions: async () => refreshed.push("sessions"),
     },
     setToast: (t) => toasts.push(t),
+    setGitConnect: (c) => connects.push(c),
   };
   return renderHook((p) => useProjectHint(p), props).then((hook) => ({
     hook,
     api,
     toasts,
     refreshed,
+    connects,
     props,
   }));
 }
@@ -186,6 +207,28 @@ test("a refused project shows the gateway's reason, and an unreadable refusal it
   await act(() => bare.hook.result.current.accept());
   assert.equal(bare.toasts[0].detail, "HTTP 502");
   await bare.hook.unmount();
+});
+
+test("a repository that needs a login offers to connect its server, then goes on", async () => {
+  let connected = false;
+  const { hook, toasts, connects } = await mountHint({
+    routes: {
+      "POST /v1/projects": () =>
+        connected
+          ? json({ id: "pnew" }, 201)
+          : json({ code: "git_auth_required", service: "github" }, 409),
+      "POST /v1/sessions/s1/project": () => json({}),
+    },
+  });
+  await act(() => hook.result.current.accept());
+  assert.deepEqual(toasts, []);
+  assert.equal(connects[0].service, "github");
+  assert.equal(hook.result.current.busy, false);
+  connected = true;
+  await act(() => connects[0].then());
+  await settle();
+  assert.equal(toasts[0].type, "success");
+  await hook.unmount();
 });
 
 test("turning the offer down hides it for that conversation only", async () => {

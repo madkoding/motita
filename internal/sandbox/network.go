@@ -60,6 +60,12 @@ func (s *Sandbox) SetIsolateNetwork(on bool) error {
 // aside).
 func (s *Sandbox) IsolatesNetwork() bool { return s.noNetwork != nil && s.noNetwork.Load() }
 
+// ReachesRemotes reports whether a command nobody approved can use the user's git remotes: it needs
+// the network, and their keys and logins, which confinement hides from it (see prepare).
+func (s *Sandbox) ReachesRemotes() bool {
+	return !s.IsolatesNetwork() && (!s.op.ConfineWrites || s.op.UseChroot)
+}
+
 // requestNetwork applies the requested network isolation in New, recording it as not applied when
 // the machine cannot give it.
 func (s *Sandbox) requestNetwork(on bool) {

@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "preact/hooks";
 import { t, tf } from "./i18n";
 import { slugOf } from "./appParse";
 import { errorMessage } from "./errors";
+import { CloneError, connectionFor } from "./cloneErrors";
 import {
   hintKey,
   projectHint,
@@ -11,7 +12,7 @@ import {
   type RepoMention,
 } from "./projectHints";
 import type { Api } from "./prApi";
-import type { SetToast } from "./appTypes";
+import type { GitConnectRequest, SetToast } from "./appTypes";
 import type { RunState } from "./useRunState";
 import type { SessionList } from "./useSessionList";
 import { JSON_HEADERS, SESSIONS_PATH } from "./appConst";
@@ -26,12 +27,7 @@ interface Deps {
   rs: RunState;
   lists: SessionList;
   setToast: SetToast;
-}
-
-// refusal is the gateway's reason for a refused request.
-async function refusal(res: Response): Promise<string> {
-  const err = await res.json().catch(() => ({}));
-  return err.error || "HTTP " + res.status;
+  setGitConnect: (request: GitConnectRequest) => void;
 }
 
 // send posts a JSON body and answers the project or session it returns, or throws the reason.
@@ -42,7 +38,7 @@ async function send(api: Api, path: string, body: object, method = "POST") {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    throw new Error(await refusal(res));
+    throw new CloneError(await res.json().catch(() => ({})), res.status);
   }
   return res.json();
 }
@@ -115,7 +111,13 @@ function keepTurnedDown(keys: string[]) {
 
 // useProjectHint is the offer for the conversation on screen, while it is idle and the person has
 // not turned it down, and what accepting or turning it down does.
-export function useProjectHint({ api, rs, lists, setToast }: Deps) {
+export function useProjectHint({
+  api,
+  rs,
+  lists,
+  setToast,
+  setGitConnect,
+}: Deps) {
   const { sessionId, running, messages, noSession } = rs;
   const [turnedDown, setTurnedDown] = useState<string[]>(readTurnedDown);
   const [busy, setBusy] = useState(false);
@@ -160,6 +162,12 @@ export function useProjectHint({ api, rs, lists, setToast }: Deps) {
       const message = await settle(api, sessionId, hint);
       setToast({ message, type: "success" });
     } catch (e) {
+      const connection = e instanceof CloneError && connectionFor(e.refusal);
+      if (connection) {
+        // The repository needs a login: once its server is connected the offer goes on.
+        setGitConnect({ ...connection, then: () => void accept() });
+        return;
+      }
       setToast({
         message: t("Could not set up the project"),
         type: "error",
@@ -175,6 +183,7 @@ export function useProjectHint({ api, rs, lists, setToast }: Deps) {
     api,
     sessionId,
     setToast,
+    setGitConnect,
     lists.fetchProjects,
     lists.fetchSessions,
   ]);

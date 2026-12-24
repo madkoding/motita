@@ -396,6 +396,8 @@ export interface EditProjectDraft {
 export interface GitConnectRequest {
   service?: string;
   selfHosted?: SelfHosted;
+  // What was waiting for the login, done once the host is connected.
+  then?: () => void;
 }
 
 // ArtifactItem is one file of the artifact list.

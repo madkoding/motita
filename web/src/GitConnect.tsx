@@ -680,6 +680,37 @@ function CodePending({
   );
 }
 
+// tokenHelp says what to give to connect a host.
+function tokenHelp(account: GitAccount): string {
+  switch (account.kind) {
+    case "bitbucket":
+      return t(
+        "Bitbucket needs an app password, not your account password. Give it read access to repositories.",
+      );
+    case "git":
+      return tf(
+        "The user name and password git asks for on {host}. An access token works as the password, and on a GitLab, Gitea or GitHub Enterprise it also opens pull requests.",
+        { host: account.host },
+      );
+    default:
+      return t(
+        'Create a personal access token with permission to read your repositories (the "repo" or "read_repository" scope), then paste it here.',
+      );
+  }
+}
+
+// secretName is what a host calls the secret it takes.
+function secretName(kind: string): string {
+  switch (kind) {
+    case "bitbucket":
+      return t("App password");
+    case "git":
+      return t("Password or access token");
+    default:
+      return t("Token");
+  }
+}
+
 function TokenForm({
   api,
   account,
@@ -696,7 +727,9 @@ function TokenForm({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const bb = account.kind === "bitbucket";
-  const ok = token.trim() && (!bb || user.trim());
+  const plain = account.kind === "git";
+  const named = bb || plain;
+  const ok = token.trim() && (!named || user.trim());
   const submit = async (e: Event) => {
     e.preventDefault();
     if (!ok || busy) {
@@ -709,7 +742,7 @@ function TokenForm({
         ...base,
         method: "token",
         token: token.trim(),
-        username: choose(bb, user.trim(), undefined),
+        username: choose(named, user.trim(), undefined),
       });
       if (r.type === "connected") {
         onDone(r.service || account.id, r.account);
@@ -723,17 +756,7 @@ function TokenForm({
   };
   return (
     <form class="space-y-3" onSubmit={submit}>
-      <p class="text-sm text-[#9a9aaa]">
-        {choose(
-          bb,
-          t(
-            "Bitbucket needs an app password, not your account password. Give it read access to repositories.",
-          ),
-          t(
-            'Create a personal access token with permission to read your repositories (the "repo" or "read_repository" scope), then paste it here.',
-          ),
-        )}
-      </p>
+      <p class="text-sm text-[#9a9aaa]">{tokenHelp(account)}</p>
       {account.token_url && (
         <a
           class={linkBtn}
@@ -744,16 +767,17 @@ function TokenForm({
           {t("Create a token")} ↗
         </a>
       )}
-      {bb && (
+      {named && (
         <label class="block">
           <span class="block text-sm text-[#9a9aaa] mb-1.5">
-            {t("Account name")}
+            {choose(bb, t("Account name"), t("User name"))}
           </span>
           <input
             class={input}
             value={user}
             onInput={(e) => setUser((e.target as HTMLInputElement).value)}
             autocomplete="username"
+            data-autofocus
             autocapitalize="off"
             spellcheck={false}
           />
@@ -761,7 +785,7 @@ function TokenForm({
       )}
       <label class="block">
         <span class="block text-sm text-[#9a9aaa] mb-1.5">
-          {choose(bb, t("App password"), t("Token"))}
+          {secretName(account.kind)}
         </span>
         <input
           class={input + " font-mono text-sm"}
@@ -770,12 +794,18 @@ function TokenForm({
           onInput={(e) => setToken((e.target as HTMLInputElement).value)}
           autocomplete="off"
           spellcheck={false}
-          data-autofocus
+          data-autofocus={!named}
         />
       </label>
       <p class="text-xs text-[#7a7a8c]">
-        {t(
-          "The token is stored on this machine and used only to clone and list repositories.",
+        {choose(
+          plain,
+          t(
+            "The login is stored on this machine and used only with this server.",
+          ),
+          t(
+            "The token is stored on this machine and used only to clone and list repositories.",
+          ),
         )}
       </p>
       {err && (

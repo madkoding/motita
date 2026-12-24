@@ -50,7 +50,7 @@ var commands = []Command{
 	{Name: "/config", Aliases: []string{"/c"}, Help: "run the setup again: provider, key, model, check", Group: "mode"},
 	{Name: "/local", Help: "the local model on this GPU: install, start, stop, delete", Arg: "[step]",
 		Group: "mode"},
-	{Name: "/git", Help: "connect GitHub, GitLab or Bitbucket", Arg: "[connect]", Group: "mode"},
+	{Name: "/git", Help: "connect GitHub, GitLab or a git server of your own", Arg: "[connect]", Group: "mode"},
 	{Name: "/reasoning", Aliases: []string{"/r", "/think"}, Help: "how hard the model thinks: off, low, medium, high",
 		Arg:   "[level]",
 		Group: "mode"},

@@ -324,6 +324,9 @@ func Run(op Options) int {
 	if len(op.Args) >= 1 && op.Args[0] == gitforge.HelperCommand {
 		return op.runGitCredential(op.BaseCtx, op.Args)
 	}
+	if len(op.Args) >= 1 && op.Args[0] == gitforge.SSHCommand {
+		return gitforge.RunSSH(op.BaseCtx, op.Args[1:], op.Stdin, op.Out, op.Err)
+	}
 	if len(op.Args) >= 1 && op.Args[0] == forgeCommand {
 		return op.runForge(op.BaseCtx, op.Args[1:])
 	}

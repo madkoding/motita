@@ -162,10 +162,10 @@ func TestStoreServicesAndAccounts(t *testing.T) {
 	if _, ok := s.ByID("nope"); ok {
 		t.Error("an unknown id must not be found")
 	}
-	if svc, ok := s.ForHost("GITHUB.com"); !ok || svc.ID != "github" {
-		t.Errorf("ForHost = %+v %v", svc, ok)
+	if svc, ok := s.at("github.com", false, true); !ok || svc.ID != "github" {
+		t.Errorf("at = %+v %v", svc, ok)
 	}
-	if _, ok := s.ForHost("example.org"); ok {
+	if _, ok := s.at("example.org", false, true); ok {
 		t.Error("an unknown host must not be found")
 	}
 	checkStoreAccounts(t, s)
@@ -198,7 +198,18 @@ func TestStoreForRemote(t *testing.T) {
 	if _, _, err := s.ForRemote("https://example.org/a/b"); err != ErrNoService {
 		t.Errorf("err = %v", err)
 	}
-	if _, _, err := s.ForRemote("nonsense"); err == nil || err == ErrNoService {
+	// A plain git server names its repositories as it likes: none of these is a mistake.
+	for raw, host := range map[string]string{
+		"nonsense": "", "/srv/git/app.git": "", "file:///srv/git/app.git": "", `C:\git\app`: "c",
+		"git@git.corp:app.git": "git.corp", "Box:app": "box", "ssh://me@git.corp:2222/~/app": "git.corp",
+		"https://me:pw@git.corp:8443/team/_git/my%20app": "git.corp:8443", "http://10.0.0.5:3000/app": "10.0.0.5:3000",
+	} {
+		if _, r, err := s.ForRemote(raw); err != ErrNoService || r.Host != host {
+			t.Errorf("%s: host %q, %v", raw, r.Host, err)
+		}
+	}
+	// On a host with an API the address has to name an owner and a repository.
+	if _, _, err := s.ForRemote("https://github.com/alone"); err == nil || err == ErrNoService {
 		t.Errorf("err = %v", err)
 	}
 }
