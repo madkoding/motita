@@ -835,8 +835,8 @@ const first: Record<string, string> = {
   "Disconnect {host}": "Desconectar {host}",
   Disconnect: "Desconectar",
   "Any git server": "Cualquier servidor git",
-  "Its name, with the port if it has one: git.example.com:8443. Start with http:// if it has no https.":
-    "Su nombre, con el puerto si lo tiene: git.example.com:8443. Empieza con http:// si no tiene https.",
+  "Its name, with the port if it has one: git.example.com:8443. If it uses http instead of https, write its whole address.":
+    "Su nombre, con el puerto si lo tiene: git.example.com:8443. Si usa http en vez de https, escribe su dirección completa.",
   "User name": "Nombre de usuario",
   "The login is stored on this machine and used only with this server.":
     "El acceso se guarda en esta máquina y solo se usa con este servidor.",

@@ -77,8 +77,9 @@ export function serverAddress(typed: string): string {
     .replace(/^https?:\/\//, "")
     .split("/")[0]
     .replace(/^.*@/, "");
-  if (host && address.startsWith("http://")) {
-    return "http://" + host;
+  const scheme = /^http:\/\//.exec(address)?.[0];
+  if (host && scheme) {
+    return scheme + host;
   }
   return host;
 }
@@ -254,7 +255,7 @@ export function GitConnections({
           </div>
           <p class="text-xs text-[#7a7a8c]">
             {t(
-              "Its name, with the port if it has one: git.example.com:8443. Start with http:// if it has no https.",
+              "Its name, with the port if it has one: git.example.com:8443. If it uses http instead of https, write its whole address.",
             )}
           </p>
           <div class="flex justify-end gap-2">
