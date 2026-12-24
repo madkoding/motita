@@ -714,7 +714,7 @@ func plainInline(s string) string {
 	lines := strings.Split(s, "\n")
 	fenced := false
 	for i, l := range lines {
-		if strings.HasPrefix(strings.TrimSpace(l), "```") {
+		if isFence(l) {
 			fenced = !fenced
 			continue
 		}
