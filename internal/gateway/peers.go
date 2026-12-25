@@ -126,11 +126,12 @@ func (s *Server) peersView() peersView {
 		Peers: s.peers.List(), Discovery: s.opts.Discovery, Requests: s.peers.Requests(), Grants: s.peers.Grants()}
 }
 
-// runningHere counts this gateway's sessions with a run in flight.
+// runningHere counts this gateway's sessions with a run in flight. The page asks every few seconds,
+// so it reads what is in memory and never a session's status, which starts git.
 func (s *Server) runningHere() int {
 	n := 0
 	for _, c := range s.snapshot() {
-		if c.status().Running {
+		if c.runInFlight() {
 			n++
 		}
 	}

@@ -10,32 +10,31 @@ import (
 // The project's main session works in the project's folder, with no worktree of its own, and its
 // work must still be proposable as a pull request.
 func TestPRReadyCountsWorkOfASessionWithoutAWorktree(t *testing.T) {
-	ctx := context.Background()
 	repo := t.TempDir()
 	gitInit(t, repo)
 	c := &conversation{workspace: repo}
-	if c.hasProposableWork(ctx) {
+	if c.status().PRReady {
 		t.Fatal("a clean repository on its default branch has nothing to propose")
 	}
 	if err := os.WriteFile(filepath.Join(repo, "new.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !c.hasProposableWork(ctx) {
+	if !c.status().PRReady {
 		t.Fatal("uncommitted changes are work to propose")
 	}
 	mustRun(t, "git", "-C", repo, "checkout", "-q", "-b", "feature")
 	mustRun(t, "git", "-C", repo, "add", "new.txt")
 	mustRun(t, "git", "-C", repo, "commit", "-qm", "feat: new")
-	if !c.hasProposableWork(ctx) {
+	if !c.status().PRReady {
 		t.Fatal("commits on a work branch are work to propose")
 	}
 	mustRun(t, "git", "-C", repo, "checkout", "-q", "-b", "same", "main")
-	if c.hasProposableWork(ctx) {
+	if c.status().PRReady {
 		t.Fatal("a branch with no commits beyond the default has nothing to propose")
 	}
 	empty := t.TempDir()
 	mustRun(t, "git", "init", "-q", "-b", "main", empty)
-	if (&conversation{workspace: empty}).hasProposableWork(ctx) {
+	if (&conversation{workspace: empty}).status().PRReady {
 		t.Fatal("a repository with no commits has nothing to propose")
 	}
 }
@@ -82,7 +81,7 @@ func TestPRReadyIgnoresLooseFilesOfAContainerFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &conversation{id: "s", workspace: box}
-	if c.hasProposableWork(ctx) || c.changesAcrossRepos(ctx) != 0 {
+	if st := c.status(); st.PRReady || st.Changes != 0 {
 		t.Fatal("loose files of a container are not work to propose")
 	}
 	if got := repoDirsIn(ctx, box); len(got) != 1 || got[0] != repo {
@@ -91,7 +90,7 @@ func TestPRReadyIgnoresLooseFilesOfAContainerFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "w.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !c.hasProposableWork(ctx) {
+	if !c.status().PRReady {
 		t.Fatal("a change inside a real repository is work to propose")
 	}
 	mustRun(t, "git", "-C", box, "remote", "add", "origin", "https://example.com/box.git")

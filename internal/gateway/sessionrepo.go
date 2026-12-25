@@ -138,28 +138,15 @@ func (c *conversation) ensureProposalBranch(ctx context.Context, repo string) (s
 	return branch, gitx.SwitchNew(ctx, repo, branch)
 }
 
-// changesAcrossRepos counts the uncommitted changes of every repository in the session's folder.
-func (c *conversation) changesAcrossRepos(ctx context.Context) int {
+// changesAcross counts the uncommitted changes of every repository.
+func changesAcross(ctx context.Context, repos []string) int {
 	total := 0
-	for _, dir := range repoDirsIn(ctx, c.workspace) {
+	for _, dir := range repos {
 		if n, err := gitx.WorkingTreeChanges(ctx, dir); err == nil {
 			total += n
 		}
 	}
 	return total
-}
-
-// hasProposableWork reports whether any repository in the session's folder has something a pull
-// request could carry: uncommitted changes, or commits on a work branch that its default branch
-// lacks. It does not need the session to have a worktree of its own: the project's main session
-// works in the project's folder, and its work is as proposable as an isolated session's.
-func (c *conversation) hasProposableWork(ctx context.Context) bool {
-	for _, dir := range repoDirsIn(ctx, c.workspace) {
-		if repoHasWork(ctx, dir) {
-			return true
-		}
-	}
-	return false
 }
 
 // repoHasWork reports whether the repository at dir has uncommitted changes or commits on a work
@@ -168,6 +155,12 @@ func repoHasWork(ctx context.Context, dir string) bool {
 	if n, err := gitx.WorkingTreeChanges(ctx, dir); err == nil && n > 0 {
 		return true
 	}
+	return hasOwnCommits(ctx, dir)
+}
+
+// hasOwnCommits reports whether the repository at dir is on a work branch with commits that its
+// default branch lacks.
+func hasOwnCommits(ctx context.Context, dir string) bool {
 	base, head := gitx.DefaultBranch(ctx, dir), gitx.Display(ctx, dir)
 	if base == "" || head == "" || head == base {
 		return false
