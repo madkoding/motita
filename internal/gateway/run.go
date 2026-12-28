@@ -98,6 +98,8 @@ type run struct {
 	// goal says the run is a /goal: the person handed it over and usually left, so its end and its
 	// questions reach the phones even with a page still open.
 	goal bool
+	// ultra says the person asked for this turn with ultracode. See ultracode.go.
+	ultra bool
 
 	mu      sync.Mutex
 	seq     uint64

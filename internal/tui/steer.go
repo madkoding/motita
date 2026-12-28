@@ -1,5 +1,7 @@
 package tui
 
+import "github.com/madkoding/motita/internal/agent"
+
 import "sync"
 
 // steerer is a running turn that takes the person's messages mid-turn: see package steer.
@@ -38,6 +40,10 @@ func (l *liveAgent) get() any {
 // Steer hands text to the turn in flight and reports whether it took it. Without a turn running,
 // or with one that cannot be steered, it reports false and the caller queues the message as before.
 func (r *AppRunner) Steer(text string) bool {
+	if agent.WantsUltracode(text) {
+		// It asks for a run with ultracode, and the turn in flight was started without.
+		return false
+	}
 	st, ok := r.live.get().(steerer)
 	return ok && st.Steer(text)
 }

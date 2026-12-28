@@ -578,6 +578,9 @@ func (r *taskRun) step() (res TaskResult, done bool) {
 	r.res.Validation = &validation
 
 	if validation.Pass && runErr == nil {
+		if r.ultraSentBack(action) {
+			return TaskResult{}, false
+		}
 		// [9] Validation PASS and the model reports the task finished: now the final action.
 		return r.finish(action, validation)
 	}
@@ -901,6 +904,22 @@ func (r *taskRun) challengeFailing(action Action, open []verifRecord) {
 	})
 }
 
+// ultraSentBack has a claim that passed reviewed, with ultracode on, and reports whether what the
+// review found sent it back. Only the outermost run is reviewed: a subtask is part of its change.
+func (r *taskRun) ultraSentBack(action Action) bool {
+	if r.depth > 0 {
+		return false
+	}
+	note := r.a.ultraReview(r.ctx, r.t.Description, r.mem.notes, r.from)
+	if note == "" {
+		return false
+	}
+	r.journal = append(r.journal, roundRecord{
+		round: r.round, kind: roundProgress, commands: proposedCommands(action), detail: note,
+	})
+	return true
+}
+
 // finish runs the final action of a claim the anchor passed, and closes the run with the answer.
 func (r *taskRun) finish(action Action, validation anchor.Result) (res TaskResult, done bool) {
 	a := r.a
@@ -912,6 +931,9 @@ func (r *taskRun) finish(action Action, validation anchor.Result) (res TaskResul
 	}
 	r.res.Pass = true
 	r.res.Reason = validation.Reason + r.mem.unproven()
+	if r.depth == 0 {
+		r.res.Reason += a.ultraVerdict()
+	}
 	if len(r.unmet) > 0 {
 		// The audit's last word was "not shown" and it ran out of challenges: the run is
 		// finished, but the answer must not read as if every criterion had been met.

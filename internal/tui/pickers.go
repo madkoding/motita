@@ -44,6 +44,10 @@ func (t *TUI) reasoningMenu() {
 		m.items = append(m.items, menuItem{label: level, note: t.tr(l[1]), current: level == current,
 			run: func(t *TUI, _ context.Context) { t.setReasoning(level) }})
 	}
+	// Not a level, so its state is in its note: the row the list opens on is the level in use.
+	on := t.Runner.Config().Agent.Ultracode
+	m.items = append(m.items, menuItem{label: "ultracode", note: t.tr(ultracodeNote(on)),
+		run: func(t *TUI, _ context.Context) { t.setUltracode(!on) }})
 	t.openMenu(m)
 }
 
