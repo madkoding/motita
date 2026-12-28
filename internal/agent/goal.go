@@ -240,13 +240,17 @@ func (r *directRun) goalCheck() bool {
 	return true
 }
 
+// closesWhole reports a task that is checked whole after its subtasks ran: a goal, and any task with
+// ultracode on, whose review is of the whole change.
+func (a *Agent) closesWhole() bool { return a.isGoal() || a.ultra != nil }
+
 // closeGoal checks a goal WHOLE after its subtasks ran. The plan's subtasks are the model's reading
 // of the goal, and "every subtask passed" is not "the goal is met": a part no subtask covered, or a
 // subtask that failed and stopped the others, used to end the goal there. The same run now goes on
 // with what the subtasks did in front of it, through the full execution cycle (criteria audit and
 // the project's gate included). A plain task, a subtask and a cancelled run are returned as they are.
 func (r *taskRun) closeGoal(sub TaskResult, subs []string) TaskResult {
-	if r.depth > 0 || !r.a.isGoal() || r.ctx.Err() != nil {
+	if r.depth > 0 || !r.a.closesWhole() || r.ctx.Err() != nil {
 		return sub
 	}
 	// The closing round judges the goal against the tree and the gate the TURN started with. It
@@ -294,7 +298,7 @@ func goalSubtasksNote(subs []string, sub TaskResult) string {
 // decides whether the GOAL passed, would otherwise measure itself against what the subtasks left.
 // Anything that is not the top level of a goal has no closing round, and holds nothing.
 func (r *taskRun) holdGoalBaseline() *startPoint {
-	if r.depth > 0 || !r.a.isGoal() {
+	if r.depth > 0 || !r.a.closesWhole() {
 		return nil
 	}
 	return r.a.takeStart(r.ctx)

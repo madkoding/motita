@@ -80,6 +80,8 @@ type Agent struct {
 	Interactive bool
 	// goal is the /goal the outermost task is working on, nil for any other task. See goal.go.
 	goal *goalState
+	// ultra is what the outermost task keeps with ultracode on, nil with it off. See ultracode.go.
+	ultra *ultraRun
 	// approveAllNow, when set, is where agent.approve_all_commands is read at each command: see
 	// SetApproveAllSource.
 	approveAllNow func() bool
@@ -795,6 +797,8 @@ func (a *Agent) processTask(ctx context.Context, t task.Task, depth int) TaskRes
 	run := t
 	if depth == 0 {
 		run = a.prepareGoal(t)
+		a.startUltracode(ctx)
+		defer a.endUltracode(ctx)
 		if Unattended(ctx) {
 			a.Interactive = false
 		}

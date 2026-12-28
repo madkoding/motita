@@ -66,17 +66,24 @@ func (a *Agent) startBaseline(ctx context.Context) *runBaseline {
 	if !a.cfg.Anchor.Baseline || !strings.EqualFold(a.cfg.Anchor.Kind, "auto") {
 		return nil
 	}
+	b, err := a.recordTree(ctx)
+	if err != nil {
+		a.log.Warn("the anchor baseline could not be recorded; failing checks will not be compared",
+			"dir", a.cfg.Agent.WorkspaceDir, "error", err)
+	}
+	return b
+}
+
+// recordTree snapshots the working tree as it is now. nil when it could not be, or when there is
+// nothing to hang the snapshot from.
+func (a *Agent) recordTree(ctx context.Context) (*runBaseline, error) {
 	dir := a.cfg.Agent.WorkspaceDir
 	ref := fmt.Sprintf("refs/motita/baseline/%d-%d-%d", os.Getpid(), time.Now().UnixNano(), baselineSeq.Add(1))
 	_, snap, err := baselineSnapshot(ctx, dir, ref)
 	if err != nil || snap == "" {
-		if err != nil {
-			a.log.Warn("the anchor baseline could not be recorded; failing checks will not be compared",
-				"dir", dir, "error", err)
-		}
-		return nil
+		return nil, err
 	}
-	return &runBaseline{a: a, dir: dir, ref: ref, snap: snap, known: map[string]anchor.CheckLog{}}
+	return &runBaseline{a: a, dir: dir, ref: ref, snap: snap, known: map[string]anchor.CheckLog{}}, nil
 }
 
 // close drops the reference that kept the snapshot alive.

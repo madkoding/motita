@@ -67,7 +67,8 @@ type subagent struct {
 	branch      string // "" for a read-only agent
 	cancel      context.CancelFunc
 	done        chan struct{}
-	report      string // set once it has finished
+	report      string     // set once it has finished
+	result      TaskResult // how its piece ended, set with the report
 	delivered   bool
 }
 
@@ -263,6 +264,27 @@ func (a *Agent) spawnAgent(ctx context.Context, action Command) (string, error) 
 			"use wait_agents before starting another, or do this piece yourself", n)
 	}
 
+	c, place, err := a.launch(ctx, purpose, brief, role, tier)
+	if err != nil {
+		return refused("the background agent could not be given a place to work: %v", err)
+	}
+
+	where := "It is READ-ONLY (this directory is not a git repository): it investigates and answers, it changes no file."
+	switch {
+	case !writes(role):
+		where = "It is READ-ONLY (role " + role + "): it reads a copy of your current tree and answers, it changes no file."
+	case place.branch != "":
+		where = fmt.Sprintf("It works in a worktree of its own on branch %s, started from your current tree; "+
+			"nothing lands in your checkout until you merge that branch.", place.branch)
+	default:
+		// Not a repository: the read-only sentence above stands.
+	}
+	return fmt.Sprintf("[started background agent %s%s: %s]\n%s\nIts report arrives in the round after it "+
+		"finishes; use wait_agents to wait for it.", c.id, roleTag(role), purpose, where), nil
+}
+
+// launch starts a background agent on a piece and returns it with the place it works in.
+func (a *Agent) launch(ctx context.Context, purpose, brief, role, tier string) (*subagent, childPlace, error) {
 	a.subs.mu.Lock()
 	a.subs.seq++
 	id := fmt.Sprintf("a%d", a.subs.seq)
@@ -270,7 +292,7 @@ func (a *Agent) spawnAgent(ctx context.Context, action Command) (string, error) 
 
 	place, err := a.childPlace(ctx, id, writes(role))
 	if err != nil {
-		return refused("the background agent could not be given a place to work: %v", err)
+		return nil, place, err
 	}
 	team := a.teamRoster()
 	child := a.newChild(place, role, tier)
@@ -299,19 +321,7 @@ func (a *Agent) spawnAgent(ctx context.Context, action Command) (string, error) 
 	}()
 	a.log.Info("background agent started", "id", id, "role", role, "purpose", truncate(purpose, 120),
 		"workspace", place.dir, "branch", place.branch)
-
-	where := "It is READ-ONLY (this directory is not a git repository): it investigates and answers, it changes no file."
-	switch {
-	case !writes(role):
-		where = "It is READ-ONLY (role " + role + "): it reads a copy of your current tree and answers, it changes no file."
-	case place.branch != "":
-		where = fmt.Sprintf("It works in a worktree of its own on branch %s, started from your current tree; "+
-			"nothing lands in your checkout until you merge that branch.", place.branch)
-	default:
-		// Not a repository: the read-only sentence above stands.
-	}
-	return fmt.Sprintf("[started background agent %s%s: %s]\n%s\nIts report arrives in the round after it "+
-		"finishes; use wait_agents to wait for it.", id, roleTag(role), purpose, where), nil
+	return c, place, nil
 }
 
 // runChild runs a background agent's piece. A cheap agent that did not pass is not the end of the
@@ -413,6 +423,8 @@ func (a *Agent) newChild(place childPlace, role, tier string) *Agent {
 	cfg.Agent.ReadOnly = a.cfg.Agent.ReadOnly || place.branch == "" || !writes(role)
 	cfg.FinalAction = config.FinalAction{Kind: "none"}
 	cfg.Agent.OnFailure = config.OnFailure{}
+	// Only the main agent spreads its work: a background agent is one piece of it.
+	cfg.Agent.Ultracode = false
 	// A background agent is judged by the PROJECT'S gate, never by a check the configuration
 	// wrote. That check states what the whole task must achieve, and one piece of it cannot pass
 	// it: measured on a real run, a child asked to write b.txt was held to `test -s a.txt && test -s
@@ -555,6 +567,9 @@ func (a *Agent) finishChild(c *subagent, child *Agent, place childPlace, r TaskR
 			"state", state, "input_tokens", u.Input, "output_tokens", u.Output)
 	}
 	a.log.Info("background agent finished", "id", c.id, "state", state)
+	a.subs.mu.Lock()
+	c.result = r
+	a.subs.mu.Unlock()
 	a.queueReport(c, b.String())
 }
 
@@ -585,6 +600,14 @@ func (a *Agent) takeReports(ids map[string]bool) string {
 	return b.String()
 }
 
+// agentWait is the longest one wait for background agents may take.
+func (a *Agent) agentWait() time.Duration {
+	if limit := a.cfg.Sandbox.CheckTimeout; limit > 0 {
+		return limit
+	}
+	return subagentWaitDefault
+}
+
 // waitAgents waits for the named agents (every running one when none is named) and returns their
 // reports. It is bounded: an agent that outlives the wait is named, and keeps running.
 func (a *Agent) waitAgents(ctx context.Context, command string) string {
@@ -613,11 +636,7 @@ func (a *Agent) waitAgents(ctx context.Context, command string) string {
 	}
 	sort.Strings(unknown)
 
-	limit := a.cfg.Sandbox.CheckTimeout
-	if limit <= 0 {
-		limit = subagentWaitDefault
-	}
-	deadline := time.NewTimer(limit)
+	deadline := time.NewTimer(a.agentWait())
 	defer deadline.Stop()
 	a.report("waiting for %d background agent(s)...", len(waiting))
 	var late []string

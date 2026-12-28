@@ -295,6 +295,24 @@ export function oneLine(text: string, max = 160): string {
   return flat;
 }
 
+// ultracodeSwitch reads a message that only turns ultracode on or off: "/ultracode on", "off", or
+// alone, which is the other one; and "/effort ultracode [off]", as it is written elsewhere. Anything
+// else, a task to run with it included, is null.
+export function ultracodeSwitch(typed: string, on: boolean): boolean | null {
+  const m =
+    /^(?:\/ultracode(?: +(on|off))?|\/(?:effort|reasoning) +ultracode(?: +(on|off))?)$/i.exec(
+      typed.trim(),
+    );
+  if (!m) {
+    return null;
+  }
+  const word = (m[1] || m[2] || "").toLowerCase();
+  if (word) {
+    return word === "on";
+  }
+  return choose(/^\/ultracode$/i.test(typed.trim()), !on, true);
+}
+
 // PROGRESS_LINES are the rest of the agent's own lines, each written as its format alone: {x} is any
 // text and the other names are numbers.
 const PROGRESS_LINES = [
@@ -314,6 +332,12 @@ const PROGRESS_LINES = [
   "goal: checking every part of the request before finishing ({a}/{b})",
   "goal: the subtasks ran; checking the whole goal and finishing what is left",
   "no file changed, so the project's checks were not run: they judge a change, and there is none",
+  "ultracode: background agents share the work and review it, which uses more tokens",
+  "ultracode needs background agents, and agent.max_parallel is 0: the task runs as usual",
+  "ultracode: {n} reviewers are checking the change ({a}/{b})",
+  "ultracode: another agent is trying to refute {n} findings",
+  "ultracode: the review found nothing to fix",
+  "ultracode: {n} findings stand; sending the run back ({a}/{b})",
   "attempt failed: {x}",
   "the run was cancelled",
   "approved earlier in this turn: {x}",

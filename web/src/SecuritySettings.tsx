@@ -17,6 +17,7 @@ import { UnconfinedRunsSetting } from "./UnconfinedRunsSetting";
 import { NetworkIsolationSetting } from "./NetworkIsolationSetting";
 import { AutoApplySetting } from "./AutoApplySetting";
 import { DirectSetting } from "./DirectSetting";
+import { UltracodeSetting } from "./UltracodeSetting";
 import { ApproveAllSetting } from "./ApproveAllSetting";
 import { ApprovalTimeoutSetting } from "./ApprovalTimeoutSetting";
 import { DesktopSetting } from "./DesktopSetting";
@@ -283,6 +284,9 @@ function CommandSettings({
       )}
       {view.direct !== undefined && (
         <DirectSetting api={api} view={view} onView={onView} />
+      )}
+      {view.ultracode !== undefined && (
+        <UltracodeSetting api={api} view={view} onView={onView} />
       )}
       {view.isolate_network !== undefined && (
         <NetworkIsolationSetting api={api} view={view} onView={onView} />

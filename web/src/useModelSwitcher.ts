@@ -1,7 +1,8 @@
 // The session's provider, model and reasoning level, and the Model Switcher that changes them.
 import { useCallback, useState } from "preact/hooks";
+import { choose } from "./choose";
 import { reasoningOf } from "./appFormat";
-import { modelChangeToast } from "./sessionWatch";
+import { modelChangeToast, ultracodeToast } from "./sessionWatch";
 import type { Api } from "./prApi";
 import type { ConfigView, ProviderInfo, SetStatus, SetToast } from "./appTypes";
 import { DEFAULT_REASONING, JSON_HEADERS, SESSIONS_PATH } from "./appConst";
@@ -25,6 +26,7 @@ export function useModelSwitcher(
   const [draftProvider, setDraftProvider] = useState("");
   const [draftModel, setDraftModel] = useState("");
   const [draftReasoning, setDraftReasoning] = useState(DEFAULT_REASONING);
+  const [draftUltracode, setDraftUltracode] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [modelList, setModelList] = useState<string[]>([]);
@@ -76,6 +78,7 @@ export function useModelSwitcher(
     setDraftProvider(config?.provider || "");
     setDraftModel(config?.model || "");
     setDraftReasoning(reasoningOf(config));
+    setDraftUltracode(!!config?.ultracode);
     fetchProviders();
     fetchModelList();
     setShowModelSwitcher(true);
@@ -98,6 +101,7 @@ export function useModelSwitcher(
     setDraftProvider(config?.provider || "");
     setDraftModel(config?.model || "");
     setDraftReasoning(reasoningOf(config));
+    setDraftUltracode(!!config?.ultracode);
     setShowModelSwitcher(false);
   }, [config]);
 
@@ -118,6 +122,12 @@ export function useModelSwitcher(
           provider: draftProvider,
           model: draftModel,
           reasoning: draftReasoning,
+          // Only a gateway that says whether it is on takes it.
+          ...choose(
+            config?.ultracode === undefined,
+            {},
+            { ultracode: draftUltracode },
+          ),
         }),
       });
       if (!res.ok) {
@@ -145,7 +155,39 @@ export function useModelSwitcher(
       // with no way back.
       setSavingConfig(false);
     }
-  }, [sessionId, draftProvider, draftModel, draftReasoning, onSaved]);
+  }, [
+    config,
+    sessionId,
+    draftProvider,
+    draftModel,
+    draftReasoning,
+    draftUltracode,
+    onSaved,
+  ]);
+
+  // switchUltracode turns ultracode on or off in a session at once: what /ultracode does. The
+  // session is named by the caller, which may have opened it for this.
+  const switchUltracode = useCallback(
+    async (sid: string, on: boolean) => {
+      try {
+        const res = await api(SESSIONS_PATH + sid + "/config", {
+          method: "PATCH",
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ ultracode: on }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          setState(err.error || "could not update the configuration", true);
+          return;
+        }
+        setConfig(await res.json());
+        setToast(ultracodeToast(on));
+      } catch {
+        setState("could not update the configuration", true);
+      }
+    },
+    [api],
+  );
 
   return {
     config,
@@ -157,6 +199,9 @@ export function useModelSwitcher(
     setDraftModel,
     draftReasoning,
     setDraftReasoning,
+    draftUltracode,
+    setDraftUltracode,
+    switchUltracode,
     savingConfig,
     providers,
     modelList,

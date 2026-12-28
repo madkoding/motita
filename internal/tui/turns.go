@@ -246,8 +246,15 @@ func (t *TUI) queueLine(line string) {
 // model when the rules have nothing.
 func (t *TUI) submit(ctx context.Context, line string) {
 	t.autoTurn = t.screen == ScreenAuto
+	line, ultra := agent.UltracodeRequest(line)
+	if ultra {
+		ctx = agent.WithUltracode(ctx)
+	}
 	if t.autoTurn {
 		d := intent.Classify(line)
+		if ultra {
+			d = intent.ForUltracode(d)
+		}
 		if strings.TrimSpace(d.Prompt) == "" {
 			// Nothing was sent, so the plan on the table stays there.
 			t.runTask(ctx, d.Prompt)
@@ -270,6 +277,9 @@ func (t *TUI) submit(ctx context.Context, line string) {
 	}
 	t.lastPlan = ""
 	if t.screen == ScreenPlan {
+		if ultra {
+			t.addMessage(AuthorSystem, t.tr("ultracode works on tasks: in Plan mode this is answered as usual. /ultracode <text> runs it as a task."))
+		}
 		t.runPlan(ctx, line)
 		return
 	}

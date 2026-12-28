@@ -359,7 +359,12 @@ type Agent struct {
 	// same time. Each one is a whole agent - its own model calls, its own worktree, its own
 	// checks - so the bound is on cost and on the machine, not on usefulness. Zero turns
 	// spawn_agent off.
-	MaxParallel     int           `yaml:"max_parallel"`
+	MaxParallel int `yaml:"max_parallel"`
+	// Ultracode starts every session with ultracode on: a task is spread over background agents
+	// and a change is reviewed by others before it counts as done (see agent/ultracode.go). It
+	// spends more tokens and takes longer, so it is off by default; a session turns it on or off
+	// for itself.
+	Ultracode       bool          `yaml:"ultracode"`
 	WorkspaceDir    string        `yaml:"workspace_dir"`
 	LogFile         string        `yaml:"log_file"`
 	LogLevel        string        `yaml:"log_level"`

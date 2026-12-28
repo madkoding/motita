@@ -148,6 +148,8 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		// Reasoning is how hard the model thinks. Empty leaves it alone, like the other two
 		// fields, so the model picker can save all three with the one Done.
 		Reasoning string `json:"reasoning"`
+		// Ultracode turns ultracode on or off; absent leaves it alone.
+		Ultracode *bool `json:"ultracode"`
 	}
 	if !s.decodeBody(w, r, &body) {
 		return
@@ -164,6 +166,9 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	c.svc.SetLLM(body.Provider, body.Model)
 	if body.Reasoning != "" {
 		c.svc.SetReasoning(body.Reasoning)
+	}
+	if body.Ultracode != nil {
+		c.svc.SetUltracode(*body.Ultracode)
 	}
 	s.saveSession(c)
 	v := viewOf(c.svc.Config())

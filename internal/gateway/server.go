@@ -1009,6 +1009,7 @@ func (s *Server) routes() *http.ServeMux {
 	s.shellRoutes(mux, scoped)
 	mux.Handle("POST /v1/sessions/{id}/interrupt", scoped(s.handleInterrupt))
 	mux.Handle("POST /v1/sessions/{id}/runs/approval", scoped(s.handleApproval))
+	mux.Handle("POST /v1/sessions/{id}/ultracode", scoped(s.handleUltracode))
 	mux.Handle("POST /v1/sessions/{id}/auto-approve", scoped(s.handleAutoApprove))
 
 	// WebSocket endpoint: a bidirectional, persistent connection that speaks the

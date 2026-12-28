@@ -88,6 +88,19 @@ func (d Decision) Note() string {
 	return "mode: " + d.Kind + " (" + reason + ")"
 }
 
+// ReasonUltracode is the Reason of a message that became a task because it asked for ultracode.
+const ReasonUltracode = "ultracode"
+
+// ForUltracode is the decision for a message that asked for ultracode: a task, because only a task
+// has the agents it asks for. A mode the person named stays, and so does a go-ahead, which is a task
+// already and whose reason says that the plan before it is the work.
+func ForUltracode(d Decision) Decision {
+	if d.Source == SourceExplicit || d.Reason == ReasonGoAhead || strings.TrimSpace(d.Prompt) == "" {
+		return d
+	}
+	return Decision{Kind: KindTask, Prompt: d.Prompt, Source: SourceExplicit, Reason: ReasonUltracode}
+}
+
 // explicit maps the commands that name a mode to the kind they pick. keep is whether the
 // command stays in the prompt.
 var explicit = map[string]struct {

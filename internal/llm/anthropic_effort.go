@@ -43,7 +43,7 @@ func (c *Client) anthropicEffort() string {
 	if !strings.HasPrefix(bareModel(c.cfg.Model), "claude-") || hasPrefixIn(c.cfg.Model, anthropicNoEffort) {
 		return ""
 	}
-	return r.Level
+	return c.level()
 }
 
 // setAnthropicReasoning adds the effort, and adaptive thinking for a model that does not think on its

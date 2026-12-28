@@ -3,7 +3,7 @@
 import { useState } from "preact/hooks";
 import { choose } from "./choose";
 import { isImeKey } from "./a11y";
-import { shellCommandOf } from "./appParse";
+import { shellCommandOf, ultracodeSwitch } from "./appParse";
 import type { RunState } from "./useRunState";
 import type { Drawers } from "./useDrawers";
 import type { Stream } from "./useStream";
@@ -93,6 +93,9 @@ interface Deps {
   // startSession opens a conversation when a message is sent with none on screen, and says
   // which; nothing when it could not.
   startSession: () => Promise<string | undefined>;
+  // ultracode is whether the session works with it, and switchUltracode turns it on or off there.
+  ultracode: boolean;
+  switchUltracode: (sessionId: string, on: boolean) => Promise<void>;
   // nextSuggestion is what the empty field hints at after a turn; "" when there is none.
   nextSuggestion: string;
 }
@@ -104,6 +107,8 @@ export function useComposer({
   stream,
   runShellLine,
   startSession,
+  ultracode,
+  switchUltracode,
   nextSuggestion,
 }: Deps) {
   const { runningRef, sessionRef } = rs;
@@ -206,7 +211,16 @@ export function useComposer({
     return stream.submit(text);
   };
 
-  // send does what the composer holds: /agents opens the agents drawer, a shell line runs in the
+  // setUltracode turns ultracode on or off in the session on screen, or in one it opens for it.
+  const setUltracode = async (on: boolean) => {
+    const sid = sessionRef.current || (await startSession());
+    if (sid) {
+      await switchUltracode(sid, on);
+    }
+  };
+
+  // send does what the composer holds: /agents opens the agents drawer, /ultracode on or off is
+  // this page's to do (with a task after it, it is a message like any other), a shell line runs in the
   // shell, a message to a run in flight goes to the run (the model's reply in progress is cut and
   // asked again with the message; a command already running finishes first), and anything else
   // starts a run. Stopping is Escape, or the turn's menu: typing never throws the work away.
@@ -215,6 +229,12 @@ export function useComposer({
     if (typed === "/agents") {
       drawers.showAgents();
       take();
+      return;
+    }
+    const ultra = ultracodeSwitch(typed, ultracode);
+    if (ultra !== null) {
+      take();
+      void setUltracode(ultra);
       return;
     }
     if (!typed && files.attachments.length === 0) {

@@ -57,6 +57,8 @@ type Runner interface {
 	Config() config.Config
 	// SetReasoning changes the in-memory reasoning level.
 	SetReasoning(level string)
+	// SetUltracode turns ultracode on or off for this session.
+	SetUltracode(on bool)
 	// SetLLM changes the in-memory provider and/or model.
 	SetLLM(provider, model string)
 }
@@ -541,6 +543,14 @@ func (r *AppRunner) SetAutoApplySuggestions(on bool) {
 func (r *AppRunner) SetDirect(on bool) {
 	r.cfgMu.Lock()
 	r.Cfg.Agent.Direct = on
+	r.cfgMu.Unlock()
+}
+
+// SetUltracode turns ultracode on or off for this session (see agent/ultracode.go). The next task
+// follows it.
+func (r *AppRunner) SetUltracode(on bool) {
+	r.cfgMu.Lock()
+	r.Cfg.Agent.Ultracode = on
 	r.cfgMu.Unlock()
 }
 
@@ -1077,6 +1087,12 @@ func (r *AppRunner) RunTask(ctx context.Context, task string, progress func(stri
 	if err != nil {
 		return "", err
 	}
+	// Ultracode is the session's setting, or this turn's when the person asked for it in the request.
+	roleEngine, tierEngine := r.roleEngine, r.tierEngine
+	if cfg.Agent.Ultracode || agent.UltracodeAsked(ctx) {
+		cfg.Agent.Ultracode = true
+		engine, roleEngine, tierEngine = engine.Raised(), raised(r.roleEngine), raised(r.tierEngine)
+	}
 	var result, said string
 	ag := r.newAgent(cfg, r.Log, engine, r.Box, source, true)
 	// The confirmation channel goes in FIRST, before the run: an action the policy would ask
@@ -1108,14 +1124,14 @@ func (r *AppRunner) RunTask(ctx context.Context, task string, progress func(stri
 	if setter, ok := ag.(interface {
 		SetRoleEngines(func(role string) *llm.Client)
 	}); ok {
-		setter.SetRoleEngines(r.roleEngine)
+		setter.SetRoleEngines(roleEngine)
 	}
 	// The cheap and strong tiers: a piece of work handed to a background agent is judged and
 	// routed to the model that suits it, and a cheap agent that fails is run again on the strong one.
 	if setter, ok := ag.(interface {
 		SetTiers(func(string) *llm.Client, func(context.Context, string, string) string)
 	}); ok {
-		setter.SetTiers(r.tierEngine, r.classifyPiece)
+		setter.SetTiers(tierEngine, r.classifyPiece)
 	}
 	// The conversation goes in before the run and comes back out after it. That round trip is
 	// what makes the agent conversational: the turn that asked a question recorded it, and the

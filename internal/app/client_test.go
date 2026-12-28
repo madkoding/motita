@@ -38,6 +38,7 @@ func (noopRunner) ResetConversation()                        {}
 func (noopRunner) RunModels(context.Context) (string, error) { return "", nil }
 func (noopRunner) Config() config.Config                     { return config.Default() }
 func (noopRunner) SetReasoning(string)                       {}
+func (noopRunner) SetUltracode(bool)                         {}
 func (noopRunner) SetLLM(string, string)                     {}
 
 // ListSessions is here because checkSession reaches for it: a double that omitted it would take
