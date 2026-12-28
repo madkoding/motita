@@ -48,7 +48,7 @@ func (s *Server) handleTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, msgSessionIntegrated)
 		return
 	}
-	s.startRun(w, r, c, body.Task, schedule.KindTask)
+	s.startRun(w, r, c, c.typed(body.Task), schedule.KindTask)
 }
 
 // handlePlan is the same shape for the read-only planner.
@@ -82,7 +82,11 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	if !s.decodeBody(w, r, &body) {
 		return
 	}
-	d := intent.Classify(body.Task)
+	request, ultra := agent.UltracodeRequest(body.Task)
+	d := intent.Classify(request)
+	if ultra {
+		d = intent.ForUltracode(d)
+	}
 	if strings.TrimSpace(d.Prompt) == "" {
 		writeError(w, http.StatusBadRequest, "the task is empty")
 		return
@@ -94,6 +98,9 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	}
 	d = intent.Refine(r.Context(), d, s.completerOf(c.svc))
 	d, _ = followPlan(c.svc.Transcript(), d)
+	if ultra {
+		c.askUltracode(d.Prompt)
+	}
 	c.stateMu.Lock()
 	prev := c.lastAuto
 	c.lastAuto = d
@@ -104,6 +111,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	}
 	rn, started := s.startNotedRun(c, d.Prompt, d.Kind, "", d.Note(), s.approverFactory(c))
 	if !started {
+		c.forgetUltracode(d.Prompt)
 		writeError(w, http.StatusConflict, c.refusalOfRun())
 		return
 	}
@@ -186,6 +194,7 @@ func (s *Server) startRunWithIntent(
 ) {
 	rn, started := s.startDetachedRun(c, task, kind, intent, s.approverFactory(c))
 	if !started {
+		c.forgetUltracode(task)
 		writeError(w, http.StatusConflict, c.refusalOfRun())
 		return
 	}
@@ -258,6 +267,9 @@ func (s *Server) launchRun(
 	// only record of it was in memory.
 	c.stateMu.Lock()
 	c.lastTask, c.lastKind = task, kind
+	c.lastUltra = c.ultraAsked[task]
+	rn.ultra = c.lastUltra
+	delete(c.ultraAsked, task)
 	c.stateMu.Unlock()
 	s.saveSession(c)
 
@@ -372,6 +384,9 @@ func (s *Server) executeTurn(
 	if rn.quiet {
 		// A scheduled run has nobody to answer a question: it proceeds on its stated assumption.
 		ctx = agent.WithUnattended(ctx)
+	}
+	if rn.ultra {
+		ctx = agent.WithUltracode(ctx)
 	}
 	if kind == schedule.KindPlan {
 		return c.svc.RunPlan(ctx, task, progress)

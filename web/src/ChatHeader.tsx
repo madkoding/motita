@@ -37,6 +37,15 @@ function ModelPill({ config }: { config: ConfigView }) {
       {/* Its own span and flex-none: the model name is what truncates on a narrow
           screen, and the level must survive it. */}
       <span class={`header-reasoning is-${level}`}>{t(level)}</span>
+      {config.ultracode && (
+        <span
+          class="header-reasoning"
+          data-testid="ultracode-on"
+          title={t("Ultracode is on in this session")}
+        >
+          ultracode
+        </span>
+      )}
     </button>
   );
 }

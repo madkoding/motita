@@ -60,6 +60,9 @@ func TestAppRunnerSteersTheLiveAgent(t *testing.T) {
 	if !r.Steer("now") || ag.got != "now" {
 		t.Fatalf("the live agent must take the message, got %q", ag.got)
 	}
+	if r.Steer("ultracode: now this") || ag.got != "now" {
+		t.Fatal("a request with ultracode is a run of its own")
+	}
 	r.live.set(&fakeAgent{})
 	if r.Steer("x") {
 		t.Fatal("an agent that cannot be steered reports false")

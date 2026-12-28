@@ -85,6 +85,9 @@ type Client struct {
 	// noEffort is set once Anthropic has refused the reasoning fields (output_config.effort,
 	// thinking) for the configured model: they are not sent again.
 	noEffort atomic.Bool
+	// noTop is set once the provider has refused the raised level of ultracode (see topeffort.go):
+	// the requests after it ask for the highest level every model takes.
+	noTop atomic.Bool
 	// noSampling is set once the provider has refused a sampling field past temperature (see
 	// refusedSampling): the model's preset then sends only its temperature.
 	noSampling atomic.Bool

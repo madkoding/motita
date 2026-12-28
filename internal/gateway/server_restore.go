@@ -115,6 +115,7 @@ func (s *Server) restoreDefaultSession(rec sessionRecord) {
 	if rec.Reasoning != "" {
 		def.svc.SetReasoning(rec.Reasoning)
 	}
+	def.restoreUltracode(rec)
 }
 
 // restoreSession registers a persisted non-default session with a service built for it, and
@@ -178,6 +179,7 @@ func (s *Server) restoreSession(rec sessionRecord) bool {
 	if rec.Reasoning != "" {
 		svc.SetReasoning(rec.Reasoning)
 	}
+	conv.restoreUltracode(rec)
 	// Restore the workspace directory for project sessions. It is the
 	// worktree when there is one, so the resumed session writes where its
 	// work already is.

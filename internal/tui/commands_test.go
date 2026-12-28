@@ -133,7 +133,7 @@ func TestCompletionsMatchPrefixes(t *testing.T) {
 		{"/se", []string{"/session", "/sessions"}},
 		{"/i", []string{"/init"}},
 		{"/", []string{"/task", "/goal", "/init", "/plan", "/auto", "/models", "/config", "/local", "/git",
-			"/reasoning", "/approvals", "/language", "/find", "/session", "/sessions", "/attach", "/back", "/artifacts",
+			"/reasoning", "/ultracode", "/approvals", "/language", "/find", "/session", "/sessions", "/attach", "/back", "/artifacts",
 			"/agents", "/sidebar", "/new", "/update", "/help", "/quit"}},
 	} {
 		got := completions(tc.typed)

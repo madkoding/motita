@@ -7,6 +7,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { t, tf } from "./i18n";
 import { sessionTitle } from "./appFormat";
+import { ULTRACODE_COST } from "./appConst";
 import type { ConfigView, SessionInfo, SetToast, Toast } from "./appTypes";
 
 // finishedElsewhere returns the sessions that were running in `before` and are not any more,
@@ -111,6 +112,21 @@ export function useOnScreenSync(
       reread(onScreen);
     }
   }, [sessions, onScreen]);
+}
+
+// ultracodeToast says that ultracode was turned on or off in this session, and what it costs.
+export function ultracodeToast(on: boolean): Toast {
+  if (!on) {
+    return {
+      message: t("Ultracode is off: tasks run as usual."),
+      type: "success",
+    };
+  }
+  return {
+    message: t("Ultracode is on in this session"),
+    type: "warning",
+    detail: t(ULTRACODE_COST),
+  };
 }
 
 // modelChangeToast is the warning a model switch earns in this session, or null when it earns

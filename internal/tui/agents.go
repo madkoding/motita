@@ -276,6 +276,12 @@ var activityForms = []struct {
 	{regexp.MustCompile(`^starting with: (.*)$`), "starting with: %s", false},
 	{regexp.MustCompile(`^waiting for (\d+) background agent\(s\)\.\.\.$`),
 		"waiting for %s background agent(s)...", false},
+	{regexp.MustCompile(`^ultracode: (\d+) reviewers are checking the change \((\d+)/(\d+)\)$`),
+		"ultracode: %s reviewers are checking the change (%s/%s)", false},
+	{regexp.MustCompile(`^ultracode: another agent is trying to refute (\d+) findings$`),
+		"ultracode: another agent is trying to refute %s findings", false},
+	{regexp.MustCompile(`^ultracode: (\d+) findings stand; sending the run back \((\d+)/(\d+)\)$`),
+		"ultracode: %s findings stand; sending the run back (%s/%s)", false},
 	{regexp.MustCompile(`^plan ready: (1) steps?$`), "plan ready: %s step", false},
 	{regexp.MustCompile(`^plan ready: (\d+) steps?$`), "plan ready: %s steps", false},
 }
@@ -295,6 +301,9 @@ var activityFixed = map[string]bool{
 	"thinking":                  true,
 	"writing the answer":        true,
 	"waiting for your approval": true,
+	"ultracode: background agents share the work and review it, which uses more tokens":      true,
+	"ultracode needs background agents, and agent.max_parallel is 0: the task runs as usual": true,
+	"ultracode: the review found nothing to fix":                                             true,
 }
 
 // activityText shows an agent's latest phase line in the reader's language. Anything that is not

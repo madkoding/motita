@@ -104,6 +104,11 @@ func (f *fakeService) SetReasoning(level string) {
 	f.cfg.LLM.Reasoning.Level = level
 	f.cfg.LLM.Reasoning.Enabled = level != "off"
 }
+func (f *fakeService) SetUltracode(on bool) {
+	fakeCfgMu.Lock()
+	defer fakeCfgMu.Unlock()
+	f.cfg.Agent.Ultracode = on
+}
 func (f *fakeService) SetLLM(provider, model string) {
 	if provider != "" {
 		f.cfg.LLM.Provider = provider

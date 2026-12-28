@@ -239,7 +239,7 @@ func claudeArgs(
 		// A plain text turn: nothing to serve and nothing to enforce.
 	}
 	if claudeThinks(cfg.Reasoning) {
-		args = append(args, "--effort", cfg.Reasoning.Level)
+		args = append(args, "--effort", cfg.Reasoning.Level) // claude itself lowers a level its model does not have
 	}
 	return append(args, "--disable-slash-commands", "--max-turns", "1", "--permission-mode", "dontAsk",
 		"--no-session-persistence"), files

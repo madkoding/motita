@@ -92,10 +92,18 @@ func isDeepSeekAPI(base string) bool {
 // max: its own API reads medium as high, and the servers that host its open weights (vLLM) refuse
 // medium outright, so a DeepSeek model is asked for high by name.
 func (c *Client) effort() string {
-	if c.cfg.Reasoning.Level == "medium" && isDeepSeekModel(c.cfg.Model) {
-		return "high"
+	level := c.level()
+	if !isDeepSeekModel(c.cfg.Model) {
+		return level
 	}
-	return c.cfg.Reasoning.Level
+	switch level {
+	case "medium":
+		return levelHigh
+	case levelTop:
+		return "max"
+	default:
+		return level
+	}
 }
 
 // thinkingOff tells a DeepSeek model not to think. Its V4 models think by default, at high effort,

@@ -970,6 +970,10 @@ func (t *TUI) statusLines(w int) []string {
 	if t.allowAll.Load() {
 		parts = append(parts, t.color(colWarning, 0, t.tr("every command allowed"))+t.muted(" (/approvals)"))
 	}
+	// Ultracode spends more on every task, so it is said for as long as it does.
+	if cfg.Agent.Ultracode {
+		parts = append(parts, t.color(colAccent, 0, "ultracode")+t.muted(" (/ultracode off)"))
+	}
 	// Work going on in other sessions is said here, where the eye already goes for "what is
 	// running": leaving a session does not stop its run, and a run nobody can see is easy to forget.
 	if label := t.workingLabel(); label != "" {

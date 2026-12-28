@@ -622,7 +622,7 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" \
 | `GET /v1/sessions/{id}/messages` `/report`                                                                     | the transcript, and the conversation so far                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `GET` `PUT /v1/sessions/{id}/plan`                                                                             | the plan the conversation keeps word for word through compactions and restarts (`{"plan"}`; empty drops it)                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `GET /v1/sessions/{id}/config` `/models` `/model-list` `/providers` `/questions` `/skills`                     | the read-only views                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `PATCH /v1/sessions/{id}/config` · `POST …/reasoning` `/reset`                                               | change the provider or the model, the thinking budget, start over                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `PATCH /v1/sessions/{id}/config` · `POST …/reasoning` `/ultracode` `/reset`                                  | change the provider or the model, the thinking budget, ultracode (`{"enabled"}`), start over                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `POST /v1/sessions/{id}/config/reload`                                                                         | apply the configuration file as it is now (what `/config` calls after the setup)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `GET /v1/sessions/{id}/ws`                                                                                     | **WebSocket**: bidirectional, flag-based message protocol (see below)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `GET` `POST /v1/schedules` · `PATCH` `DELETE /v1/schedules/{id}` · `POST …/run`                                | tasks that fire on their own: list, add, pause, retarget, remove, run now                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -903,6 +903,38 @@ can start **background agents** (`spawn_agent`) and collect them later (`wait_ag
 Outside a repository there is nothing to branch, so a background agent runs read-only
 and is good for research and review.
 
+### Ultracode: more eyes on every task
+
+Ultracode trades tokens and time for a result more agents have been on. It is **off by
+default**, and it is a way of working, not one more reasoning level. With it on:
+
+- **The work is shared.** The agent is told to plan a substantial request as a workflow of
+  background agents: some to understand, some to change, some to verify. A question or a
+  small edit is still just done.
+- **The change is reviewed before it is done.** Once the project's checks pass, Motita itself
+  starts three reviewers that did not write it, each looking for one kind of problem (bugs,
+  what the request asked for and is missing, safety), and one more agent that tries to refute
+  what they found. What stands goes back to the agent, which fixes it or says why it does not
+  apply, and a fix is reviewed once more. The result says how many agents looked at it and
+  what was left open.
+- **The model thinks harder.** A session at `high` asks for the level above it for that task.
+  A model that does not have it is asked again at `high`, so any provider works.
+
+Nothing else is widened: the agents follow the same policy, approvals and sandbox, at most
+`agent.max_parallel` at a time. With `0` there are no agents, and the task runs as usual and
+says so.
+
+| To use it | In the terminal | In the browser |
+| --- | --- | --- |
+| In this session | `/ultracode on`, `/ultracode off` (or `/effort ultracode`) | the **Ultracode** box behind the model's name, or the same commands |
+| For one task | `/ultracode <text>`, or the word `ultracode` in the request | the same |
+| In every new session | `agent.ultracode: true` | **Settings → Security → Ultracode in new sessions** |
+
+While it is on, the terminal's top bar and the page's header say `ultracode`. The word counts
+only in what you type: not in backticks, a file name or a longer word, and not in a scheduled
+task, a pull request's comment or a message from another session. Plan mode changes nothing,
+so there it has no effect.
+
 ### Your other computers, from the same page
 
 Every computer running a gateway can be opened from any other one: the sidebar lists them
@@ -1129,6 +1161,7 @@ ports — they are **two views of one conversation**.
 | `/init` | runs a task that reads the project and writes (or fixes) its `AGENTS.md`, which later sessions load |
 | `/models` `/models <id>`                                                           | your provider, your key status and the models it really publishes; with an id, switch to that model for this session                                                                                                                                                                                                                                                              |
 | `/reasoning` `/reasoning <level>`                                                  | choose how hard the model thinks: off, low, medium or high                                                                                                                                                                                                                                                                                                                        |
+| `/ultracode` `/ultracode on` `off` `<text>`                                        | turn ultracode on or off for this session, or run one task with it: background agents share the work and review the result, which spends many more tokens                                                                                                                                                                                                                         |
 | `/agents` or `Ctrl+G`                                                              | open or close the panel of the run's agents: purpose, state, elapsed time, round, tokens, activity                                                                                                                                                                                                                                                                                |
 | `/sidebar` or `Ctrl+B`                                                             | show or hide the side panel: what the model is thinking and the commands it runs                                                                                                                                                                                                                                                                                                  |
 | `/sessions` `/attach <id>` `/back`                                                 | the conversations the gateway holds, move to another one, or back to the one you left last (a run in flight keeps going)                                                                                                                                                                                                                                                          |

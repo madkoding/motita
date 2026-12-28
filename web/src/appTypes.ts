@@ -207,6 +207,8 @@ export interface ConfigView {
   reasoning: string;
   reasoning_enabled: boolean;
   api_key_present: boolean;
+  // Whether the session works with ultracode. Missing from a gateway older than the setting.
+  ultracode?: boolean;
   // Set only on the answer to a model change: "history" when the conversation so far was written
   // with another model, "running" when the turn in flight finishes with the old one.
   warnings?: string[];

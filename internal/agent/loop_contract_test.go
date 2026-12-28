@@ -50,6 +50,12 @@ type scriptServer struct {
 	// audit overrides the criteria audit when set; by default every criterion is met.
 	audit  func(prompt string) string
 	audits int
+	// findings is what an ultracode review sorts its n-th set of reports into, none by default, and
+	// verdicts what is read from the agent that tried to refute them. reviews are the prompts of the
+	// first.
+	findings func(n int) string
+	verdicts func(prompt string) string
+	reviews  []string
 	// synthReply overrides the final answer when set.
 	synthReply string
 	// sse answers a streamed request as a real provider does: the reasoning tokens first,
@@ -91,6 +97,17 @@ func (s *scriptServer) handler(t *testing.T) http.HandlerFunc {
 func (s *scriptServer) reply(t *testing.T, text string) string {
 	var content string
 	switch {
+	case strings.Contains(text, "## REVIEW FINDINGS"):
+		s.reviews = append(s.reviews, text)
+		content = `{"findings":[]}`
+		if s.findings != nil {
+			content = s.findings(len(s.reviews))
+		}
+	case strings.Contains(text, "## REVIEW VERDICTS"):
+		content = `{"verdicts":[]}`
+		if s.verdicts != nil {
+			content = s.verdicts(text)
+		}
 	case strings.Contains(text, "## ANALYSIS OF THE TASK"):
 		s.analyses = append(s.analyses, text)
 		content = `{"kind":"task","understandable":true,"summary":"the work",` +
