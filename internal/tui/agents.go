@@ -136,7 +136,7 @@ func (t *TUI) agentsLinesCapped(max int) []string {
 
 // agentsLines draws the panel at the given width: one row per agent with its state, purpose,
 // elapsed time, tokens and round, its latest activity after it, and, once it has finished, where
-// its work is.
+// its work is. The reviews of an ultracode run go last (agentreviews.go).
 func (t *TUI) agentsLines(width int) []string {
 	head := t.color(colAccent, 0, t.tr("Agents")) + t.muted(" "+glyphMid+" "+t.tr("Ctrl+G or /agents closes"))
 	lines := []string{t.plainLine(clipLine(head, width))}
@@ -147,7 +147,7 @@ func (t *TUI) agentsLines(width int) []string {
 	for _, a := range t.agents {
 		lines = append(lines, t.agentLines(a, width, now)...)
 	}
-	return lines
+	return append(lines, t.reviewLines(width)...)
 }
 
 // agentLines draws one agent of the panel: its row and, once it has finished, the detail row
@@ -158,7 +158,12 @@ func (t *TUI) agentLines(a agent.AgentInfo, width int, now time.Time) []string {
 		where := nonEmpty(a.Branch, firstLine(a.Summary))
 		detail := EscapeControls(strings.TrimSpace(strings.Join(where, " "+glyphMid+" ")))
 		if detail != "" {
-			lines = append(lines, t.plainLine(t.muted(clipLine("  "+detail, width))))
+			more := ""
+			if strings.Contains(strings.TrimSpace(a.Summary), "\n") || visibleLen(detail)+2 > width {
+				more = " " + glyphMid + " " + t.trf("/agents %s reads it all", a.ID)
+			}
+			detail = clipLine("  "+detail, width-visibleLen(more))
+			lines = append(lines, t.plainLine(t.muted(clipLine(detail+more, width))))
 		}
 	}
 	return lines
@@ -280,6 +285,8 @@ var activityForms = []struct {
 		"ultracode: %s reviewers are checking the change (%s/%s)", false},
 	{regexp.MustCompile(`^ultracode: another agent is trying to refute (\d+) findings$`),
 		"ultracode: another agent is trying to refute %s findings", false},
+	{regexp.MustCompile(`^ultracode: the review found nothing to fix, but (\d+) of (\d+) reviewers did not finish$`),
+		"ultracode: the review found nothing to fix, but %s of %s reviewers did not finish", false},
 	{regexp.MustCompile(`^ultracode: (\d+) findings stand; sending the run back \((\d+)/(\d+)\)$`),
 		"ultracode: %s findings stand; sending the run back (%s/%s)", false},
 	{regexp.MustCompile(`^plan ready: (1) steps?$`), "plan ready: %s step", false},

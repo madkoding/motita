@@ -261,6 +261,73 @@ check(
 );
 
 check(
+  "the agents drawer says how each finding of a review ended",
+  async (page) => {
+    const id = await newSession("Reviewed");
+    const row = {
+      state: "passed",
+      started: "2026-01-01T00:00:00Z",
+      finished: "2026-01-01T00:01:00Z",
+      elapsed_ms: 60000,
+      tokens: { input: 1000, output: 100 },
+      calls: 1,
+    };
+    const finding = {
+      title:
+        "the total is wrong when the list of prices is empty, and nothing says so to whoever reads it",
+      file: "internal/cart/total.go:41",
+      severity: "high",
+      detail: "Total([]) returns 1",
+      found_by: ["correctness"],
+      outcome: "not_checked_again",
+    };
+    const reviews = [
+      {
+        round: 1,
+        done: true,
+        reviewers: 3,
+        missing: ["safety"],
+        edited: true,
+        findings: [finding, { title: "no test", outcome: "fixed" }],
+      },
+    ];
+    await page.route(`**/v1/sessions/${id}/agents`, (route) =>
+      route.fulfill({
+        json: {
+          agents: [
+            { ...row, id: "main", purpose: "add a cart", reviews },
+            { ...row, id: "a1", parent: "main", purpose: "review it" },
+          ],
+        },
+      }),
+    );
+    await open(page, id);
+    await page.getByRole("button", { name: "AGENTS" }).click();
+    const panel = page.locator("#agents-panel");
+    await panel.getByText("did not finish: safety").waitFor();
+    await panel.getByText("fixed", { exact: true }).waitFor();
+    // How it ended stays in view beside a long title.
+    const outcome = panel.getByText("not checked again");
+    await outcome.waitFor();
+    // The drawer slides in: it is measured once it is still.
+    await until("the outcome inside the panel", async () => {
+      const box = await outcome.boundingBox();
+      const frame = await panel.boundingBox();
+      return (
+        box.x >= frame.x &&
+        box.x + box.width <= frame.x + frame.width &&
+        box.x + box.width <= page.viewportSize().width
+      );
+    });
+    const detail = panel.getByText("Total([]) returns 1");
+    assert.ok(!(await detail.isVisible()), "the detail starts folded");
+    await panel.getByText(finding.title).click();
+    await detail.waitFor();
+    await panel.getByText("found by: correctness").waitFor();
+  },
+);
+
+check(
   "a message that could not be sent comes back to be sent again",
   async (page) => {
     const id = await newSession("Offline");

@@ -337,6 +337,7 @@ const PROGRESS_LINES = [
   "ultracode: {n} reviewers are checking the change ({a}/{b})",
   "ultracode: another agent is trying to refute {n} findings",
   "ultracode: the review found nothing to fix",
+  "ultracode: the review found nothing to fix, but {a} of {b} reviewers did not finish",
   "ultracode: {n} findings stand; sending the run back ({a}/{b})",
   "attempt failed: {x}",
   "the run was cancelled",

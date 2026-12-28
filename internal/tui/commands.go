@@ -70,7 +70,8 @@ var commands = []Command{
 	{Name: "/back", Help: "go back to the conversation you left last", Group: "session"},
 	{Name: "/artifacts", Help: "files the agent saved: list, show one, or save it here", Arg: "[name | save name]",
 		Group: "session"},
-	{Name: "/agents", Help: "show or hide the run's agents: purpose, time, tokens", Group: "session"},
+	{Name: "/agents", Help: "the run's agents, or one or their review in full", Arg: "[id | review]",
+		Group: "session"},
 	{Name: "/sidebar", Help: "show or hide the side panel: thinking and commands", Group: "session"},
 	{Name: "/new", Help: "start a fresh conversation", Group: "session"},
 	{Name: "/update", Help: "install the newest motita release", Group: "action"},
@@ -211,8 +212,8 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 		t.toggleSidebar()
 		return false
 	},
-	"/agents": func(t *TUI, _ context.Context, _ string) bool {
-		t.toggleAgents()
+	"/agents": func(t *TUI, _ context.Context, arg string) bool {
+		t.agentsCommand(arg)
 		return false
 	},
 	"/artifacts": func(t *TUI, ctx context.Context, arg string) bool {

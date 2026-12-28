@@ -76,6 +76,9 @@ type ultraRun struct {
 	// open is what the last review confirmed and handed back, and tree the state it was found in.
 	open []ultraFinding
 	tree string
+	// log is every review as a person sees it (ultrareview.go), and seen the tree the last one read.
+	log  []ReviewInfo
+	seen string
 	// late says the change was edited after its last review, and missed that a review had no
 	// reviewer who finished.
 	late, missed bool
@@ -87,8 +90,13 @@ type ultraFinding struct {
 	File     string `json:"file"`
 	Severity string `json:"severity"`
 	Detail   string `json:"detail"`
-	// unchecked says no second agent confirmed it.
-	unchecked bool
+	// Reviewers are the reviewers whose reports describe it, by their lens.
+	Reviewers []string `json:"reviewers"`
+	// unchecked says no second agent confirmed it, fell that one refuted it, and why what it said.
+	unchecked, fell bool
+	why             string
+	// at is its place among the findings of its review in the log.
+	at int
 }
 
 // line is the finding as an agent is given it.
@@ -112,6 +120,12 @@ func (f ultraFinding) line() string {
 type (
 	ultraFindings struct {
 		Findings []ultraFinding `json:"findings"`
+		// Earlier is what the reports say of the findings of the review before this one.
+		Earlier []struct {
+			Number int    `json:"number"`
+			Fixed  bool   `json:"fixed"`
+			Why    string `json:"why"`
+		} `json:"earlier"`
 	}
 	ultraVerdicts struct {
 		Verdicts []struct {
@@ -125,7 +139,10 @@ type (
 var (
 	ultraFindingsSchema = json.RawMessage(`{"type":"object","properties":{"findings":{"type":"array","items":` +
 		`{"type":"object","properties":{"title":{"type":"string"},"file":{"type":"string"},"severity":` +
-		`{"type":"string"},"detail":{"type":"string"}},"required":["title","detail"]}}},"required":["findings"]}`)
+		`{"type":"string"},"detail":{"type":"string"},"reviewers":{"type":"array","items":{"type":"string"}}},` +
+		`"required":["title","detail"]}},"earlier":{"type":"array","items":{"type":"object","properties":` +
+		`{"number":{"type":"integer"},"fixed":{"type":"boolean"},"why":{"type":"string"}},` +
+		`"required":["number","fixed"]}}},"required":["findings"]}`)
 	ultraVerdictsSchema = json.RawMessage(`{"type":"object","properties":{"verdicts":{"type":"array","items":` +
 		`{"type":"object","properties":{"number":{"type":"integer"},"stands":{"type":"boolean"},"why":` +
 		`{"type":"string"}},"required":["number","stands"]}}},"required":["verdicts"]}`)
@@ -140,8 +157,9 @@ var (
 		"summaries, matters of taste, and anything a report itself says is fine or could not be shown. Add nothing of " +
 		"your own.\n\nReturn a JSON object with this exact shape, with an empty list when nothing is wrong:\n" +
 		`{"findings": [{"title": "the defect in one line", "file": "path:line, when named", "severity": ` +
-		`"high, medium or low", "detail": "how it fails and what shows it"}]}` +
-		"\n\n## THE REPORTS\n{{reports}}\n"}
+		`"high, medium or low", "detail": "how it fails and what shows it", "reviewers": ["the headings of the ` +
+		`reports that describe it"]}]}` +
+		"{{earlier}}\n\n## THE REPORTS\n{{reports}}\n"}
 	ultraVerdictsPrompt = config.Template{User: "## REVIEW VERDICTS\n\n" +
 		"An agent tried to refute the numbered findings below. For each number, say whether its report leaves the " +
 		"finding standing. A finding falls only when the report shows why it is wrong; one the report does not " +
@@ -274,19 +292,28 @@ func (a *Agent) ultraReview(ctx context.Context, request, claim string, from *st
 	tree, _ := verdictFingerprint(ctx, a.cfg.Agent.WorkspaceDir)
 	if u.rounds > 0 && tree != "" && tree == u.tree {
 		// It was handed the findings and changed nothing: it has said why, and the result names them.
+		a.ultraClose(FindingOpen, false)
 		return ""
 	}
 	if u.rounds >= ultraReviewRounds {
 		u.late, u.open = true, nil
+		a.ultraClose(FindingNotChecked, true)
 		return ""
 	}
 	u.rounds++
+	u.seen, u.log = tree, append(u.log, ReviewInfo{Round: u.rounds, Reviewers: len(ultraLenses)})
 	reports := a.ultraReviewers(ctx, request, claim)
 	if len(reports) == 0 {
 		u.missed, u.open = true, nil
+		a.ultraReviewed()
 		return ""
 	}
 	u.open, u.tree = a.ultraStanding(ctx, request, reports), tree
+	a.ultraReviewed()
+	if missing := len(u.log[len(u.log)-1].Missing); len(u.open) == 0 && missing > 0 {
+		a.report("ultracode: the review found nothing to fix, but %d of %d reviewers did not finish", missing, len(ultraLenses))
+		return ""
+	}
 	if len(u.open) == 0 {
 		a.report("ultracode: the review found nothing to fix")
 		return ""
@@ -304,17 +331,20 @@ func (a *Agent) ultraReviewers(ctx context.Context, request, claim string) []str
 		pieces = append(pieces, ultraPiece{
 			purpose: "review the change for " + lens.name,
 			brief: "Review a change another agent made. Look ONLY for " + lens.looksFor + ".\n\n" +
-				a.ultraChange(request, claim) +
+				a.ultraChange(request, claim) + ultraEarlierBrief(a.ultra.open) +
 				"\nReport each defect with its file and line, how it fails, and the code or output that shows it. A " +
 				"defect you cannot show is not one: leave it out. When there is none, say that you found none.",
 		})
 	}
-	var reports []string
+	var reports, missing []string
 	for i, c := range a.ultraAgents(ctx, pieces) {
-		if c != nil {
-			reports = append(reports, "### "+ultraLenses[i].name+"\n"+ultraReport(c.result))
+		if c == nil {
+			missing = append(missing, ultraLenses[i].name)
+			continue
 		}
+		reports = append(reports, "### "+ultraLenses[i].name+"\n"+ultraReport(c.result))
 	}
+	a.ultraLog(func(r *ReviewInfo) { r.Missing = missing })
 	return reports
 }
 
@@ -364,10 +394,14 @@ func (a *Agent) ultraAgents(ctx context.Context, pieces []ultraPiece) []*subagen
 				a.log.Warn("ultracode: a reviewer could not be started", "purpose", pieces[i].purpose, "error", err)
 				continue
 			}
-			a.ultra.agents++
 			out[i] = c
 		}
 		a.ultraWait(ctx, out[first:last])
+		for _, c := range out[first:last] {
+			if c != nil {
+				a.ultra.agents++
+			}
+		}
 	}
 	return out
 }
@@ -412,21 +446,32 @@ func (a *Agent) ultraWait(ctx context.Context, agents []*subagent) {
 func (a *Agent) ultraStanding(ctx context.Context, request string, reports []string) []ultraFinding {
 	var found ultraFindings
 	text := strings.Join(reports, "\n")
-	err := a.ultraAsk(ctx, ultraFindingsPrompt, map[string]string{"reports": text}, ultraFindingsSchema, &found)
-	if err != nil {
+	vars := map[string]string{"reports": text, "earlier": ultraEarlierAsk(a.ultra.open)}
+	if err := a.ultraAsk(ctx, ultraFindingsPrompt, vars, ultraFindingsSchema, &found); err != nil {
 		a.log.Warn("ultracode: the reviews could not be sorted; handing them on as written", "error", err)
-		return []ultraFinding{{Title: "the reviewers' reports, as written", Detail: text, unchecked: true}}
+		out := []ultraFinding{{Title: "the reviewers' reports, as written", Detail: text, unchecked: true}}
+		a.ultraShow(out, nil)
+		return out
 	}
-	var out []ultraFinding
+	var out, over []ultraFinding
 	for _, f := range found.Findings {
-		if strings.TrimSpace(f.Title) != "" && len(out) < maxUltraFindings {
+		switch {
+		case strings.TrimSpace(f.Title) == "":
+		case len(out) < maxUltraFindings:
+			f.at = len(out)
 			out = append(out, f)
+		case len(over) < maxUltraFindings:
+			over = append(over, f)
 		}
 	}
+	a.ultraEarlier(found)
 	if len(out) == 0 {
 		return nil
 	}
-	return a.ultraRefute(ctx, request, out)
+	a.ultraShow(out, over)
+	standing := a.ultraRefute(ctx, request, out)
+	a.ultraRule(out)
+	return standing
 }
 
 // ultraRefute has one more agent try to prove the findings wrong, and returns the ones that stand.
@@ -435,42 +480,39 @@ func (a *Agent) ultraRefute(ctx context.Context, request string, found []ultraFi
 	for i := range found {
 		found[i].unchecked = true
 	}
-	var list strings.Builder
-	for i, f := range found {
-		fmt.Fprintf(&list, "%d. %s\n", i+1, f.line())
-	}
+	list := ultraList(found)
 	c := a.ultraAgents(ctx, []ultraPiece{{
 		purpose: "try to refute the review's findings",
 		brief: "Reviewers reported the findings below about a change another agent made. Try to prove each one WRONG: " +
 			"read the code it names and what calls it, and run what shows it. Say, for every number, whether it stands " +
 			"or falls and what shows it. A finding that is only possible in theory, that was there before the change, " +
-			"or that the request asked for, falls.\n\n## Findings\n" + list.String() + "\n" +
+			"or that the request asked for, falls.\n\n## Findings\n" + list + "\n" +
 			a.ultraChange(request, ""),
 	}})[0]
 	if c == nil {
 		return found
 	}
 	var said ultraVerdicts
-	vars := map[string]string{"findings": list.String(), "report": ultraReport(c.result)}
+	vars := map[string]string{"findings": list, "report": ultraReport(c.result)}
 	if err := a.ultraAsk(ctx, ultraVerdictsPrompt, vars, ultraVerdictsSchema, &said); err != nil {
 		a.log.Warn("ultracode: the verdicts could not be read; every finding stands", "error", err)
 		return found
 	}
-	fell := map[int]bool{}
 	for _, v := range said.Verdicts {
 		if v.Number < 1 || v.Number > len(found) {
 			continue
 		}
-		found[v.Number-1].unchecked = false
+		f := &found[v.Number-1]
+		f.unchecked, f.why = false, v.Why
 		if !v.Stands {
-			fell[v.Number-1] = true
-			a.log.Info("ultracode: a finding was refuted", "finding", truncate(found[v.Number-1].Title, 160),
+			f.fell = true
+			a.log.Info("ultracode: a finding was refuted", "finding", truncate(f.Title, 160),
 				"why", truncate(v.Why, 160))
 		}
 	}
 	var standing []ultraFinding
-	for i, f := range found {
-		if !fell[i] {
+	for _, f := range found {
+		if !f.fell {
 			standing = append(standing, f)
 		}
 	}
@@ -511,15 +553,20 @@ func (a *Agent) ultraVerdict() string {
 	if u == nil || u.rounds == 0 {
 		return ""
 	}
-	switch {
-	case u.missed:
+	if u.missed {
 		return "; ultracode: NOT reviewed, no reviewer finished"
+	}
+	said := fmt.Sprintf("; ultracode: reviewed by %d agents", u.agents)
+	switch {
 	case len(u.open) > 0:
-		return fmt.Sprintf("; ultracode: %d review findings left open, the first: %s", len(u.open),
+		said = fmt.Sprintf("; ultracode: %d review findings left open, the first: %s", len(u.open),
 			truncate(collapse(u.open[0].Title), 120))
 	case u.late:
-		return fmt.Sprintf("; ultracode: reviewed by %d agents, but not again after the last fixes", u.agents)
-	default:
-		return fmt.Sprintf("; ultracode: reviewed by %d agents", u.agents)
+		said += ", but not again after the last fixes"
 	}
+	// A review one of them did not finish is not a whole one.
+	if missing := u.log[len(u.log)-1].Missing; len(missing) > 0 {
+		said += "; did not finish: " + strings.Join(missing, ", ")
+	}
+	return said
 }

@@ -247,13 +247,15 @@ task differs in three places. Its background agents and its subtasks do not:
   agents (correctness, completeness, safety) read the change against a snapshot of the tree the task
   began with, their reports are sorted into at most 8 findings, and one more agent tries to refute them.
   What stands goes back to the run. A change is reviewed at most twice, and not again while it stays as
-  it was. A reviewer that fails, or takes longer than `sandbox.check_timeout`, is left out, and a review
-  nobody finished is named in the result, never taken as clean.
+  it was. The second review is also told what the first one handed back, and says of each whether it is
+  gone. A reviewer that fails, or takes longer than `sandbox.check_timeout`, is left out and named in
+  the result, and a review nobody finished is never taken as clean.
 - A session whose `llm.reasoning` level is `high` asks for `xhigh` (`max` on DeepSeek), its agents
   included; a provider that refuses it is asked again at `high`, and at `high` from then on. Other
   levels stay as they are, and so do the short calls of the `summary` kind.
 
-The result's reason names the review: how many agents looked, and what was left open. The review runs
+The result's reason names the review: how many agents looked, what was left open and who did not finish.
+Every finding and how it ended travels with the run's agents (`reviews`, below). The review runs
 on the `review` model and the `strong` tier when the `models` block assigns them.
 
 ### Direct mode
@@ -1518,7 +1520,15 @@ of its actions as a JSON list, sent when there are two or more. Each entry of th
 | `tokens`               | `input`, `output`, `cache_read`, `cache_write`, as the provider reported them.      |
 | `calls`, `round`       | Model calls made, and the round it is on.                                           |
 | `activity`             | Its latest progress line.                                                           |
-| `branch`, `summary`    | Where its work is and what it says it did, once it finished.                        |
+| `branch`, `summary`    | Where its work is and what it says it did, once it finished (2000 bytes at most).   |
+| `reviews`              | On the main agent, the [ultracode](#ultracode) reviews of its change, oldest first. |
+
+A review has its `round`, whether it is `done`, how many `reviewers` it had and which are `missing`
+(they did not finish: `correctness`, `completeness`, `safety`), `edited` when the change was edited
+after it and not reviewed again, and its `findings`: `title`, `file`, `severity`, `detail`, `found_by`
+(the reviewers), `why` (what the agent that ruled on it said), `unchecked` (no second agent confirmed
+it) and `outcome`: `checking`, `refuted`, `not_passed_on`, `sent_back`, `fixed` (the next review found
+it gone), `found_again`, `not_checked_again` or `open`. Known shapes of secrets are masked in them.
 
 The session list counts them too: `agents_running` is how many background agents (the
 main one aside) are working right now. In the terminal, the status row shows the count and

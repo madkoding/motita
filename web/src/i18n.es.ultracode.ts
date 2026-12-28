@@ -22,8 +22,35 @@ const ultracode: Record<string, string> = {
     "ultracode: otro agente intenta refutar {n} hallazgos",
   "ultracode: the review found nothing to fix":
     "ultracode: la revisión no encontró nada que arreglar",
+  "ultracode: the review found nothing to fix, but {a} of {b} reviewers did not finish":
+    "ultracode: la revisión no encontró nada que arreglar, pero {a} de {b} revisores no terminaron",
   "ultracode: {n} findings stand; sending the run back ({a}/{b})":
     "ultracode: {n} hallazgos siguen en pie; la tarea vuelve a trabajarlos ({a}/{b})",
+  // What the reviews found, in the agents drawer (AgentReviews.tsx).
+  "Review {n}": "Revisión {n}",
+  "1 finding": "1 hallazgo",
+  "{n} findings": "{n} hallazgos",
+  "the reviewers are reading": "los revisores están leyendo",
+  "NOT reviewed: no reviewer finished": "SIN revisar: ningún revisor terminó",
+  "nothing found": "no se encontró nada",
+  "nothing found by the ones that finished":
+    "los que terminaron no encontraron nada",
+  "did not finish: {who}": "no terminó: {who}",
+  "the change was edited after it": "el cambio se editó después",
+  correctness: "corrección",
+  completeness: "completitud",
+  safety: "seguridad",
+  "being checked": "en comprobación",
+  refuted: "refutado",
+  "not passed on": "no se envió",
+  "sent back to be fixed": "devuelto para corregir",
+  fixed: "corregido",
+  "found again": "encontrado otra vez",
+  "not checked again": "sin volver a comprobar",
+  "left open": "quedó abierto",
+  "found by: {who}": "encontrado por: {who}",
+  "no second agent confirmed it": "ningún segundo agente lo confirmó",
+  "why: {text}": "por qué: {text}",
 };
 
 export default ultracode;

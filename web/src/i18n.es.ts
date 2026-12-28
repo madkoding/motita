@@ -550,8 +550,8 @@ const first: Record<string, string> = {
   set: "configurada",
   "show or hide the run's agents":
     "muestra u oculta los agentes de la ejecución",
-  "show or hide the run's agents: purpose, time, tokens":
-    "muestra u oculta los agentes de la ejecución: propósito, tiempo, tokens",
+  "the run's agents, or one or their review in full":
+    "los agentes de la ejecución, o uno o su revisión completos",
   "skill-toggle|off": "desactivar",
   "skill-toggle|on": "activar",
   "skill|off": "desactivada",

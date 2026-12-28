@@ -118,6 +118,31 @@ export interface AgentInfo {
   activity?: string;
   branch?: string;
   summary?: string;
+  // The ultracode reviews of the run's change, on the main agent's row.
+  reviews?: AgentReview[];
+}
+
+// AgentReview is one review of a run's change (agent.ReviewInfo). missing are the reviewers that did
+// not finish: with any there, one that found nothing is not a clean one.
+export interface AgentReview {
+  round: number;
+  done: boolean;
+  reviewers: number;
+  missing?: string[];
+  edited?: boolean;
+  findings?: ReviewFinding[];
+}
+
+// ReviewFinding is one problem a review found, and what became of it (see AgentReviews.tsx).
+export interface ReviewFinding {
+  title: string;
+  file?: string;
+  severity?: string;
+  detail?: string;
+  found_by?: string[];
+  outcome: string;
+  why?: string;
+  unchecked?: boolean;
 }
 
 // NestedRepo is a git repository found inside a project's folder, by its path in it.

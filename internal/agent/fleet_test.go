@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -185,4 +186,17 @@ func TestANilFleetIsANoOp(t *testing.T) {
 	}
 	f.close()
 	(&Agent{}).noteRound(3)
+}
+
+// A finished agent's account is read in full by a person: secrets are masked in it, and it is long
+// enough for a report.
+func TestASummaryIsMaskedAndKeptWhole(t *testing.T) {
+	f := newFleet(nil)
+	defer f.close()
+	m := f.add("main", "a1", "look", "")
+	f.finish(m, AgentPassed, "found ghp_abcdefghijklmnopqrstuvwxyz0123\n"+strings.Repeat("y", 1500))
+	got := f.Snapshot()[0].Summary
+	if !strings.HasPrefix(got, "found [REDACTED]\n") || !strings.HasSuffix(got, "yyy") {
+		t.Errorf("summary %q", got)
+	}
 }
