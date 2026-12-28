@@ -31,7 +31,9 @@ func (s *Server) handleSteer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, msgSessionIntegrated)
 		return
 	}
-	if rn, busy := c.currentRun(); busy {
+	// A request with ultracode is a task to run with it: the turn in flight was started without.
+	body.Task = c.typed(body.Task)
+	if rn, busy := c.currentRun(); busy && !c.ultracodeAsked(body.Task) {
 		if st, ok := c.svc.(steerer); ok && st.Steer(body.Task) {
 			rn.progress()("you: %s", strings.TrimSpace(body.Task))
 			writeJSON(w, http.StatusAccepted, map[string]any{"steered": true, "queued": false, "started": false})

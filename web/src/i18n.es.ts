@@ -14,6 +14,7 @@ import automode from "./i18n.es.automode.ts";
 import terminal from "./i18n.es.terminal.ts";
 import speechService from "./i18n.es.speechservice.ts";
 import pinnedPlan from "./i18n.es.pinnedplan.ts";
+import ultracode from "./i18n.es.ultracode.ts";
 import memoryKinds from "./i18n.es.memorykinds.ts";
 import signin from "./i18n.es.signin.ts";
 import local from "./i18n.es.local.ts";
@@ -1007,6 +1008,7 @@ const es: Record<string, string> = {
   ...secrets,
   ...inference,
   ...pinnedPlan,
+  ...ultracode,
   ...memoryKinds,
   ...signin,
   ...local,

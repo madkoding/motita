@@ -25,6 +25,7 @@ import (
 var _ interface {
 	Config() config.Config
 	SetReasoning(string)
+	SetUltracode(bool)
 	SetLLM(string, string)
 	SetWorkspace(string)
 	GenerateTitle(context.Context, string) string
@@ -134,9 +135,10 @@ func TestAServerWithoutAKeyTellsTheClientThereIsNoKey(t *testing.T) {
 // pass whether the client re-read the level or not.
 type reasoningService struct {
 	fakeService
-	mu    sync.Mutex
-	level string
-	model string
+	mu        sync.Mutex
+	level     string
+	ultracode bool
+	model     string
 }
 
 func (r *reasoningService) Config() config.Config {
@@ -145,6 +147,7 @@ func (r *reasoningService) Config() config.Config {
 	cfg := config.Default()
 	cfg.LLM.Reasoning.Level = r.level
 	cfg.LLM.Model = r.model
+	cfg.Agent.Ultracode = r.ultracode
 	return cfg
 }
 
@@ -158,6 +161,12 @@ func (r *reasoningService) SetReasoning(level string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.level = level
+}
+
+func (r *reasoningService) SetUltracode(on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ultracode = on
 }
 
 func (r *reasoningService) SetWorkspace(dir string) {}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/madkoding/motita/internal/config"
 	"github.com/madkoding/motita/internal/llm"
@@ -130,6 +131,26 @@ func (r *AppRunner) roleEngine(role string) *llm.Client {
 		return nil
 	}
 	return e
+}
+
+// raised is roleEngine or tierEngine for a turn with ultracode on: every engine but the one of the
+// short calls (summary) thinks at the level above high, when it was at high. Each engine is raised
+// once, so what one learns of its provider holds for the turn.
+func raised(engineOf func(string) *llm.Client) func(string) *llm.Client {
+	var mu sync.Mutex
+	made := map[*llm.Client]*llm.Client{}
+	return func(name string) *llm.Client {
+		e := engineOf(name)
+		if e == nil || name == config.TaskSummary {
+			return e
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if made[e] == nil {
+			made[e] = e.Raised()
+		}
+		return made[e]
+	}
 }
 
 // tierEngine is the engine of a model tier (cheap or strong), nil when the models block assigns

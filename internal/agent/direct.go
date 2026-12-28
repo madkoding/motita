@@ -339,10 +339,14 @@ func (r *directRun) answer(text string) bool {
 	if !v.Pass {
 		return r.refused(v.Reason, gateFeedback(v))
 	}
+	if note := a.ultraReview(r.ctx, r.t.Description, text, r.from); note != "" {
+		r.talk.Append(llm.Message{Role: "user", Content: note})
+		return false
+	}
 	if !r.finalAction() {
 		return r.refused(r.res.Reason, r.res.Reason+"\nFix what stopped it, then answer again.")
 	}
-	r.res.Pass, r.res.Reason = true, v.Reason+r.mem.unproven()
+	r.res.Pass, r.res.Reason = true, v.Reason+r.mem.unproven()+a.ultraVerdict()
 	a.report("task finished: %s", v.Reason)
 	r.account(v)
 	return true

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/madkoding/motita/internal/agent"
 	"github.com/madkoding/motita/internal/intent"
 )
 
@@ -53,9 +54,11 @@ var commands = []Command{
 	{Name: "/local", Help: "the local model on this GPU: install, start, stop, delete", Arg: "[step]",
 		Group: "mode"},
 	{Name: "/git", Help: "connect GitHub, GitLab or a git server of your own", Arg: "[connect]", Group: "mode"},
-	{Name: "/reasoning", Aliases: []string{"/r", "/think"}, Help: "how hard the model thinks: off, low, medium, high",
-		Arg:   "[level]",
-		Group: "mode"},
+	{Name: "/reasoning", Aliases: []string{"/r", "/think", "/effort"},
+		Help: "how hard the model thinks: off, low, medium, high",
+		Arg:  "[level]", Group: "mode"},
+	{Name: "/ultracode", Help: "agents share the work and review it: on, off or one task",
+		Arg: "[on | off | text]", Group: "mode"},
 	{Name: "/approvals", Help: "ask before commands, or allow them all",
 		Arg: "[ask | all]", Group: "mode"},
 	{Name: "/language", Aliases: []string{"/lang"}, Help: "the interface's language: en, es or auto",
@@ -118,7 +121,11 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 			return false
 		}
 		t.setScreen(ScreenTask)
-		t.runTask(ctx, "/goal "+strings.TrimSpace(arg))
+		goal, ultra := agent.UltracodeRequest("/goal " + strings.TrimSpace(arg))
+		if ultra {
+			ctx = agent.WithUltracode(ctx)
+		}
+		t.runTask(ctx, goal)
 		return false
 	},
 	"/models": func(t *TUI, ctx context.Context, arg string) bool {
@@ -158,6 +165,10 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 	},
 	"/reasoning": func(t *TUI, _ context.Context, arg string) bool {
 		t.reasoningCommand(arg)
+		return false
+	},
+	"/ultracode": func(t *TUI, ctx context.Context, arg string) bool {
+		t.ultracodeCommand(ctx, arg)
 		return false
 	},
 	"/language": func(t *TUI, _ context.Context, arg string) bool {

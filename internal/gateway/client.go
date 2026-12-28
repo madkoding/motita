@@ -326,6 +326,17 @@ func (c *Client) SetReasoning(level string) {
 	c.mu.Unlock()
 }
 
+// SetUltracode turns ultracode on or off for this conversation on the gateway, and drops the cached
+// configuration like SetReasoning.
+func (c *Client) SetUltracode(on bool) {
+	ctx, cancel := oneShot()
+	defer cancel()
+	_ = c.postJSON(ctx, c.scoped("/ultracode"), map[string]bool{"enabled": on}, nil)
+	c.mu.Lock()
+	c.hasCfg = false
+	c.mu.Unlock()
+}
+
 // SetLLM changes the provider and/or model on the gateway and refreshes the cache.
 // An empty argument means "leave unchanged" on the server side.
 func (c *Client) SetLLM(provider, model string) {
@@ -529,6 +540,10 @@ func (c *Client) RunPlan(ctx context.Context, prompt string, progress func(strin
 
 // RunTask runs a task and returns the summary, streaming the progress lines.
 func (c *Client) RunTask(ctx context.Context, task string, progress func(string, ...any)) (string, error) {
+	if agent.UltracodeAsked(ctx) {
+		// The gateway reads this from the request itself, like the page's.
+		task = agent.UltracodeCommand + " " + task
+	}
 	return c.run(ctx, c.Session(), "/task", map[string]any{"task": task}, progress)
 }
 

@@ -547,6 +547,7 @@ func (answerRunner) ResetConversation()                        {}
 func (answerRunner) RunModels(context.Context) (string, error) { return "", nil }
 func (answerRunner) Config() config.Config                     { return config.Default() }
 func (answerRunner) SetReasoning(string)                       {}
+func (answerRunner) SetUltracode(bool)                         {}
 func (answerRunner) SetLLM(string, string)                     {}
 
 // TestConnectWithAPromptReportsAFailedAnswer: a script needs a NON-ZERO exit when the question

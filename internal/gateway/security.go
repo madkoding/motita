@@ -70,6 +70,9 @@ type securityView struct {
 	// Direct says a task runs as one conversation with native tools, like a coding agent
 	// (agent.direct), instead of the phased loop.
 	Direct bool `json:"direct"`
+	// Ultracode says a new session starts with ultracode on (agent.ultracode). Each session turns it
+	// on or off for itself.
+	Ultracode bool `json:"ultracode"`
 	// NoNewPrivs says the gateway itself runs with NO_NEW_PRIVS, which every command inherits: sudo
 	// cannot work, approved or not. NoNewPrivsHint is the exact fix.
 	NoNewPrivs     bool   `json:"no_new_privs,omitempty"`
@@ -96,8 +99,11 @@ type securityChange struct {
 	DesktopControl *bool `json:"desktop_control"`
 	// Direct turns direct mode on or off. It changes how the agent works, not what it may do, so
 	// it needs no confirm.
-	Direct  *bool `json:"direct"`
-	Confirm bool  `json:"confirm"`
+	Direct *bool `json:"direct"`
+	// Ultracode is whether new sessions start with it. It spends more, and widens nothing the agent
+	// may do, so it needs no confirm either.
+	Ultracode *bool `json:"ultracode"`
+	Confirm   bool  `json:"confirm"`
 }
 
 // widens says whether the change turns off asking or the network isolation, or turns on applying
@@ -137,7 +143,7 @@ func (c securityChange) refusal(mode string) string {
 	case c.empty(mode):
 		return "send disk_access (workspace or full), ask_unconfined_runs, isolate_network, " +
 			"auto_apply_suggestions, approve_all_commands, approval_timeout_minutes, desktop_control, direct, " +
-			"or several"
+			"ultracode, or several"
 	case c.badApprovalTimeout():
 		return fmt.Sprintf("approval_timeout_minutes must be between 0 and %d", maxApprovalMinutes)
 	case mode != "" && !config.ValidDiskAccess(mode):
@@ -201,6 +207,7 @@ var (
 	setApprovalTimeout   = config.Tx.SetApprovalTimeout
 	setDesktopControl    = config.Tx.SetDesktopControl
 	setDirect            = config.Tx.SetDirect
+	setUltracode         = config.Tx.SetUltracode
 	desktopProbe         = probeDesktop
 	confinementAvailable = sandbox.ConfinementAvailable
 	networkAvailable     = sandbox.NetworkIsolationAvailable
@@ -259,6 +266,7 @@ func (s *Server) writeSecurity(w http.ResponseWriter) {
 	}
 	view.DesktopControl = cfg.Agent.DesktopControl
 	view.Direct = cfg.Agent.Direct
+	view.Ultracode = cfg.Agent.Ultracode
 	if err := desktopProbe(); err != nil {
 		view.DesktopReason = err.Error()
 	}
@@ -344,6 +352,7 @@ func (c securityChange) toggles() []toggle {
 		{c.DesktopControl, setDesktopControl, applyDesktopControl,
 			"the agent's control of this computer's desktop", "desktop_control"},
 		{c.Direct, setDirect, applyDirect, "direct mode", "direct"},
+		{c.Ultracode, setUltracode, keepOpenSessions, "ultracode in new sessions", "ultracode"},
 	}
 }
 
@@ -383,7 +392,14 @@ func (s *Server) startingDiskAccess(svc Service) {
 		applyApproveAll(svc, cfg.Agent.ApproveAllCommands)
 		applyDesktopControl(svc, cfg.Agent.DesktopControl)
 		applyDirect(svc, cfg.Agent.Direct)
+		svc.SetUltracode(cfg.Agent.Ultracode)
 	}
+}
+
+// keepOpenSessions hands a choice to no conversation: it says how new ones start, and each open one
+// keeps what the person chose in it.
+func keepOpenSessions(Service, bool) {
+	// Nothing to hand over: startingDiskAccess gives it to the next conversation.
 }
 
 // applyDirect gives svc the direct-mode choice, when it can take one.
