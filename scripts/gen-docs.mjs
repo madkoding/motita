@@ -101,7 +101,7 @@ ${flow("How a task runs", [["You ask", "Type a task in Task mode"], ["It works",
 <tr><td><code>/config</code></td><td>Run the setup again.</td></tr>
 <tr><td><code>/models</code></td><td>List and switch the model for this conversation.</td></tr>
 <tr><td><code>/sessions</code>, <code>/attach</code>, <code>/new</code>, <code>/back</code></td><td>See, join, open and leave conversations. A run keeps going while you look at another one.</td></tr>
-<tr><td><code>/agents</code> (<kbd>Ctrl+G</kbd>)</td><td>The background agents and what each is doing.</td></tr>
+<tr><td><code>/agents</code> (<kbd>Ctrl+G</kbd>)</td><td>The background agents and what each is doing. <code>/agents a2</code> shows all that one said, and <code>/agents review</code> what an ultracode review found.</td></tr>
 <tr><td><code>/ultracode</code></td><td>Have several agents share the work and review it: <code>on</code>, <code>off</code>, or a task to run that way. It spends many more tokens.</td></tr>
 <tr><td><code>/sidebar</code> (<kbd>Ctrl+B</kbd>)</td><td>Show or hide the thinking and the commands.</td></tr>
 <tr><td><code>/git</code></td><td>Connect GitHub, GitLab or Bitbucket.</td></tr>
@@ -203,7 +203,7 @@ ${sequence("A pull request followed by the gateway", [{ name: "Session", sub: "i
 <h2>Background agents</h2>
 <p>A job with independent pieces does not have to run one piece at a time. The agent can start background agents, each on its own branch, up to <code>agent.max_parallel</code> (3 by default). Each one has a role: <code>code</code> writes, <code>review</code> and <code>research</code> read and change nothing. You see each one's purpose, state, time and token cost in the terminal (<kbd>Ctrl+G</kbd>) and in the browser's agents drawer.</p>
 <h2>Ultracode</h2>
-<p>Off by default. With it on, the agent plans each substantial task as a workflow of background agents, and once the project's checks pass, three reviewers that did not write the change look for bugs, for what is missing and for anything unsafe. Another agent tries to refute what they found, and what stands goes back to be fixed. It is slower and spends many more tokens. Turn it on for a session with <code>/ultracode on</code> or behind the model's name in the browser, or write <code>ultracode</code> in a request to use it for that task alone.</p>`,
+<p>Off by default. With it on, the agent plans each substantial task as a workflow of background agents, and once the project's checks pass, three reviewers that did not write the change look for bugs, for what is missing and for anything unsafe. Another agent tries to refute what they found, and what stands goes back to be fixed. The agents panel says how each finding ended: refuted, fixed, left open or not checked again. It is slower and spends many more tokens. Turn it on for a session with <code>/ultracode on</code> or behind the model's name in the browser, or write <code>ultracode</code> in a request to use it for that task alone.</p>`,
     more: [
       ["Guide: projects, sessions, and going back", guide("projects-sessions-and-going-back")],
       ["Guide: git hosts", guide("git-hosts-your-computers-git-or-connect-once")],

@@ -26,6 +26,7 @@ import {
 import type { AgentInfo, ShellEntry } from "./appTypes";
 import { NO_RESULT, TERM_BOOST_MAX } from "./appConst";
 import { TermPrompt } from "./TermPrompt";
+import { AgentReviews } from "./AgentReviews";
 import { useDrawerContent, windowStart } from "./drawerWindow";
 
 // CrtFx are the CRT effects: layers ABOVE the text and never inside it. They carry no pointer
@@ -458,6 +459,7 @@ export function AgentsDrawer() {
         </div>
         <div class="term-viewport">
           <div class="term-screen">
+            <AgentReviews agents={agents} />
             {agents.map((a) => (
               <AgentRow key={a.id} a={a} />
             ))}

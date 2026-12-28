@@ -50,6 +50,9 @@ type AgentInfo struct {
 	Branch string `json:"branch,omitempty"`
 	// Summary is the agent's own account of what it did, once it finished.
 	Summary string `json:"summary,omitempty"`
+	// Reviews are the ultracode reviews of the run's change, on the main agent's row (see
+	// ultrareview.go).
+	Reviews []ReviewInfo `json:"reviews,omitempty"`
 }
 
 // AgentsLine renders a snapshot as a progress line.

@@ -226,7 +226,7 @@ export function useComposer({
   // starts a run. Stopping is Escape, or the turn's menu: typing never throws the work away.
   const send = () => {
     const typed = composedText(input, activeTags);
-    if (typed === "/agents") {
+    if (/^\/agents(\s|$)/.test(typed)) {
       drawers.showAgents();
       take();
       return;

@@ -414,6 +414,10 @@ test("Enter sends what the composer holds: a run, a shell line, the agents, or n
   assert.equal(e.prevented, true);
   assert.deepEqual(calls.pop(), ["agents"]);
   assert.equal(c().input, "");
+  // So does the form the terminal reads one of them with: the drawer has it all.
+  await run((x) => x.setInput("/agents review"));
+  await run((x) => x.handleSubmit(e));
+  assert.deepEqual(calls.pop(), ["agents"]);
   // Shift, Ctrl, Meta and (with no run) Alt insert a newline instead.
   await run((x) => x.onInput("line"));
   for (const mods of [

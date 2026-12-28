@@ -514,7 +514,7 @@ command ran on that standing answer). Around the conversation:
   the agent works, and the agent waits while it is open.
 - **An agents drawer** with the run's background agents: purpose, state, elapsed time,
   tokens (input, output, cache) and, once one finishes, its summary and the command that
-  merges its branch.
+  merges its branch; with ultracode on, what its reviews found and how each finding ended.
 - **The steps of a turn collapse into a counter** ("12 actions") that opens on click;
   `gateway.show_actions: true` lists them instead.
 - **A language selector** in the sidebar: Automatic (the browser's), English or Español.
@@ -612,7 +612,7 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" \
 | `GET /v1/sessions/{id}/events?from=<seq>` `/run`                                                               | re-attach to the run in flight from the last event seen, or ask whether there is one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `POST /v1/sessions/{id}/cancel`                                                                                | stop the run                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `POST /v1/sessions/{id}/runs/approval` `/auto-approve`                                                         | answer a pending confirmation, or allow every command for this session                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `GET /v1/sessions/{id}/agents`                                                                                 | the run's agents: purpose, state, elapsed time, tokens, branch                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `GET /v1/sessions/{id}/agents`                                                                                 | the run's agents: purpose, state, elapsed time, tokens, branch, reviews                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `GET /v1/sessions/{id}/checkpoints` · `POST …/checkpoints/{turn}/restore`                                      | the turns you can go back to; the conversation always rewinds, the files only with `{"files":true}`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `PUT /v1/sessions/{id}/checkpoints/{turn}/answers`                                                              | how the suggestions of that turn's report were answered (buttons pressed, the turn sent to apply them), kept once so the card shows them again                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `PUT /v1/sessions/{id}/checkpoints/{turn}/question-answers`                                                     | how the questions that turn asked were answered (one answer per question, the turn sent with them), kept once so the card shows them again                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -915,8 +915,10 @@ default**, and it is a way of working, not one more reasoning level. With it on:
   starts three reviewers that did not write it, each looking for one kind of problem (bugs,
   what the request asked for and is missing, safety), and one more agent that tries to refute
   what they found. What stands goes back to the agent, which fixes it or says why it does not
-  apply, and a fix is reviewed once more. The result says how many agents looked at it and
-  what was left open.
+  apply, and a fix is reviewed once more. The result says how many agents looked at it, what
+  was left open and which reviewer did not finish.
+- **You see what became of each finding**, in the terminal's agents panel and at the top of the
+  browser's agents drawer: who found it and how it ended (see below).
 - **The model thinks harder.** A session at `high` asks for the level above it for that task.
   A model that does not have it is asked again at `high`, so any provider works.
 
@@ -929,6 +931,24 @@ says so.
 | In this session | `/ultracode on`, `/ultracode off` (or `/effort ultracode`) | the **Ultracode** box behind the model's name, or the same commands |
 | For one task | `/ultracode <text>`, or the word `ultracode` in the request | the same |
 | In every new session | `agent.ultracode: true` | **Settings → Security → Ultracode in new sessions** |
+
+Each finding ends in one of these, and only the program writes them:
+
+| It says | It means |
+| --- | --- |
+| **refuted** | another agent showed it is wrong, so it was dropped; its reason is beside it |
+| **fixed** | the next review read the change again and found it gone |
+| **found again** | the next review found it still there; what came of it is in that review |
+| **left open** | it stands, and the agent left the change as it was |
+| **not checked again** | the change was edited after it, and no review says whether it is gone |
+| **not passed on** | the review found more than the 8 it hands on |
+
+While the run works, a finding is *being checked* or *sent back to be fixed*. *No second agent
+confirmed it* marks one nobody could try to refute. A review that a reviewer did not finish names
+that reviewer and never reads as clean. The panel has a line for each: in the terminal,
+`/agents review` writes them in full in the conversation, and `/agents a2` does the same with what
+agent `a2` said. In the browser, a click unfolds them. API keys, tokens and passwords of a known
+shape show as `[REDACTED]`.
 
 While it is on, the terminal's top bar and the page's header say `ultracode`. The word counts
 only in what you type: not in backticks, a file name or a longer word, and not in a scheduled
@@ -1162,7 +1182,7 @@ ports — they are **two views of one conversation**.
 | `/models` `/models <id>`                                                           | your provider, your key status and the models it really publishes; with an id, switch to that model for this session                                                                                                                                                                                                                                                              |
 | `/reasoning` `/reasoning <level>`                                                  | choose how hard the model thinks: off, low, medium or high                                                                                                                                                                                                                                                                                                                        |
 | `/ultracode` `/ultracode on` `off` `<text>`                                        | turn ultracode on or off for this session, or run one task with it: background agents share the work and review the result, which spends many more tokens                                                                                                                                                                                                                         |
-| `/agents` or `Ctrl+G`                                                              | open or close the panel of the run's agents: purpose, state, elapsed time, round, tokens, activity                                                                                                                                                                                                                                                                                |
+| `/agents` or `Ctrl+G`                                                              | open or close the panel of the run's agents: purpose, state, elapsed time, round, tokens, activity. `/agents a2` writes in full what one agent said, and `/agents review` what an ultracode review found                                                                                                                                                                                                                                                                                |
 | `/sidebar` or `Ctrl+B`                                                             | show or hide the side panel: what the model is thinking and the commands it runs                                                                                                                                                                                                                                                                                                  |
 | `/sessions` `/attach <id>` `/back`                                                 | the conversations the gateway holds, move to another one, or back to the one you left last (a run in flight keeps going)                                                                                                                                                                                                                                                          |
 | `/config`                                                                          | run the setup again; the new configuration applies to the session you are in                                                                                                                                                                                                                                                                                                      |

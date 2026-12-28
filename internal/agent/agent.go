@@ -809,6 +809,7 @@ func (a *Agent) processTask(ctx context.Context, t task.Task, depth int) TaskRes
 	}
 	if depth == 0 {
 		a.endGoal()
+		a.ultraSettle(ctx, r.Pass)
 		// Whatever way the loop ended, nothing it started keeps running behind it.
 		a.endFleet(r)
 		r.Timings = a.turnTimings(started)

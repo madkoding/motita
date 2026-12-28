@@ -79,7 +79,7 @@ ${flow("Cómo corre una tarea", [["Tú pides", "Escribe una tarea en modo Tarea"
 <tr><td><code>/config</code></td><td>Repite la configuración.</td></tr>
 <tr><td><code>/models</code></td><td>Lista y cambia el modelo de esta conversación.</td></tr>
 <tr><td><code>/sessions</code>, <code>/attach</code>, <code>/new</code>, <code>/back</code></td><td>Ver, unirse, abrir y dejar conversaciones. Una ejecución sigue mientras miras otra.</td></tr>
-<tr><td><code>/agents</code> (<kbd>Ctrl+G</kbd>)</td><td>Los agentes en segundo plano y qué hace cada uno.</td></tr>
+<tr><td><code>/agents</code> (<kbd>Ctrl+G</kbd>)</td><td>Los agentes en segundo plano y qué hace cada uno. <code>/agents a2</code> muestra todo lo que dijo uno, y <code>/agents review</code>, lo que encontró una revisión de ultracode.</td></tr>
 <tr><td><code>/ultracode</code></td><td>Hace que varios agentes se repartan el trabajo y lo revisen: <code>on</code>, <code>off</code> o una tarea para correrla así. Gasta muchos más tokens.</td></tr>
 <tr><td><code>/sidebar</code> (<kbd>Ctrl+B</kbd>)</td><td>Muestra u oculta el pensamiento y los comandos.</td></tr>
 <tr><td><code>/git</code></td><td>Conecta GitHub, GitLab o Bitbucket.</td></tr>
@@ -181,7 +181,7 @@ ${sequence("Un pull request seguido por el gateway", [{ name: "Sesión", sub: "s
 <h2>Agentes en segundo plano</h2>
 <p>Un trabajo con partes independientes no tiene que hacerse pieza por pieza. El agente puede iniciar agentes en segundo plano, cada uno en su propia rama, hasta <code>agent.max_parallel</code> (3 por defecto). Cada uno tiene un rol: <code>code</code> escribe, <code>review</code> y <code>research</code> leen y no cambian nada. Ves el propósito, estado, tiempo y costo en tokens de cada uno en la terminal (<kbd>Ctrl+G</kbd>) y en el panel de agentes del navegador.</p>
 <h2>Ultracode</h2>
-<p>Viene apagado. Encendido, el agente planifica cada tarea de peso como un flujo de agentes en segundo plano y, cuando pasan las verificaciones del proyecto, tres revisores que no escribieron el cambio buscan errores, lo que falta y lo que sea inseguro. Otro agente intenta refutar lo que encontraron, y lo que queda en pie vuelve para corregirse. Es más lento y gasta muchos más tokens. Enciéndelo en una sesión con <code>/ultracode on</code> o desde el nombre del modelo en el navegador, o escribe <code>ultracode</code> en un pedido para usarlo solo en esa tarea.</p>`,
+<p>Viene apagado. Encendido, el agente planifica cada tarea de peso como un flujo de agentes en segundo plano y, cuando pasan las verificaciones del proyecto, tres revisores que no escribieron el cambio buscan errores, lo que falta y lo que sea inseguro. Otro agente intenta refutar lo que encontraron, y lo que queda en pie vuelve para corregirse. El panel de agentes dice cómo terminó cada hallazgo: refutado, corregido, abierto o sin volver a comprobar. Es más lento y gasta muchos más tokens. Enciéndelo en una sesión con <code>/ultracode on</code> o desde el nombre del modelo en el navegador, o escribe <code>ultracode</code> en un pedido para usarlo solo en esa tarea.</p>`,
   },
   models: {
     title: "Modelos y proveedores",

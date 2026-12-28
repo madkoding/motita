@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/madkoding/motita/internal/llm"
+	"github.com/madkoding/motita/internal/redact"
 )
 
 // THE FLEET: every agent of one run, and the snapshot the interfaces draw.
@@ -42,7 +43,13 @@ type fleetMember struct {
 	activity            string
 	branch              string
 	summary             string
+	// reviews is replaced whole on every change, never written into: a snapshot shares it.
+	reviews []ReviewInfo
 }
+
+// fleetSummarySize is how much of an agent's account the interfaces are given. The list is sent
+// whole at every change, so it is bounded; a report fits.
+const fleetSummarySize = 2000
 
 // Fleet is the agents of one run. Every method is safe on a nil *Fleet, which is what an agent
 // running outside a run (a phase called directly, a test) has.
@@ -132,7 +139,7 @@ func (f *Fleet) finish(m *fleetMember, state, summary string) {
 		// "synthesizing answer...".
 		m.activity = ""
 		if summary != "" {
-			m.summary = truncate(summary, 600)
+			m.summary = truncate(redact.String(summary), fleetSummarySize)
 		}
 	})
 }
@@ -222,7 +229,7 @@ func (f *Fleet) snapshotLocked() []AgentInfo {
 			ID: m.id, Parent: m.parent, Purpose: m.purpose, State: m.state,
 			Started: m.started, Finished: m.finished, ElapsedMS: end.Sub(m.started).Milliseconds(),
 			Tokens: m.meter.Usage(), Calls: m.meter.Calls(), Round: m.round,
-			Activity: m.activity, Branch: m.branch, Summary: m.summary,
+			Activity: m.activity, Branch: m.branch, Summary: m.summary, Reviews: m.reviews,
 		})
 	}
 	return out
