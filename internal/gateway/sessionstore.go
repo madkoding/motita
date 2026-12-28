@@ -87,6 +87,12 @@ type sessionRecord struct {
 	// only in memory they were lost by every restart, although the person had been told they
 	// would run.
 	Queue []string `json:"queue,omitempty"`
+	// Ultracode is whether this conversation works with ultracode, nil in a record from before it
+	// existed. UltraAsked are the queued messages that asked for it by themselves, and LastUltra
+	// says LastTask did. See ultracode.go.
+	Ultracode  *bool    `json:"ultracode,omitempty"`
+	UltraAsked []string `json:"ultra_asked,omitempty"`
+	LastUltra  bool     `json:"last_ultra,omitempty"`
 
 	Running  bool                 `json:"running,omitempty"`
 	LastTask string               `json:"last_task,omitempty"`
@@ -137,6 +143,8 @@ func (st *sessionStore) write(c *conversation, ended bool) error {
 		LastUsed:    c.lastUsed,
 		Running:     c.running && c.current != nil && !ended,
 		Queue:       append([]string(nil), c.queue...),
+		UltraAsked:  c.waitingUltracode(),
+		LastUltra:   c.lastUltra,
 		LastTask:    c.lastTask,
 		LastKind:    c.lastKind,
 		ProjectDir:  c.projectDir,
@@ -170,6 +178,7 @@ func (st *sessionStore) write(c *conversation, ended bool) error {
 		// from the service rather than kept on the conversation: the service is the thing that
 		// runs the turn, and a second copy here would be a second answer to the same question.
 		rec.Reasoning = cfg.LLM.Reasoning.Level
+		rec.Ultracode = &cfg.Agent.Ultracode
 	}
 
 	st.mu.Lock()

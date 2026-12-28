@@ -292,6 +292,68 @@ test("Done sends the draft, closes, warns about the switch and refreshes the lis
   await m.unmount();
 });
 
+test("ultracode is a switch of the session, sent with Done, that an older gateway does not show", async () => {
+  const f = fakeApi({
+    "GET /v1/sessions/s1/providers": json(200, { providers: PROVIDERS }),
+    "GET /v1/sessions/s1/model-list": json(200, { models: ["claude-a"] }),
+    "PATCH /v1/sessions/s1/config": json(200, { ...CONFIG, ultracode: true }),
+  });
+  const toggle = (root) => root.querySelector("[data-testid=ultracode-toggle]");
+  const old = mount(f.api);
+  await old.init();
+  await old.open();
+  assert.equal(toggle(old.root), null);
+  await old.unmount();
+
+  const m = mount(f.api, { config: { ...CONFIG, ultracode: false } });
+  await m.init();
+  await m.open();
+  assert.equal(toggle(m.root).checked, false);
+  assert.match(text(m.root), /uses many more tokens/);
+  assert.equal(done(m.root).disabled, true);
+  toggle(m.root).checked = true;
+  toggle(m.root).dispatchEvent(new window.Event("change", { bubbles: true }));
+  await settle();
+  await press(done(m.root));
+  assert.equal(f.calls.at(-1).body.ultracode, true);
+  await m.open();
+  assert.equal(toggle(m.root).checked, true, "seeded from the saved choice");
+  await m.unmount();
+});
+
+test("/ultracode switches it at once, says what it costs, and says when it could not", async () => {
+  const answers = [
+    json(200, { ...CONFIG, ultracode: true }),
+    json(200, { ...CONFIG, ultracode: false }),
+    json(409, { error: "the session is closed" }),
+    new Response("x", { status: 500 }),
+    new Error("offline"),
+  ];
+  const f = fakeApi({ "PATCH /v1/sessions/s9/config": () => answers.shift() });
+  const m = mount(f.api);
+  await m.init();
+  await m.ref.m.switchUltracode("s9", true);
+  await settle();
+  assert.deepEqual(f.calls.at(-1).body, { ultracode: true });
+  assert.equal(m.ref.m.config.ultracode, true);
+  assert.equal(m.log.toasts.at(-1).type, "warning");
+  assert.match(m.log.toasts.at(-1).detail, /uses many more tokens/);
+  await m.ref.m.switchUltracode("s9", false);
+  await settle();
+  assert.equal(m.ref.m.config.ultracode, false);
+  assert.match(m.log.toasts.at(-1).message, /Ultracode is off/);
+  for (let i = 0; i < 3; i++) {
+    await m.ref.m.switchUltracode("s9", true);
+  }
+  assert.deepEqual(m.log.states, [
+    ["the session is closed", true],
+    ["could not update the configuration", true],
+    ["could not update the configuration", true],
+  ]);
+  assert.equal(m.log.toasts.length, 2);
+  await m.unmount();
+});
+
 test("a refused or failed save keeps the modal open and says why", async () => {
   const answers = [
     json(409, { error: "provider has no key" }),

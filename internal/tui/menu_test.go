@@ -435,7 +435,7 @@ func TestAMenuInOneRow(t *testing.T) {
 	if got := tu.menuLines(1); len(got) != 1 || !strings.Contains(stripANSI(got[0]), "high") {
 		t.Errorf("rows %q", got)
 	}
-	if got := tu.menuLines(0); len(got) != len(reasoningLevels)+1 {
+	if got := tu.menuLines(0); len(got) != len(reasoningLevels)+2 {
 		t.Errorf("rows %q", got)
 	}
 	if _, ok := movePick(keyDown, 0, 0); ok {

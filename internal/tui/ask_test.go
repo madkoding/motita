@@ -661,6 +661,7 @@ func (s *stubRunner) ResetConversation()                        {}
 func (s *stubRunner) RunModels(context.Context) (string, error) { return "", nil }
 func (s *stubRunner) Config() config.Config                     { return config.Config{} }
 func (s *stubRunner) SetReasoning(string)                       {}
+func (s *stubRunner) SetUltracode(bool)                         {}
 func (s *stubRunner) SetLLM(string, string)                     {}
 
 // --- the send path ---------------------------------------------------------

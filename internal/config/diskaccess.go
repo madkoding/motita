@@ -133,6 +133,12 @@ func (t Tx) SetDirect(on bool) error {
 		func(cfg Config) bool { return cfg.Agent.Direct == on })
 }
 
+// SetUltracode is agent.ultracode inside a transaction, with the same checks as SetDiskAccess.
+func (t Tx) SetUltracode(on bool) error {
+	return setBlockKey(t.path, "agent", "ultracode", strconv.FormatBool(on),
+		func(cfg Config) bool { return cfg.Agent.Ultracode == on })
+}
+
 // setSandboxKey sets sandbox.key; see setBlockKey.
 func setSandboxKey(path, key, value string, applied func(Config) bool) error {
 	return setBlockKey(path, "sandbox", key, value, applied)

@@ -97,6 +97,7 @@ test("the header names the session, shows the state and the model, and opens the
   assert.equal(text(model), "openai / gpt-5high");
   assert.equal(model.title, "openai / gpt-5 — reasoning: high");
   assert.equal(text(model.querySelector(".header-reasoning")), "high");
+  assert.equal(model.querySelector("[data-testid=ultracode-on]"), null);
   assert.ok(
     model.querySelector(".header-reasoning").classList.contains("is-high"),
   );
@@ -108,6 +109,16 @@ test("the header names the session, shows the state and the model, and opens the
   assert.doesNotMatch(root.textContent, /🐱/);
   assert.equal(root.querySelector(".header-pills .state-pill"), pill);
   assert.ok(root.querySelector(".header-pills").contains(model));
+  await done();
+});
+
+test("the model button says when ultracode is on", async () => {
+  const { store } = headerStore();
+  store.model.config.ultracode = true;
+  const { root, done } = await show(ChatHeader, store);
+  const mark = root.querySelector("[data-testid=ultracode-on]");
+  assert.equal(text(mark), "ultracode");
+  assert.equal(mark.title, "Ultracode is on in this session");
   await done();
 });
 

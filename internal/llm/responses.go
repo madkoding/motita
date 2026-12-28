@@ -70,7 +70,7 @@ func (c *Client) responsesBody(messages []Message, tools []Tool, chatgpt bool) m
 		body["parallel_tool_calls"] = true
 	}
 	if reasoningRequested(c.cfg.Reasoning) {
-		body["reasoning"] = map[string]any{"effort": c.cfg.Reasoning.Level, "summary": "auto"}
+		body["reasoning"] = map[string]any{"effort": c.level(), "summary": "auto"}
 	}
 	// The ChatGPT backend refuses an output cap; the API takes it.
 	if !chatgpt && c.cfg.MaxTokens > 0 {

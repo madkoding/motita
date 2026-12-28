@@ -1009,6 +1009,11 @@ func (t *TUI) cycleReasoning() {
 // to the next level where there is no list to move through.
 func (t *TUI) reasoningCommand(arg string) {
 	level := strings.ToLower(strings.TrimSpace(arg))
+	// "/effort ultracode [off]" is how it is turned on elsewhere, so it is understood here.
+	if first, rest, _ := strings.Cut(level, " "); first == "ultracode" {
+		t.setUltracode(strings.TrimSpace(rest) != "off")
+		return
+	}
 	switch {
 	case level == "" && t.charMode:
 		t.reasoningMenu()

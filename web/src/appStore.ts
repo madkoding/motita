@@ -168,6 +168,8 @@ export function useAppStore(api: Api, machine = "") {
     stream,
     runShellLine: shell.runShellLine,
     startSession: actions.createSession,
+    ultracode: !!model.config?.ultracode,
+    switchUltracode: model.switchUltracode,
     nextSuggestion,
   });
   const checkpoints = useCheckpoints({

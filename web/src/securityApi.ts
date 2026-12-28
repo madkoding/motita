@@ -42,6 +42,8 @@ export interface SecurityView {
   // Whether a task runs in direct mode: one conversation with native tools instead of the phased
   // loop. Missing from a gateway older than the setting.
   direct?: boolean;
+  // Whether new sessions start with ultracode on. Missing from a gateway older than the setting.
+  ultracode?: boolean;
   // Whether the gateway itself runs with NO_NEW_PRIVS (a systemd unit with NoNewPrivileges=yes, a
   // container with no-new-privileges), which every command inherits: sudo cannot work, approved or
   // not. Missing where it does not, and from an older gateway.
@@ -163,6 +165,20 @@ export async function setDirect(api: Api, on: boolean): Promise<SecurityView> {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ direct: on }),
+  });
+  return view(res);
+}
+
+// setUltracode saves whether new sessions start with ultracode on. It spends more and lets the agent
+// do nothing new, so it needs no confirm.
+export async function setUltracode(
+  api: Api,
+  on: boolean,
+): Promise<SecurityView> {
+  const res = await api(SECURITY_PATH, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ultracode: on }),
   });
   return view(res);
 }

@@ -191,6 +191,10 @@ type conversation struct {
 	// queue holds messages sent while a run was in flight, oldest first. Guarded by stateMu.
 	// It is per conversation, so a busy session never holds back another one.
 	queue []string
+	// ultraAsked are the requests the person sent with ultracode and no run has taken yet, and
+	// lastUltra says the last run took one. See ultracode.go. Guarded by stateMu.
+	ultraAsked map[string]bool
+	lastUltra  bool
 
 	// closing is set while the conversation is being deleted (or reset, for the default one) and
 	// stays set once it is gone: no run starts in it and no title is written to it. Guarded by

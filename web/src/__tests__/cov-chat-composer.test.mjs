@@ -15,6 +15,7 @@ const CMDS = [
   { name: "/agents", group: "meta", help: "agents" },
   { name: "/clear", group: "session", help: "clear" },
 ];
+const ULTRA = { name: "/ultracode", group: "mode", help: "ultracode" };
 
 // composer mounts useComposer with recording fakes.
 async function composer({
@@ -22,6 +23,7 @@ async function composer({
   nextSuggestion = "",
   session = "s1",
   startSession = async () => "s1",
+  ultracode = false,
   // taken is whether the gateway takes what is sent to it.
   taken = () => true,
 } = {}) {
@@ -51,6 +53,8 @@ async function composer({
       rs.sessionRef.current = id ?? "";
       return id;
     },
+    ultracode,
+    switchUltracode: async (sid, on) => calls.push(["ultracode", sid, on]),
     nextSuggestion,
   };
   const hook = await renderHook(() => useComposer(deps));
@@ -109,6 +113,58 @@ test("ArrowRight leaves the field alone with modifiers, tags or nothing suggeste
   await run((x) => x.handleKeydown(tagged));
   assert.equal(tagged.prevented, false);
   assert.equal(c().input, "");
+});
+
+test("/ultracode on, off or alone is a switch of the session; with a task it is a message", async () => {
+  const say = async (x, line) => {
+    await x.run((y) => y.setInput(line));
+    await x.run((y) => y.handleKeydown(key("Enter")));
+    await settled();
+    return x.calls.pop();
+  };
+  const off = await composer();
+  assert.deepEqual(await say(off, "/ultracode on"), ["ultracode", "s1", true]);
+  assert.equal(off.c().input, "", "taken");
+  assert.deepEqual(await say(off, "/ultracode OFF"), [
+    "ultracode",
+    "s1",
+    false,
+  ]);
+  assert.deepEqual(await say(off, "/ultracode"), ["ultracode", "s1", true]);
+  assert.deepEqual(await say(off, "/effort ultracode"), [
+    "ultracode",
+    "s1",
+    true,
+  ]);
+  assert.deepEqual(await say(off, "/effort ultracode off"), [
+    "ultracode",
+    "s1",
+    false,
+  ]);
+  assert.deepEqual(await say(off, "/ultracode fix the login"), [
+    "submit",
+    "/ultracode fix the login",
+  ]);
+  const on = await composer({ ultracode: true });
+  assert.deepEqual(await say(on, "/ultracode"), ["ultracode", "s1", false]);
+  // Chosen from the popup it is a tag, and the tag alone is the same switch.
+  await on.run((x) => x.pickSlash(ULTRA));
+  await on.run((x) => x.handleKeydown(key("Enter")));
+  await settled();
+  assert.deepEqual(on.calls.pop(), ["ultracode", "s1", false]);
+
+  // With no conversation on screen it opens one, and does nothing when it cannot.
+  const fresh = await composer({ session: "", startSession: async () => "n1" });
+  assert.deepEqual(await say(fresh, "/ultracode on"), [
+    "ultracode",
+    "n1",
+    true,
+  ]);
+  const none = await composer({
+    session: "",
+    startSession: async () => undefined,
+  });
+  assert.deepEqual(await say(none, "/ultracode on"), ["start"]);
 });
 
 const names = (items) => items.map((x) => x.name);

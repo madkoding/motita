@@ -35,6 +35,8 @@ type configView struct {
 	Reasoning     string `json:"reasoning"`
 	ReasoningOn   bool   `json:"reasoning_enabled"`
 	APIKeyPresent bool   `json:"api_key_present"`
+	// Ultracode says the session works with ultracode (agent.ultracode).
+	Ultracode bool `json:"ultracode"`
 	// BaseURL is the endpoint, with any user:password part removed. A front end needs it to tell
 	// a self-hosted Ollama (no key) from Ollama Cloud (a key): without it the terminal interface
 	// marked every local Ollama as "no key", because the provider alone cannot say which one it is.
@@ -68,6 +70,7 @@ func viewOf(cfg config.Config) configView {
 		APIKeyPresent: cfg.LLM.APIKey != "",
 		BaseURL:       publicURL(cfg.LLM.BaseURL),
 		Workspace:     cfg.Agent.WorkspaceDir,
+		Ultracode:     cfg.Agent.Ultracode,
 	}
 }
 
@@ -97,6 +100,7 @@ func configFromView(v configView) config.Config {
 	cfg.LLM.Reasoning.Level = v.Reasoning
 	cfg.LLM.Reasoning.Enabled = v.ReasoningOn
 	cfg.LLM.BaseURL = v.BaseURL
+	cfg.Agent.Ultracode = v.Ultracode
 	if v.Workspace != "" {
 		cfg.Agent.WorkspaceDir = v.Workspace
 	}

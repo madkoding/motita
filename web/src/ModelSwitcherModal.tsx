@@ -7,7 +7,7 @@ import { ModalBackdrop } from "./ModalBackdrop";
 import { firstModelOf, modelOptions, reasoningOf } from "./appFormat";
 import { IconClose, IconMonitor, IconSpinner } from "./icons";
 import type { ConfigView } from "./appTypes";
-import { REASONING_LEVELS } from "./appConst";
+import { REASONING_LEVELS, ULTRACODE_COST } from "./appConst";
 import { switchWarning } from "./sessionWatch";
 import { ProviderPicker } from "./ProviderPicker";
 
@@ -21,8 +21,12 @@ function modelUnchanged(
   provider: string,
   model: string,
   reasoning: string,
+  ultracode: boolean,
 ): boolean {
-  if (provider !== (config?.provider || "")) {
+  if (
+    provider !== (config?.provider || "") ||
+    ultracode !== !!config?.ultracode
+  ) {
     return false;
   }
   return model === (config?.model || "") && reasoning === reasoningOf(config);
@@ -138,6 +142,35 @@ function ReasoningField() {
   );
 }
 
+// UltracodeField turns ultracode on for this session. It is a way of working and not one more level,
+// so it stands apart from them, and says what it costs before it is on.
+function UltracodeField() {
+  const { config, draftUltracode, setDraftUltracode } = useApp().model;
+  if (config?.ultracode === undefined) {
+    return null;
+  }
+  return (
+    <div>
+      <label class="flex items-center gap-2 text-sm cursor-pointer">
+        <input
+          type="checkbox"
+          class="accent-accent"
+          data-testid="ultracode-toggle"
+          aria-describedby="ultracode-cost"
+          checked={draftUltracode}
+          onChange={(e) =>
+            setDraftUltracode((e.target as HTMLInputElement).checked)
+          }
+        />
+        Ultracode
+      </label>
+      <p id="ultracode-cost" class="text-xs text-[#7a7a8c] mt-1">
+        {t(ULTRACODE_COST)}
+      </p>
+    </div>
+  );
+}
+
 // SwitchNote warns, before Done, that the switch lands in a conversation that already talked or
 // in a turn still running. The model is this session's own, so the switch is never refused.
 function SwitchNote() {
@@ -166,6 +199,7 @@ export function ModelSwitcherModal() {
     draftProvider,
     draftModel,
     draftReasoning,
+    draftUltracode,
     savingConfig,
     closeModelSwitcher,
     discardModelSwitcher,
@@ -176,6 +210,7 @@ export function ModelSwitcherModal() {
     draftProvider,
     draftModel,
     draftReasoning,
+    draftUltracode,
   );
   return (
     <ModalBackdrop onClose={closeModelSwitcher} label={t("Model")}>
@@ -196,6 +231,7 @@ export function ModelSwitcherModal() {
           <ProviderField />
           <ModelField />
           <ReasoningField />
+          <UltracodeField />
           <SwitchNote />
           {config && (
             <div class="text-xs text-[#7a7a8c] space-y-1 pt-2 border-t border-white/5">

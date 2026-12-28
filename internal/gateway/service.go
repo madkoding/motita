@@ -60,6 +60,8 @@ type Service interface {
 	// the request builders send nothing at all. An implementation therefore has to move both
 	// fields together - see tui.AppRunner.SetReasoning, which does.
 	SetReasoning(level string)
+	// SetUltracode turns ultracode on or off for this conversation, from its next task on.
+	SetUltracode(on bool)
 	// SetLLM changes the in-memory provider and/or model. An empty string for either
 	// field means "leave unchanged", so a caller can update one without knowing the
 	// other. The change takes effect on the next turn — the runner builds an engine

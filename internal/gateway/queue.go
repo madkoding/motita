@@ -174,7 +174,7 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, msgSessionIntegrated)
 		return
 	}
-	started, pos := s.startOrQueue(c, body.Task)
+	started, pos := s.startOrQueue(c, c.typed(body.Task))
 	if started {
 		writeJSON(w, http.StatusAccepted, map[string]any{"queued": false, "started": true})
 		return
@@ -192,8 +192,10 @@ func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := convOf(r)
+	body.Task = c.typed(body.Task)
 	rn, busy := c.queueBehindRun(body.Task)
 	if !busy {
+		c.forgetUltracode(body.Task)
 		writeError(w, http.StatusConflict, "there is no run in progress in this session to interrupt")
 		return
 	}

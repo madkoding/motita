@@ -135,6 +135,10 @@ export const SHELL_LOG_MAX = 500;
 // NO_RESULT closes a command that never reported an exit code.
 export const NO_RESULT = -999;
 
+// ULTRACODE_COST is what ultracode does and what it costs, wherever it is turned on.
+export const ULTRACODE_COST =
+  "Background agents share each task, and other agents review the result before it is done. It is slower and uses many more tokens.";
+
 // REASONING_LEVELS are the levels the gateway accepts, in the order they are offered.
 export const REASONING_LEVELS = ["off", "low", "medium", "high"];
 
