@@ -1027,6 +1027,9 @@ type RunInfo struct {
 	Subscribers int    `json:"subscribers"`
 	// Outcome is empty while the run is in flight, and "done", "error" or "cancelled" after it.
 	Outcome string `json:"outcome"`
+	// Task is what the run was asked. The conversation only holds it once the turn ends, so a client
+	// that arrives in the middle reads it here. An older gateway leaves it empty.
+	Task string `json:"task"`
 }
 
 // CancelRun stops the run in flight in this client's session.

@@ -398,7 +398,7 @@ func (s *Server) awaitApproval(h peers.Hello, at netip.AddrPort, addr, code stri
 // requireAuth is the check every endpoint but a few passes: the token or the browser's cookie, or
 // a computer let into this one.
 func (s *Server) requireAuth(h http.Handler) http.Handler {
-	return requireCredential(s.opts.Token, s.peerGranted, h, s.opts.Origins...)
+	return requireCredential(s.opts.Token, s.peerGranted, s.countUse(h), s.opts.Origins...)
 }
 
 // clientCert is the fingerprint of the certificate the connection presented, or "".

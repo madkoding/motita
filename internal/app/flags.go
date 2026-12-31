@@ -20,6 +20,15 @@ var valueFlags = map[string]bool{
 	"-p": true, "--prompt": true,
 }
 
+// takesID reports whether args[i] is -resume with the id of a conversation after it. The id is
+// optional, so a flag that follows is a flag.
+func takesID(args []string, i int) bool {
+	return resumeFlags[args[i]] && i+1 < len(args) && args[i+1] != "" && !strings.HasPrefix(args[i+1], "-")
+}
+
+// resumeFlags are the spellings of -resume.
+var resumeFlags = map[string]bool{"-resume": true, "--resume": true, "-r": true}
+
 // flagValues marks the positions of arguments that are a flag's VALUE rather than a word of their
 // own. It is derived from valueFlags and not written out again, so a flag added above is skipped
 // below without anyone remembering to do it.
@@ -28,7 +37,7 @@ func flagValues(args []string) []bool {
 	for i := 0; i < len(args); i++ {
 		name, _, hasValue := strings.Cut(args[i], "=")
 		// "-flag=value" carries its own value, so the next argument is a word of its own.
-		if hasValue || !valueFlags[name] {
+		if hasValue || !valueFlags[name] && !takesID(args, i) {
 			continue
 		}
 		if i+1 < len(args) {
@@ -74,7 +83,23 @@ func parse(args []string) (flags, error) {
 		return b, fmt.Errorf("-serve and -connect cannot be used together: " +
 			"-serve makes this process a gateway, and -connect makes it a client of one")
 	}
-	return b, nil
+	return b, b.checkGoingBack()
+}
+
+// checkGoingBack refuses -continue and -resume beside a flag that runs no interface: they choose the
+// conversation it opens, and a script would otherwise be answered by a screen.
+func (b *flags) checkGoingBack() error {
+	if !b.goingBack {
+		return nil
+	}
+	if b.serve || b.prompt != "" || b.task != "" || b.taskFile != "" {
+		return fmt.Errorf("-continue and -resume open the interface, so they cannot be used with " +
+			"-serve, -p, -task or -task-file")
+	}
+	if b.last && (b.resume || b.session != "") {
+		return fmt.Errorf("-continue goes on with the last conversation: it cannot be used with -resume or -session")
+	}
+	return nil
 }
 
 // parseSubcommands records the subcommand words of the line and returns the arguments without
@@ -229,6 +254,10 @@ func (b *flags) curatorSkillAction(args []string, i int, action string) ([]strin
 func (b *flags) parseFlags(args []string) error {
 	for i := 0; i < len(args); i++ {
 		name, value, hasValue := strings.Cut(args[i], "=")
+		if takesID(args, i) {
+			i++
+			value, hasValue = args[i], true
+		}
 		if !valueFlags[name] {
 			if err := b.setSwitch(name, value, hasValue, args[i]); err != nil {
 				return err
@@ -291,6 +320,11 @@ func (b *flags) setSwitch(name, value string, hasValue bool, arg string) error {
 		b.plan = !hasValue || value == "true" || value == "1"
 	case "-tui", "--tui":
 		b.tui = true
+	case "-continue", "--continue", "-c":
+		b.last, b.tui, b.goingBack = true, true, true
+	case "-resume", "--resume", "-r":
+		b.session = strings.TrimSpace(value)
+		b.resume, b.tui, b.goingBack = b.session == "", true, true
 	case "-serve", "--serve":
 		b.serve = true
 	case "-token-only", "--token-only":

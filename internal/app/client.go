@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/madkoding/motita/internal/agent"
@@ -46,6 +47,8 @@ func (s sessionSwitcher) ListSessions(ctx context.Context) ([]tui.SessionInfo, e
 			PRAttempts: pr.PRAttempts,
 			PRMax:      pr.PRMax,
 			ID:         item.ID,
+			Title:      item.GivenTitle(),
+			Folder:     folderOf(item),
 			Running:    item.Running,
 			Current:    item.ID == current,
 			AllowAll:   item.AutoApprove,
@@ -58,6 +61,15 @@ func (s sessionSwitcher) ListSessions(ctx context.Context) ([]tui.SessionInfo, e
 		})
 	}
 	return out, nil
+}
+
+// folderOf is the folder a conversation works in, "" when the gateway made it for the conversation: it
+// is named after the id, which says nothing to a person.
+func folderOf(item gateway.SessionStatus) string {
+	if item.Worktree != "" || filepath.Base(item.Workspace) == item.ID {
+		return ""
+	}
+	return item.Workspace
 }
 
 // NewSession opens one more conversation in the gateway and returns its id, which is all the
@@ -111,7 +123,7 @@ func (s sessionSwitcher) LiveRun(ctx context.Context) (tui.LiveRun, bool, error)
 	if err != nil {
 		return tui.LiveRun{}, false, err
 	}
-	return tui.LiveRun{RunID: info.RunID, LastSeq: info.LastSeq}, running, nil
+	return tui.LiveRun{RunID: info.RunID, LastSeq: info.LastSeq, Task: info.Task}, running, nil
 }
 
 // CancelRun asks the gateway to stop the run in the current session, and reports whether there was
@@ -166,6 +178,13 @@ func (op Options) runClient(ctx context.Context, fl flags, cfg config.Config) in
 	}
 
 	client := op.newClient(connectURL(fl.connect), token, session)
+	if last, ok := client.(lastConversation); ok && fl.last {
+		// The other machine's folders mean nothing here, so it is the last one of any folder. A
+		// gateway that does not answer is reported by the check below.
+		if id, err := last.LastConversation(ctx); err == nil && id != "" {
+			session = id
+		}
+	}
 
 	// The session is CHECKED before the interface opens. A session id the gateway does not know
 	// must be reported now, with the list of what it does know, rather than producing an interface
@@ -242,8 +261,11 @@ func (op Options) runClient(ctx context.Context, fl flags, cfg config.Config) in
 	if err := ui.AttachTo(op.BaseCtx, session); err != nil {
 		fmt.Fprintf(op.Err, "%v\n", err)
 	}
+	if fl.resume {
+		ui.Start = resumeCommand
+	}
 
-	return ui.Run(ctx)
+	return op.runInterface(ctx, ui)
 }
 
 // gatewayVersion asks the gateway at the other end which build it is.

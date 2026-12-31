@@ -35,6 +35,9 @@ func (t *TUI) readKey(ctx context.Context) (byte, bool) {
 		select {
 		case b, ok := <-ch:
 			return b, ok
+		case <-t.Hangup:
+			t.hungUp = true
+			return 0, false
 		case <-ctx.Done():
 			return 0, false
 		case <-t.woken():
@@ -384,6 +387,9 @@ type byteRead struct {
 // approval, its outcome and the spinner's tick are applied here, between keystrokes, on the
 // goroutine that owns the view (see turns.go).
 func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
+	if t.hungUp {
+		return 0, false
+	}
 	if t.inbox == nil {
 		t.inbox = make(chan byteRead, 1)
 	}
@@ -412,6 +418,9 @@ func (t *TUI) readByteOrCancel(ctx context.Context) (byte, bool) {
 				return 0, false
 			}
 			return r.b, true
+		case <-t.Hangup:
+			t.hungUp = true
+			return 0, false
 		case <-ctx.Done():
 			return 0, false
 		case <-t.woken():

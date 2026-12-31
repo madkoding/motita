@@ -23,3 +23,6 @@ func enterRaw() *terminalMode { return &terminalMode{} }
 func (m *terminalMode) restore() {
 	// enterRaw changed nothing on this platform, so there is nothing to restore.
 }
+
+// gone is never known here: the console is not held by a handle that could stop answering.
+func (m *terminalMode) gone() bool { return false }

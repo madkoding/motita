@@ -84,6 +84,16 @@ func enterRaw() *terminalMode {
 	return m
 }
 
+// gone reports whether the terminal this handle holds was hung up: reading its settings fails then,
+// and works on any terminal that is still there.
+func (m *terminalMode) gone() bool {
+	if m == nil || !m.active {
+		return false
+	}
+	_, err := saveSttyMode(m.tty)
+	return err != nil && m.saved != ""
+}
+
 // restore puts the terminal back. It is idempotent, because it runs both from the deferred
 // call and from the panic handler and only one of them should do the work.
 func (m *terminalMode) restore() {

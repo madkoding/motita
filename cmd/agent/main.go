@@ -85,6 +85,7 @@ func main() {
 		BaseCtx: ctx,
 		// A person at the terminal is asked where the gateway answers on its first start.
 		Interactive: app.TerminalSession,
+		WatchHangup: app.WatchHangup,
 		Tailscale:   tailscale.New(),
 	})
 	os.Exit(code)

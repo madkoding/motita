@@ -48,6 +48,8 @@ func (r *switcherRunner) Conversation(context.Context) ([]Turn, error) {
 type liveRun struct {
 	// progress is what the run says while it works, in order.
 	progress []string
+	// task is what the run was asked.
+	task string
 	// release holds the run open until the test lets it end. A run that ended instantly could not
 	// show that the work is VISIBLE while it happens.
 	release chan struct{}
@@ -87,7 +89,7 @@ func (r *switcherRunner) LiveRun(context.Context) (LiveRun, bool, error) {
 	if r.liveRun == nil {
 		return LiveRun{}, false, nil
 	}
-	return LiveRun{RunID: "run-1", LastSeq: 3}, true, nil
+	return LiveRun{RunID: "run-1", LastSeq: 3, Task: r.liveRun.task}, true, nil
 }
 
 // FollowRun reports the run's progress until it ends, and asks the gateway to stop it when the

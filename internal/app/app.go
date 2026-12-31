@@ -183,6 +183,9 @@ type Options struct {
 	// same reason as the two above: whether the link is announced is a behaviour worth pinning,
 	// and pinning it must not depend on what this machine's configuration file happens to say.
 	InterfaceEnabled func() bool
+	// WatchHangup reports the terminal going away under the interface (see the function of that
+	// name). Nil means nobody watches, and the signal ends the process as it always did.
+	WatchHangup func() (gone <-chan os.Signal, stop func())
 	// Interactive reports whether a person is at the terminal to answer a question. Nil means
 	// nobody is: `gateway start` then asks nothing and binds what the configuration says.
 	Interactive func() bool
@@ -216,6 +219,10 @@ Options:
   -gateway string    gateway listen address (default %s; "off" disables it)
   -connect string    connect to a gateway somebody else is running, as a client
                      (this process then builds no sandbox and runs no commands)
+  -continue, -c      go on with the conversation of this folder or, when it has none,
+                     with the last one used in any folder
+  -resume, -r [id]   go back to an earlier conversation: the one with that id, or the
+                     one chosen from the list
   -session string    which conversation to attach to (default "default")
   -token-only        with gateway start: print only the access token (for scripts)
   -json              with gateway start: print the url, pid, version, token and links as JSON
@@ -282,6 +289,10 @@ type flags struct {
 	connect string
 	// session is the conversation to attach to, by id.
 	session string
+	// last is -continue, and resume is -resume with no id: with one, it is session.
+	last, resume bool
+	// goingBack is set by either of them.
+	goingBack bool
 	// gatewayAction is the action of `motita gateway <action>`. A POSITIONAL argument, not a
 	// flag, which is why it is read before the flag loop rather than inside it.
 	gatewayAction string

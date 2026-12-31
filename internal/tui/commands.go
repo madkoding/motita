@@ -66,6 +66,8 @@ var commands = []Command{
 	{Name: "/find", Aliases: []string{"/f"}, Help: "filter the conversation", Arg: "text", Group: "action"},
 	{Name: "/session", Aliases: []string{"/s"}, Help: "context used, and what was carried over", Group: "session"},
 	{Name: "/sessions", Help: "list the conversations the gateway holds", Group: "session"},
+	{Name: "/resume", Aliases: []string{"/continue"}, Help: "go back to an earlier conversation",
+		Arg: "[session id]", Group: "session"},
 	{Name: "/attach", Help: "switch to another conversation", Arg: "session id", Group: "session"},
 	{Name: "/back", Help: "go back to the conversation you left last", Group: "session"},
 	{Name: "/artifacts", Help: "files the agent saved: list, show one, or save it here", Arg: "[name | save name]",
@@ -226,6 +228,10 @@ var commandActions = map[string]func(t *TUI, ctx context.Context, arg string) bo
 	// version of it.
 	"/attach": func(t *TUI, ctx context.Context, arg string) bool {
 		t.attachCommand(ctx, strings.TrimSpace(arg))
+		return false
+	},
+	"/resume": func(t *TUI, ctx context.Context, arg string) bool {
+		t.resumeCommand(ctx, strings.TrimSpace(arg))
 		return false
 	},
 	"/back": func(t *TUI, ctx context.Context, _ string) bool {

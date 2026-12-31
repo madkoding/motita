@@ -11,7 +11,7 @@ import (
 // TestACommandExistsToSeeTheSessions: the capability is useless if there is no way to reach it, and
 // the help table is what tells a user it exists.
 func TestACommandExistsToSeeTheSessions(t *testing.T) {
-	for _, want := range []string{"/sessions", "/attach"} {
+	for _, want := range []string{"/sessions", "/attach", "/resume"} {
 		found := false
 		for _, c := range commands {
 			if c.Name == want {
@@ -256,7 +256,7 @@ func TestTheSessionListTellsTheUserHowToGoBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sessionsText: %v", err)
 	}
-	if !strings.Contains(out, "/attach") {
+	if !strings.Contains(out, "/resume") {
 		t.Errorf("the list must say how to go back to one:\n%s", out)
 	}
 }
