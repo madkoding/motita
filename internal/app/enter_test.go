@@ -198,10 +198,13 @@ func TestALostTerminalLeavesTheGatewayUp(t *testing.T) {
 	op := tuiTestOptions(t, out)
 	op.ServiceFile = filepath.Join(t.TempDir(), "gateway.json")
 	op.Args = []string{"-config", planConfig(t, planServer(t, nil)), "-tui"}
-	keys, _, err := os.Pipe()
+	// Both ends are held to the end of the test: a pipe whose writer is collected as garbage reads as
+	// an input that ended, which is a person leaving and not a hangup.
+	keys, typed, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = typed.Close(); _ = keys.Close() })
 	op.Stdin = keys
 	gone := make(chan os.Signal, 1)
 	op.WatchHangup = func() (<-chan os.Signal, func()) { return gone, func() {} }
