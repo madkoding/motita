@@ -56,28 +56,27 @@ func (s *folderSwitcher) NewSession(ctx context.Context) (string, error) {
 
 // openHere puts the interface on the conversation of the folder it was launched in, and draws it
 // when there is one to go on with. A folder nothing can work in is said on the first screen, and
-// the interface stays on the gateway's default conversation.
-func (op Options) openHere(ctx context.Context, ui *tui.TUI, client tui.Runner) {
+// the interface stays on the gateway's default conversation. It reports whether it went on with one.
+func (op Options) openHere(ctx context.Context, ui *tui.TUI, client tui.Runner) bool {
 	opener, ok := client.(folderOpener)
 	if !ok {
-		return
+		return false
 	}
 	dir, err := getwd()
 	if err != nil {
 		notHere(ui, "this folder", err.Error())
-		return
+		return false
 	}
 	resumed, err := opener.OpenFolder(ctx, dir)
 	if err != nil {
 		notHere(ui, dir, err.Error())
-		return
+		addNotice(ui, i18n.T(ui.Lang, "/resume goes back to an earlier one."))
+		return false
 	}
 	if resumed {
-		// BaseCtx, as in runClient: a turn it follows outlives the interface.
-		if err := ui.AttachTo(op.BaseCtx, opener.CurrentSession()); err != nil {
-			addNotice(ui, err.Error())
-		}
+		op.attach(ui, opener.CurrentSession())
 	}
+	return resumed
 }
 
 // workHere is openHere for the interface with no gateway: its own runner moves to the folder.

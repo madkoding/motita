@@ -419,6 +419,18 @@ session, nothing of it shows up in the one you moved to, and the status line cou
 other sessions that are still working. `/sessions` also names each session's model and how
 many of the gateway's sessions are in use.
 
+**If your terminal goes away** (an ssh connection that drops, a window that closes), the work goes
+on without it. Connect again and go back to where you were:
+
+```bash
+motita --continue      # this folder's conversation, or the last one you used in any folder
+motita --resume        # choose it from the list
+motita --resume <id>   # that one; motita prints the id when you leave
+```
+
+A turn that is still running is followed live from there. Inside the interface, `/resume` does the
+same. See [when the terminal goes away](REFERENCE.md#when-the-terminal-goes-away).
+
 The **model belongs to the session**: `/models <id>` (or the model picker in the web
 interface) changes it for this conversation only, and every other session keeps its own,
 across a restart too. Switching it in a conversation that already has turns is allowed and
@@ -1184,7 +1196,7 @@ ports — they are **two views of one conversation**.
 | `/ultracode` `/ultracode on` `off` `<text>`                                        | turn ultracode on or off for this session, or run one task with it: background agents share the work and review the result, which spends many more tokens                                                                                                                                                                                                                         |
 | `/agents` or `Ctrl+G`                                                              | open or close the panel of the run's agents: purpose, state, elapsed time, round, tokens, activity. `/agents a2` writes in full what one agent said, and `/agents review` what an ultracode review found                                                                                                                                                                                                                                                                                |
 | `/sidebar` or `Ctrl+B`                                                             | show or hide the side panel: what the model is thinking and the commands it runs                                                                                                                                                                                                                                                                                                  |
-| `/sessions` `/attach <id>` `/back`                                                 | the conversations the gateway holds, move to another one, or back to the one you left last (a run in flight keeps going)                                                                                                                                                                                                                                                          |
+| `/sessions` `/resume [id]` `/attach <id>` `/back`                                  | the conversations the gateway holds, move to another one, or back to the one you left last (a run in flight keeps going)                                                                                                                                                                                                                                                          |
 | `/config`                                                                          | run the setup again; the new configuration applies to the session you are in                                                                                                                                                                                                                                                                                                      |
 | `/git` `/git connect [host] [token]` `/git disconnect <host>` `/git repos [query]` | connect GitHub, GitLab, Bitbucket or a git server of your own (`git.example.com`) so motita can clone, push and open pull requests: a browser login with a code when the host offers it, otherwise a token typed in without echo; `/git` alone shows who you are connected as, `/git repos` lists the repositories you can reach. motita says so on start when git has no login yet |
 | `/approvals [ask\|all]`                                                            | ask before the commands that need your approval, or run every one without asking for the rest of this session                                                                                                                                                                                                                                                                     |

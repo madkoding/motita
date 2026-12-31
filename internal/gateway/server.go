@@ -352,6 +352,8 @@ type Server struct {
 
 	// openFolderMu makes finding or making a folder's conversation one step (see openfolder.go).
 	openFolderMu sync.Mutex
+	// use counts what the clients ask, for a gateway that lost its terminal (see quiet.go).
+	use clientUse
 
 	// sessionsMu guards the registry. The conversations themselves are safe to use without it:
 	// each is guarded by its own locks, and this is only read to find one.

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -130,7 +131,11 @@ func (t *TUI) sessionsMenu(ctx context.Context) {
 	now := time.Now()
 	for _, s := range all {
 		id := s.ID
-		m.items = append(m.items, menuItem{label: id, note: strings.TrimSpace(t.sessionDetail(s, now)),
+		label, note := id, strings.TrimSpace(t.sessionDetail(s, now))
+		if s.Title != "" {
+			label, note = s.Title, note+"  "+id
+		}
+		m.items = append(m.items, menuItem{label: label, note: note,
 			current: id == current, run: func(t *TUI, ctx context.Context) {
 				if id != current {
 					t.attachCommand(ctx, id)
@@ -140,6 +145,24 @@ func (t *TUI) sessionsMenu(ctx context.Context) {
 	m.items = append(m.items, menuItem{label: t.tr("New conversation"), note: t.tr("start a fresh conversation"),
 		command: "/new"})
 	t.openMenu(m)
+}
+
+// resumeCommand is /resume: the conversation with that id or, with none, the list to choose from. The
+// highlight starts on the most recent of the others, because going to the one on screen is no move.
+func (t *TUI) resumeCommand(ctx context.Context, id string) {
+	if id != "" {
+		t.attachCommand(ctx, id)
+		return
+	}
+	if !t.charMode {
+		t.printSessions(ctx)
+		return
+	}
+	t.sessionsMenu(ctx)
+	if m := t.menu; m != nil {
+		m.sel = slices.IndexFunc(m.items, func(it menuItem) bool { return !it.current })
+		t.drawFrame()
+	}
 }
 
 // gitMenu lists the hosts. One that is not connected connects; one that is opens what can be done

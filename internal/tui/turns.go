@@ -293,19 +293,19 @@ func (t *TUI) submit(ctx context.Context, line string) {
 // conversation the turn is writing into or hand the terminal to the setup. Everything else -
 // help, search, scrolling, switching the mode for the next message - works while the agent works.
 var busyCommands = map[string]bool{
-	"/models": true, "/config": true, "/new": true, "/attach": true, "/update": true,
+	"/models": true, "/config": true, "/new": true, "/attach": true, "/resume": true, "/update": true,
 }
 
 // refuseWhileBusy answers a command that has to wait for the turn to end.
 //
-// Behind a gateway, /new and /attach are not refused: they move to ANOTHER session, and the run in
+// Behind a gateway, /new, /attach and /resume are not refused: they move to ANOTHER session, and the run in
 // flight stays in the one it belongs to (see detachRun). Without a gateway the run is this process's
 // own and the conversation is the one it writes into, so they still wait.
 func (t *TUI) refuseWhileBusy(name string) bool {
 	if t.current == nil || !busyCommands[name] {
 		return false
 	}
-	if (name == "/new" || name == "/attach") && t.gatewaySessions() {
+	if (name == "/new" || name == "/attach" || name == "/resume") && t.gatewaySessions() {
 		return false
 	}
 	t.addMessage(AuthorSystem, t.trf("%s has to wait: motita is still working. Press Esc to stop it first.",

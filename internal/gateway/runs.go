@@ -997,6 +997,7 @@ func (s *Server) handleRunStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"run_id": rn.id, "outcome": outcome, "first_seq": info.FirstSeq,
 		"last_seq": info.LastSeq, "dropped": info.Dropped, "subscribers": rn.subscriberCount(),
+		"task": convOf(r).taskInFlight(),
 	})
 }
 

@@ -334,6 +334,13 @@ func (c *conversation) isRunning() bool {
 	return c.running
 }
 
+// taskInFlight is what the last run of this conversation was asked.
+func (c *conversation) taskInFlight() string {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return c.lastTask
+}
+
 // currentRun returns the run in flight, if there is one.
 //
 // This is what a reconnecting client is answered with, and it is why the client keeps nothing: it
@@ -575,6 +582,14 @@ type SessionStatus struct {
 	// sessions on two models can be told apart without opening them.
 	Provider string `json:"provider,omitempty"`
 	Model    string `json:"model,omitempty"`
+}
+
+// GivenTitle is the session's title, "" while nothing has named it.
+func (st SessionStatus) GivenTitle() string {
+	if st.Title == placeholderTitle {
+		return ""
+	}
+	return st.Title
 }
 
 // setAgents keeps the latest snapshot of the run's agents.

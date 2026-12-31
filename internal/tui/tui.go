@@ -37,6 +37,9 @@ const (
 	ExitSuccess     = 0
 	ExitError       = 1
 	ExitInterrupted = 2
+	// ExitHungUp is the terminal going away under the interface: a dropped ssh connection, a closed
+	// window. It is what a shell reports for a program ended by SIGHUP (128+1).
+	ExitHungUp = 129
 )
 
 // Author identifies who wrote a chat line.
@@ -122,6 +125,13 @@ type TUI struct {
 	//
 	// Empty draws no box at all, which is what an embedder that does not care gets for free.
 	Version string
+
+	// Start is a command run as soon as the interface opens, as if it had been typed.
+	Start string
+	// Hangup says the terminal is gone (SIGHUP). Nil when nobody watches for it.
+	Hangup <-chan os.Signal
+	// hungUp is set once it is (see hangup.go).
+	hungUp bool
 
 	// Setup runs the setup wizard for /config, and nil means the runner's own (RunConfig). It is a
 	// field rather than a runner method because the wizard is the one thing that cannot be remote:
@@ -433,8 +443,15 @@ func (t *TUI) Run(ctx context.Context) int {
 
 	defer t.paintOnResize()()
 
+	if t.Start != "" && t.dispatchLine(ctx, t.Start) {
+		return ExitSuccess
+	}
 	for {
 		line, ok := t.readLine(ctx)
+		if !ok && t.terminalGone() {
+			t.leaveHungUp(ctx)
+			return ExitHungUp
+		}
 		if !ok {
 			// A turn still running is let finish (a closed input is a script that piped its
 			// task and is waiting for the answer), or has been stopped by the same cancellation

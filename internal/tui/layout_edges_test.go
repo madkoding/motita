@@ -22,10 +22,14 @@ import (
 // TestCompletionsWhenAnAliasIsTheOnlyMatch: a command reached by its alias must appear, or the
 // alias would be a spelling the popup never offers.
 func TestCompletionsWhenAnAliasIsTheOnlyMatch(t *testing.T) {
-	// "/r" is an alias of /reasoning and the prefix of nothing else.
-	got := completions("/r")
+	// "/think" is an alias of /reasoning and the prefix of nothing else.
+	got := completions("/think")
 	if len(got) != 1 || got[0].Name != "/reasoning" {
-		t.Errorf("completions(/r) = %v, want /reasoning", got)
+		t.Errorf("completions(/think) = %v, want /reasoning", got)
+	}
+	// "/r" offers /resume too, and Enter still takes the command it has always meant.
+	if got := completions("/r"); len(got) != 2 || got[0].Name != "/reasoning" || got[1].Name != "/resume" {
+		t.Errorf("completions(/r) = %v, want /reasoning first and then /resume", got)
 	}
 }
 

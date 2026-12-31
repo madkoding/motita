@@ -83,14 +83,18 @@ func (op Options) runTUI(
 	if code != Success {
 		return code
 	}
+	hungUp := false
 	if release != nil {
-		defer release()
+		defer func() { release(hungUp) }()
 	}
 	if client == nil {
+		if fl.last || fl.resume || fl.session != "" {
+			ui.Notice = i18n.T(ui.Lang, "Without a gateway no conversation is kept, so there is none to go back to.")
+		}
 		// The documented escape hatch: with the gateway off the interface takes the direct path it
 		// has always had.
 		workHere(ui, runner, cfg)
-		return ui.Run(ctx)
+		return op.runInterface(ctx, ui)
 	}
 	// The interface names the build ACTUALLY ANSWERING, which is not always this one: a service an
 	// earlier `gateway start` left running can be an older binary, and a version drawn from this
@@ -106,10 +110,13 @@ func (op Options) runTUI(
 	// to a gateway" from inside one.
 	ui.Runner = client
 	ui.Setup = runner.RunConfig
-	if fl.session == "" {
-		op.openHere(ctx, ui, client)
+	if err := op.enter(ctx, ui, client, fl); err != nil {
+		fmt.Fprintf(op.Err, "%v\n", err)
+		return ConfigError
 	}
-	return ui.Run(ctx)
+	code = op.runInterface(ctx, ui)
+	hungUp = code == tui.ExitHungUp
+	return code
 }
 
 // attachGateway resolves WHICH gateway this process will speak through, and returns the client for
@@ -128,7 +135,9 @@ func (op Options) runTUI(
 //     Killing a service the user deliberately started, because a terminal happened to attach to it,
 //     would be destroying their setup by looking at it.
 //   - Nothing is running: bring one up in THIS process and attach to it, and give back the release.
-//     This one IS ours, and it is shut down when the interface ends.
+//     This one IS ours, and it is shut down when the interface ends. The exception is a terminal
+//     that went away under it: then it stays while something runs or somebody uses it, and the
+//     next interface finds it here (see gateway.Server.WaitQuiet).
 //
 // The gateway is brought up here rather than re-executed with -serve, and that is deliberate. The
 // re-exec belongs to `gateway start`, whose whole purpose is a gateway that outlives the shell that
@@ -137,7 +146,7 @@ func (op Options) runTUI(
 // SIGKILL of the interface and leak, and a leaked gateway is invisible until somebody counts ports.
 func (op Options) attachGateway(
 	ctx context.Context, fl flags, cfg config.Config, engine *llm.Client, box *sandbox.Sandbox, log *logx.Logger,
-) (tui.Runner, string, func(), int) {
+) (tui.Runner, string, func(hungUp bool), int) {
 	if !cfg.Gateway.Enabled || strings.EqualFold(strings.TrimSpace(fl.gateway), "off") {
 		return nil, "", nil, Success
 	}
@@ -172,7 +181,11 @@ func (op Options) attachGateway(
 	if srv != nil {
 		shutdown = op.runGatewayLoop(srv, log, cfg.Agent.ShutdownTimeout)
 	}
-	release := func() {
+	release := func(hungUp bool) {
+		if hungUp && srv != nil {
+			log.Info("the terminal is gone: the gateway stays while there is work or somebody uses it")
+			srv.WaitQuiet(ctx, quietBeforeLeaving)
+		}
 		shutdown()
 		// The file is cleared as part of the release rather than left to the next start: between
 		// this process ending and the next one looking, the file would name a gateway that is gone,

@@ -28,6 +28,10 @@ type ArtifactBrowser interface {
 // SessionInfo is one conversation, as an interface needs to draw it.
 type SessionInfo struct {
 	ID string
+	// Title is the name of the conversation, empty while nothing has named it.
+	Title string
+	// Folder is where it works, empty when that is a folder the gateway made for it.
+	Folder string
 	// Running is true while a turn is in flight in that conversation. It matters to the user:
 	// attaching to a conversation mid-run means a stream of work rather than a quiet prompt.
 	Running bool
@@ -145,6 +149,8 @@ type LiveRun struct {
 	// LastSeq is the newest event the gateway holds. It is what a client resumes from, and the
 	// interface does not have to interpret it - it only has to be able to pass it back.
 	LastSeq uint64
+	// Task is what the run was asked, empty when the gateway does not say.
+	Task string
 }
 
 // AttachTo moves the interface to another conversation and draws it, when its runner can.
@@ -154,7 +160,13 @@ type LiveRun struct {
 // while the command /attach enters one typed by the user. Both must go through THE SAME code - two
 // implementations would be two places for "what entering a session means" to drift, and the flag is
 // the one nobody would think to check.
-func (t *TUI) AttachTo(ctx context.Context, id string) error { return t.attachTo(ctx, id) }
+//
+// It is called before Run, and the turn it follows may be waiting for a yes: without the approver in
+// place that question would be refused on arrival, with nobody having seen it.
+func (t *TUI) AttachTo(ctx context.Context, id string) error {
+	t.installApprover()
+	return t.attachTo(ctx, id)
+}
 
 // attachTo moves the interface to another conversation, when its runner can, and DRAWS it.
 //
@@ -209,7 +221,10 @@ func (t *TUI) attachTo(ctx context.Context, id string) error {
 	}
 	t.draw.Unlock()
 
-	if len(turns) == 0 {
+	live, running := t.runInFlight(ctx)
+	if len(turns) == 0 && running {
+		t.addMessage(AuthorSystem, t.trf("attached to session %s.", id))
+	} else if len(turns) == 0 {
 		// An empty screen is ambiguous - a conversation with no turns and a view that never
 		// loaded look identical - and one line removes the ambiguity.
 		t.addMessage(AuthorSystem, t.trf("attached to session %s, which has no turns yet.", id))
@@ -217,7 +232,10 @@ func (t *TUI) attachTo(ctx context.Context, id string) error {
 		t.addMessage(AuthorSystem, t.trf("attached to session %s.", id)+" "+t.turnCount(len(turns)))
 	}
 
-	t.followRunIfAny(ctx)
+	if running {
+		t.showAsked(live.Task, turns)
+		t.watchRuns(ctx, t.Runner.(RunController), live, false)
+	}
 	t.refreshWorking(ctx, sw)
 	t.drawFrame()
 	return nil
@@ -278,47 +296,53 @@ func (t *TUI) workingLabel() string {
 	}
 }
 
-// followRunIfAny watches the run in flight in the session just entered, when there is one.
+// runInFlight asks the gateway whether a turn is in flight in the session just entered.
 //
 // It REPORTS and does not fail: the conversation was read and the user is IN the session, so
 // aborting the whole attach over the remaining question would send them back to the session they
 // just left.
 //
-// It is written so that a run CANNOT BLOCK THE KEY LOOP, and that is the whole point of its shape.
-// This is reached from inside the key loop (someone typed /attach) and from before the interface is
-// even running (-session at startup), and a run takes as long as it takes: blocking here would
-// freeze the interface for the entire turn, with no keys read and no way out but killing the
-// process. So the run is followed on its own goroutine.
-//
-// The QUESTION is asked synchronously and the follow is not. The distinction is what makes the
-// behaviour observable at all: attachTo returns only once it is known whether a run is in flight,
-// so a caller can rely on "the interface is now following that turn" the moment the call returns -
-// while the turn itself reports from somewhere else. One round trip to a local gateway is bounded
-// and quick; the turn is unbounded, and it is the turn that must not be waited on.
-func (t *TUI) followRunIfAny(ctx context.Context) {
+// The QUESTION is asked synchronously and the follow (watchRuns) is not, because a run CANNOT BLOCK
+// THE KEY LOOP. This is reached from inside the key loop (someone typed /attach) and from before the
+// interface is even running (-session at startup), and a run takes as long as it takes: blocking
+// here would freeze the interface for the entire turn, with no keys read and no way out but killing
+// the process. One round trip to a local gateway is bounded and quick, and it is what makes the
+// behaviour observable: attachTo returns only once it is known whether a run is in flight, so a
+// caller can rely on "the interface is now following that turn" the moment the call returns.
+func (t *TUI) runInFlight(ctx context.Context) (LiveRun, bool) {
 	rc, ok := t.Runner.(RunController)
 	if !ok {
 		// Not a runner backed by a gateway. It has nothing to say about a run, and saying nothing
 		// is right: there is no run here that this interface did not start.
-		return
+		return LiveRun{}, false
 	}
-
 	live, running, err := rc.LiveRun(ctx)
-	switch {
-	case err != nil:
+	if err != nil {
 		// A gateway that cannot answer is worth saying out loud, and it is not a reason to undo the
 		// attach: the user is in the conversation and can read it.
 		t.addMessage(AuthorSystem, t.trf("the gateway could not be asked whether a turn is in flight: %s", err.Error()))
-	case running:
-		t.watchRuns(ctx, rc, live, false)
-	default:
-		// No turn in flight: there is nothing to follow.
+		return LiveRun{}, false
 	}
+	return live, running
+}
+
+// showAsked shows what the turn in flight was asked. The conversation holds a turn once it ends, so
+// without this somebody who comes back to a working session sees the answer being written and not
+// their own message.
+func (t *TUI) showAsked(task string, turns []Turn) {
+	if task == "" || len(turns) > 0 && turns[len(turns)-1].User == task && turns[len(turns)-1].Agent == "" {
+		return
+	}
+	shown := t.shownTurn(task)
+	if shown == task {
+		t.sent.add(task)
+	}
+	t.addMessage(AuthorUser, shown)
 }
 
 // followLiveRun follows a run that this interface did NOT start, until it ends or the user stops it.
 //
-// It runs on ITS OWN goroutine - see followRunIfAny - and that is what keeps the keys alive while
+// It runs on ITS OWN goroutine - see runInFlight - and that is what keeps the keys alive while
 // the turn runs. It is otherwise modelled on runTask, the path that already drives a turn this
 // interface started: the same beginTurn/awaitRun/endTurn shape, the same pending block that the
 // progress lines overwrite and the outcome settles, and the SAME cancelRun field that Escape reads.
@@ -639,9 +663,13 @@ func (t *TUI) sessionsText(ctx context.Context) (string, error) {
 		if s.ID == current {
 			marker = "* "
 		}
-		fmt.Fprintf(&b, "%s%s%s\n", marker, s.ID, t.sessionDetail(s, now))
+		name := s.ID
+		if s.Title != "" {
+			name += "  " + EscapeControls(s.Title)
+		}
+		fmt.Fprintf(&b, "%s%s%s\n", marker, name, t.sessionDetail(s, now))
 	}
-	b.WriteString("\n" + t.tr("/attach <id> to go back to one."))
+	b.WriteString("\n" + t.tr("/resume <id> to go back to one."))
 	return b.String(), nil
 }
 
@@ -714,6 +742,9 @@ func (t *TUI) sessionDetail(s SessionInfo, now time.Time) string {
 		detail = "  " + t.trf("(last used %s)", t.humanSince(now.Sub(s.LastUsed)))
 	default:
 		// Never used and not running: there is nothing to say about when.
+	}
+	if s.Folder != "" {
+		detail += "  " + s.Folder
 	}
 	if s.Model != "" {
 		detail += "  " + s.Model

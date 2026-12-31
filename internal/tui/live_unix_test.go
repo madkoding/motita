@@ -290,3 +290,26 @@ func TestSavingTheSettingsFailsOnANonTerminal(t *testing.T) {
 		t.Error("stty -g against a regular file must fail")
 	}
 }
+
+// TestAHungUpTerminalIsTheOneThatNoLongerAnswers: the end of the input does not tell a dropped
+// connection from a script's; the terminal does.
+func TestAHungUpTerminalIsTheOneThatNoLongerAnswers(t *testing.T) {
+	old := saveSttyMode
+	defer func() { saveSttyMode = old }()
+	var answer error
+	saveSttyMode = func(*os.File) (string, error) { return "", answer }
+
+	held := &terminalMode{active: true, saved: "settings"}
+	if held.gone() {
+		t.Error("a terminal that answers is there")
+	}
+	answer = os.ErrClosed
+	if !held.gone() {
+		t.Error("a terminal that does not answer is gone")
+	}
+	for name, m := range map[string]*terminalMode{"no handle": nil, "never held": {}, "never read": {active: true}} {
+		if m.gone() {
+			t.Errorf("%s: nothing says the terminal is gone", name)
+		}
+	}
+}

@@ -1153,11 +1153,38 @@ joins one that is already running, or runs with `-gateway off`:
 - The home folder, the root of a disk, a system folder and `~/.motita` are not worked in: confining
   the commands there would leave your keys within reach. The first screen says so, and the
   conversation uses motita's own workspace.
-- `-session <id>` keeps the folder that conversation has, and `-connect` never sends yours: the
-  gateway may be on another machine.
+- `-continue` goes on with the conversation of the folder or, when it has none, with the last one
+  used in any folder: the one to use after an ssh connection dropped and left you in your home.
+- `-session <id>`, `-continue` and `-resume` keep the folder that conversation has, and `-connect`
+  never sends yours: the gateway may be on another machine.
 
 `agent.workspace_dir` is not this folder: it is where the gateway keeps the sessions and projects
 that have no folder of their own.
+
+#### When the terminal goes away
+
+A dropped ssh connection or a closed window ends the interface, not the work:
+
+- The turn in flight goes on. With a gateway of its own, the process stays without a screen while
+  anything runs or another client uses it, and leaves after two quiet minutes. A gateway that was
+  already running as a service just loses one client.
+- Launching `motita` again joins the same turn where it is, with your request and the lines written
+  since. An approval that was being asked is asked again there.
+- The interface ends with code **129**, so a script can tell it from a person leaving.
+
+| Command                | What it opens                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `motita -continue`     | the conversation of this folder or, when it has none, the last one used in any |
+| `motita -resume <id>`  | that conversation: the interface prints the id as you leave                    |
+| `motita -resume`       | the list of conversations, to choose one                                       |
+| `/resume [id]`, inside | the same, without leaving (`/continue` is another name for it)                 |
+
+`-c` and `-r` are the short spellings. They open the interface, so they are refused beside
+`-serve`, `-p`, `-task` and `-task-file`.
+
+Leaving on purpose (`/quit`) still closes a gateway that the interface brought up, and a turn it
+was running starts over on the next launch. For work that must outlive that, a restart of the
+terminal or both, keep the service up with `motita gateway start`.
 
 #### Running as a client
 
@@ -1326,8 +1353,8 @@ _reachable from the network_ is a separate question with a separate answer, carr
 in `gateway.json` as `reachable` and stated in the startup message — alongside
 `allow`, the rule set the running gateway is actually enforcing.
 
-**Entering a session means entering it.** `-session <id>` and `/attach <id>` do the same
-thing, and both take you back to the conversation rather than to a blank screen:
+**Entering a session means entering it.** `-session <id>`, `-resume <id>`, `/attach <id>` and
+`/resume <id>` do the same thing, and all take you back to the conversation rather than to a blank screen:
 
 1. the session is switched, then
 2. its turns are read from the gateway and drawn, then

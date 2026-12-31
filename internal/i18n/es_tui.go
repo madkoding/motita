@@ -131,6 +131,7 @@ var esTUI = map[string]string{
 	"[en|es|auto]":                      "[en|es|auto]",
 	"text":                              "texto",
 	"session id":                        "id de sesión",
+	"[session id]":                      "[id de sesión]",
 	"note":                              "nota",
 	"what was wrong":                    "qué estuvo mal",
 
@@ -520,7 +521,7 @@ var esTUI = map[string]string{
 	"merged":                          "mergeado",
 	"(a run is in flight)":            "(hay una ejecución en curso)",
 	"(last used %s)":                  "(último uso %s)",
-	"/attach <id> to go back to one.": "/attach <id> para volver a una.",
+	"/resume <id> to go back to one.": "/resume <id> para volver a una.",
 	"just now":                        "recién",
 	"%dm ago":                         "hace %d min",
 	"%dh ago":                         "hace %d h",

@@ -9,7 +9,12 @@ var esMenu = map[string]string{
 	"Not working in %s: %s. This conversation uses motita's own workspace instead.": "motita no trabaja en %s: %s. " +
 		"Esta conversación usa el espacio de trabajo propio de motita.",
 	"this folder": "esta carpeta",
-	"the root of the disk cannot be a project": "la raíz del disco no puede ser un proyecto",
+	// Going back to a conversation (motita --continue, --resume).
+	"/resume goes back to an earlier one.":                                       "/resume vuelve a una anterior.",
+	"To go back to this conversation: motita --resume %s":                        "Para volver a esta conversación: motita --resume %s",
+	"There is no earlier conversation to continue: this is a new one.":           "No hay una conversación anterior que continuar: esta es nueva.",
+	"Without a gateway no conversation is kept, so there is none to go back to.": "Sin un gateway no se guarda ninguna conversación, así que no hay a cuál volver.",
+	"the root of the disk cannot be a project":                                   "la raíz del disco no puede ser un proyecto",
 	"the home folder itself cannot be a project: choose a folder inside it": "la carpeta personal no puede ser un " +
 		"proyecto: elige una carpeta dentro de ella",
 	"that is one of the system's own folders and cannot be a project": "es una carpeta del sistema y no puede ser un " +
